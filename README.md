@@ -13,14 +13,22 @@ Built with Rust, Tauri 2 and Svelte 5.
 ## Features
 
 - Multi-connection downloads over HTTP/HTTPS, using `Range` requests when the
-  server supports them and a single stream when it does not.
+  server supports them and exactly one stream when it does not.
+- Adaptive connection count: the engine adds connections while they raise
+  throughput and drops them when they do not.
+- A total connection budget across all running downloads, so three parallel
+  downloads cannot open three times the per-file maximum.
 - Pause, resume and cancel. Partial data lives in a `<file>.pdm-part` file, so a
   pause never loses bytes.
 - Crash recovery: downloads that were active when the app closed come back as
   paused and can be resumed.
-- Retry with backoff for temporary network and server errors.
+- Retry with exponential backoff and jitter for temporary network and server
+  errors, plus `Retry-After` support for HTTP 429 and 503.
 - Queue with a concurrency limit, plus scheduled start times.
 - Global speed limit with a shared token bucket.
+- Strict response validation: a `206` must start and end at the planned
+  offsets and match the recorded size. A `200` for a finite range is an error,
+  never a write.
 - Content-length checks before the part file is renamed to the final name.
 - Never overwrites an existing file silently.
 - SQLite storage for downloads, segments, queue, history, settings and
@@ -86,6 +94,43 @@ bun run check              # svelte-check
 bun run build              # production frontend build
 ```
 
+## Performance
+
+`cargo run --release -p download-engine --bin bench` starts a local HTTP/1.1
+server, downloads a 64 MiB file with 1, 2, 4, 8 and 16 connections, and checks
+every byte. Measured on one Windows x64 machine over loopback:
+
+```
+Unthrottled loopback (fixed connections)
+conns   time (s)   avg (MB/s)  peak (MB/s)  segments       ok
+   1       1.04         61.3         62.3         1      yes
+   2       1.06         60.1         61.3         2      yes
+   4       1.05         61.1         62.3         4      yes
+   8       1.06         60.3         61.4         8      yes
+  16       1.29         49.8         63.2        16      yes
+
+Per-connection cap ~14 MB/s (a link one socket cannot fill)
+conns   time (s)   avg (MB/s)  peak (MB/s)  segments       ok
+   1       5.16         12.4         15.9         1      yes
+   2       2.06         31.1         32.2         2      yes
+   4       1.03         61.9         63.0         4      yes
+   8       1.07         60.0         61.0         8      yes
+  16       1.30         49.3         63.1        16      yes
+```
+
+What the numbers say:
+
+- On a fast loopback link the server, not the engine, is the limit: extra
+  connections do not help, and 16 is slower than 4. The adaptive controller
+  exists for this case.
+- When one socket cannot fill the link, going from 1 to 4 connections takes the
+  transfer from 12.4 to 61.9 MB/s (about 5x). Above 4 there is nothing left.
+- Buffering writes in 256 KiB blocks moved a single connection from 49.8 to
+  61.3 MB/s and removed a false 248 MB/s speed spike.
+
+These are local numbers. They do not measure the internet, and they are not a
+comparison against another product.
+
 ## Project layout
 
 ```
@@ -100,6 +145,7 @@ src/                      Svelte 5 interface
   stores/                 downloads, settings, UI state
   services/               typed API, events, formatting, mock backend
 scripts/                  icon generation
+crates/download-engine/tests/transfer.rs   server-backed transfer tests
 ```
 
 ## Data locations

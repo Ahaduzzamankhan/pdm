@@ -104,6 +104,7 @@ let settings: AppSettings = {
   downloadDirectory: "C:\\Users\\Public\\Downloads\\PDM",
   maxConcurrent: 3,
   maxConnections: 8,
+  maxTotalConnections: 24,
   globalSpeedLimit: null,
   theme: "dark",
   startQueuedAutomatically: true,

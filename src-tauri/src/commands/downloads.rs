@@ -24,10 +24,7 @@ pub async fn get_download(
 }
 
 #[tauri::command]
-pub async fn probe_url(
-    state: State<'_, SessionState>,
-    url: String,
-) -> Result<ProbeDto, AppError> {
+pub async fn probe_url(state: State<'_, SessionState>, url: String) -> Result<ProbeDto, AppError> {
     let probe = state.engine.probe(url.trim()).await?;
     Ok(ProbeDto {
         url: probe.requested_url,

@@ -89,6 +89,7 @@ export interface AppSettings {
   downloadDirectory: string;
   maxConcurrent: number;
   maxConnections: number;
+  maxTotalConnections: number;
   globalSpeedLimit: number | null;
   theme: ThemePreference;
   startQueuedAutomatically: boolean;

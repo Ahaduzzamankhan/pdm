@@ -41,7 +41,8 @@ pub use manager::{DownloadSpec, Engine, EngineConfig, SpeedLimiter};
 pub use resume::{part_path, unique_destination, ResumeRecord, ResumeVerdict};
 pub use scheduler::{QueueCandidate, Scheduler, SchedulerConfig};
 pub use segments::{
-    plan, split, SegmentRange, SegmentState, SegmentTable, MAX_CONNECTIONS, MIN_PARALLEL_BYTES,
+    plan, plan_for, split, SegmentRange, SegmentState, SegmentTable, MAX_CONNECTIONS,
+    MIN_CONNECTIONS, MIN_PARALLEL_BYTES,
 };
 
 /// Opaque download identifier. The application supplies it (a UUID).
@@ -72,6 +73,7 @@ impl DownloadStatus {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(value: &str) -> Option<Self> {
         Some(match value {
             "queued" => DownloadStatus::Queued,
@@ -87,7 +89,10 @@ impl DownloadStatus {
 
     /// A status in which a worker owns the download.
     pub fn is_active(self) -> bool {
-        matches!(self, DownloadStatus::Connecting | DownloadStatus::Downloading)
+        matches!(
+            self,
+            DownloadStatus::Connecting | DownloadStatus::Downloading
+        )
     }
 
     pub fn is_terminal(self) -> bool {
@@ -142,7 +147,9 @@ pub struct DownloadSnapshot {
 impl DownloadSnapshot {
     pub fn progress(&self) -> f64 {
         match self.total_bytes {
-            Some(total) if total > 0 => (self.downloaded_bytes as f64 / total as f64).clamp(0.0, 1.0),
+            Some(total) if total > 0 => {
+                (self.downloaded_bytes as f64 / total as f64).clamp(0.0, 1.0)
+            }
             _ => 0.0,
         }
     }
@@ -181,7 +188,11 @@ impl EventSink for NullSink {
 }
 
 /// Convenience for callers that only need the default probe settings.
-pub fn default_spec(id: impl Into<String>, url: impl Into<String>, destination: PathBuf) -> DownloadSpec {
+pub fn default_spec(
+    id: impl Into<String>,
+    url: impl Into<String>,
+    destination: PathBuf,
+) -> DownloadSpec {
     DownloadSpec {
         id: id.into(),
         url: url.into(),

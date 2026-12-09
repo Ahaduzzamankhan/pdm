@@ -215,12 +215,15 @@ pub async fn segments_by_download(
 
     let mut grouped: HashMap<String, Vec<SegmentRow>> = HashMap::new();
     for row in rows {
-        grouped.entry(row.download_id).or_default().push(SegmentRow {
-            idx: row.idx,
-            start_byte: row.start_byte,
-            end_byte: row.end_byte,
-            downloaded: row.downloaded,
-        });
+        grouped
+            .entry(row.download_id)
+            .or_default()
+            .push(SegmentRow {
+                idx: row.idx,
+                start_byte: row.start_byte,
+                end_byte: row.end_byte,
+                downloaded: row.downloaded,
+            });
     }
     Ok(grouped)
 }

@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Hard ceiling for sockets across all downloads, whatever the settings say.
+pub const MAX_TOTAL_CONNECTIONS: u32 = 128;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SegmentDto {
@@ -84,6 +87,9 @@ pub struct AppSettings {
     pub download_directory: String,
     pub max_concurrent: usize,
     pub max_connections: u32,
+    /// Ceiling on live sockets across every running download. Keeps three
+    /// parallel downloads from opening three times the per-file maximum.
+    pub max_total_connections: u32,
     /// Bytes per second; `None` means unlimited.
     pub global_speed_limit: Option<u64>,
     /// `system`, `light` or `dark`.
@@ -97,6 +103,7 @@ impl Default for AppSettings {
             download_directory: String::new(),
             max_concurrent: 3,
             max_connections: 8,
+            max_total_connections: 24,
             global_speed_limit: None,
             theme: "system".to_string(),
             start_queued_automatically: true,
@@ -113,6 +120,10 @@ impl AppSettings {
             ("max_concurrent", self.max_concurrent.to_string()),
             ("max_connections", self.max_connections.to_string()),
             (
+                "max_total_connections",
+                self.max_total_connections.to_string(),
+            ),
+            (
                 "global_speed_limit",
                 self.global_speed_limit
                     .map(|value| value.to_string())
@@ -121,7 +132,12 @@ impl AppSettings {
             ("theme", self.theme.clone()),
             (
                 "start_queued_automatically",
-                if self.start_queued_automatically { "1" } else { "0" }.to_string(),
+                if self.start_queued_automatically {
+                    "1"
+                } else {
+                    "0"
+                }
+                .to_string(),
             ),
         ]
     }
@@ -137,6 +153,11 @@ impl AppSettings {
             "max_connections" => {
                 if let Ok(parsed) = value.parse::<u32>() {
                     self.max_connections = parsed.clamp(1, download_engine::MAX_CONNECTIONS);
+                }
+            }
+            "max_total_connections" => {
+                if let Ok(parsed) = value.parse::<u32>() {
+                    self.max_total_connections = parsed.clamp(2, MAX_TOTAL_CONNECTIONS);
                 }
             }
             "global_speed_limit" => {
@@ -160,6 +181,9 @@ impl AppSettings {
         self.max_connections = self
             .max_connections
             .clamp(1, download_engine::MAX_CONNECTIONS);
+        self.max_total_connections = self
+            .max_total_connections
+            .clamp(self.max_connections.max(2), MAX_TOTAL_CONNECTIONS);
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".to_string();
         }

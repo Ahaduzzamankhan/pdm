@@ -32,11 +32,7 @@ pub fn sanitize_file_name(raw: &str) -> String {
     if out.is_empty() {
         return "download".to_string();
     }
-    let stem = out
-        .split('.')
-        .next()
-        .unwrap_or(out)
-        .to_ascii_lowercase();
+    let stem = out.split('.').next().unwrap_or(out).to_ascii_lowercase();
     let stem = stem.trim_end_matches(' ');
     if RESERVED_NAMES.contains(&stem) {
         return format!("_{out}");
@@ -117,9 +113,23 @@ pub fn verify_resume(
     remote_etag: Option<&str>,
     record: &ResumeRecord,
 ) -> ResumeVerdict {
+    verify_resume_with(remote_total, remote_etag, true, record)
+}
+
+/// Same check, but also refuses to reuse byte offsets when the server no
+/// longer honours ranges. A single stream cannot continue a segmented map.
+pub fn verify_resume_with(
+    remote_total: Option<u64>,
+    remote_etag: Option<&str>,
+    supports_ranges: bool,
+    record: &ResumeRecord,
+) -> ResumeVerdict {
     let Some(record_total) = record.total_bytes else {
         return ResumeVerdict::Restart("no recorded size");
     };
+    if !supports_ranges && record.segments.len() > 1 {
+        return ResumeVerdict::Restart("server stopped supporting ranges");
+    }
     let Some(remote_total) = remote_total else {
         return ResumeVerdict::Restart("server no longer reports a size");
     };
@@ -179,6 +189,33 @@ mod tests {
     }
 
     #[test]
+    fn lost_range_support_restarts_a_split_download() {
+        let mut split = record(1000, None);
+        split.segments = vec![
+            SegmentState {
+                index: 0,
+                start: 0,
+                end: 499,
+                downloaded: 10,
+            },
+            SegmentState {
+                index: 1,
+                start: 500,
+                end: 999,
+                downloaded: 0,
+            },
+        ];
+        assert!(matches!(
+            verify_resume_with(Some(1000), None, false, &split),
+            ResumeVerdict::Restart(_)
+        ));
+        assert_eq!(
+            verify_resume_with(Some(1000), None, true, &split),
+            ResumeVerdict::Continue
+        );
+    }
+
+    #[test]
     fn missing_metadata_restarts() {
         assert!(matches!(
             verify_resume(None, None, &record(1000, None)),
@@ -188,7 +225,10 @@ mod tests {
 
     #[test]
     fn sanitizes_windows_hostile_names() {
-        assert_eq!(sanitize_file_name("a<b>c:d\"e/f\\g|h?i*j"), "a_b_c_d_e_f_g_h_i_j");
+        assert_eq!(
+            sanitize_file_name("a<b>c:d\"e/f\\g|h?i*j"),
+            "a_b_c_d_e_f_g_h_i_j"
+        );
         assert_eq!(sanitize_file_name("  trailing.  "), "trailing");
         assert_eq!(sanitize_file_name("CON"), "_CON");
         assert_eq!(sanitize_file_name(""), "download");

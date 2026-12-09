@@ -52,10 +52,12 @@ mod tests {
 
         assert!(load(&pool).await.unwrap().is_none());
 
-        let mut settings = AppSettings::default();
-        settings.max_concurrent = 4;
-        settings.global_speed_limit = Some(1_048_576);
-        settings.theme = "dark".to_string();
+        let settings = AppSettings {
+            max_concurrent: 4,
+            global_speed_limit: Some(1_048_576),
+            theme: "dark".to_string(),
+            ..Default::default()
+        };
         save(&pool, &settings).await.unwrap();
 
         let loaded = load(&pool).await.unwrap().expect("settings");

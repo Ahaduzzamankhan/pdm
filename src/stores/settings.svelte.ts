@@ -5,6 +5,7 @@ const DEFAULTS: AppSettings = {
   downloadDirectory: "",
   maxConcurrent: 3,
   maxConnections: 8,
+  maxTotalConnections: 24,
   globalSpeedLimit: null,
   theme: "system",
   startQueuedAutomatically: true,

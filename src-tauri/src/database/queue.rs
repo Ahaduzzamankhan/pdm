@@ -62,4 +62,3 @@ pub async fn scheduled_at(pool: &SqlitePool, id: &str) -> Result<Option<String>,
         .await
         .map(|value| value.flatten())
 }
-

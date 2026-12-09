@@ -9,6 +9,7 @@
   let directory = $state(settings.value.downloadDirectory);
   let maxConcurrent = $state(settings.value.maxConcurrent);
   let maxConnections = $state(settings.value.maxConnections);
+  let maxTotalConnections = $state(settings.value.maxTotalConnections);
   let limit = $state(
     settings.value.globalSpeedLimit ? String(Math.round(settings.value.globalSpeedLimit / 1024)) : "",
   );
@@ -39,6 +40,7 @@
       downloadDirectory: directory.trim() || settings.value.downloadDirectory,
       maxConcurrent: clamp(maxConcurrent, 1, 10),
       maxConnections: clamp(maxConnections, 1, 16),
+      maxTotalConnections: clamp(maxTotalConnections, 2, 128),
       globalSpeedLimit: limitBytes,
       theme,
       startQueuedAutomatically: autoStart,
@@ -87,7 +89,7 @@
       </div>
     </label>
 
-    <div class="grid-2">
+    <div class="grid-3">
       <label class="field">
         <span>Concurrent downloads</span>
         <input class="input" type="number" min="1" max="10" bind:value={maxConcurrent} />
@@ -95,6 +97,10 @@
       <label class="field">
         <span>Connections per download</span>
         <input class="input" type="number" min="1" max="16" bind:value={maxConnections} />
+      </label>
+      <label class="field">
+        <span>Total connections</span>
+        <input class="input" type="number" min="2" max="128" bind:value={maxTotalConnections} />
       </label>
     </div>
 
@@ -183,6 +189,12 @@
   .grid-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    gap: var(--space-4);
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
     gap: var(--space-4);
   }
 

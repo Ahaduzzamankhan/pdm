@@ -33,10 +33,7 @@ pub struct Scheduler {
 
 impl Scheduler {
     pub fn new(config: SchedulerConfig) -> Self {
-        Self {
-            config,
-            running: 0,
-        }
+        Self { config, running: 0 }
     }
 
     pub fn max_concurrent(&self) -> usize {
@@ -91,7 +88,13 @@ impl Scheduler {
             .iter()
             .enumerate()
             .filter(|(_, candidate)| candidate.scheduled_for.map(|at| at <= now).unwrap_or(true))
-            .min_by_key(|(index, candidate)| (-candidate.priority, candidate.scheduled_for.unwrap_or(0), *index))
+            .min_by_key(|(index, candidate)| {
+                (
+                    -candidate.priority,
+                    candidate.scheduled_for.unwrap_or(0),
+                    *index,
+                )
+            })
             .map(|(index, _)| index)
     }
 }
@@ -115,9 +118,18 @@ mod tests {
     fn picks_highest_priority_runnable_item() {
         let scheduler = Scheduler::new(SchedulerConfig::default());
         let candidates = [
-            QueueCandidate { priority: 0, scheduled_for: None },
-            QueueCandidate { priority: 5, scheduled_for: None },
-            QueueCandidate { priority: 9, scheduled_for: Some(4_000) },
+            QueueCandidate {
+                priority: 0,
+                scheduled_for: None,
+            },
+            QueueCandidate {
+                priority: 5,
+                scheduled_for: None,
+            },
+            QueueCandidate {
+                priority: 9,
+                scheduled_for: Some(4_000),
+            },
         ];
         assert_eq!(scheduler.pick_next(&candidates, 1_000), Some(1));
         assert_eq!(scheduler.pick_next(&candidates, 5_000), Some(2));
@@ -126,12 +138,18 @@ mod tests {
     #[test]
     fn returns_none_when_nothing_is_due_or_full() {
         let scheduler = Scheduler::new(SchedulerConfig::default());
-        let candidates = [QueueCandidate { priority: 0, scheduled_for: Some(9_999) }];
+        let candidates = [QueueCandidate {
+            priority: 0,
+            scheduled_for: Some(9_999),
+        }];
         assert_eq!(scheduler.pick_next(&candidates, 1_000), None);
 
         let mut full = Scheduler::new(SchedulerConfig { max_concurrent: 1 });
         assert!(full.acquire());
-        let due = [QueueCandidate { priority: 0, scheduled_for: None }];
+        let due = [QueueCandidate {
+            priority: 0,
+            scheduled_for: None,
+        }];
         assert_eq!(full.pick_next(&due, 1_000), None);
     }
 }

@@ -48,7 +48,8 @@ pub fn run() {
                 disable_default_context_menu(&window);
             }
 
-            let session = tauri::async_runtime::block_on(services::session::AppSession::new(handle))?;
+            let session =
+                tauri::async_runtime::block_on(services::session::AppSession::new(handle))?;
             events::spawn_dispatcher(session.clone());
             app.manage(commands::SessionState(session.clone()));
 

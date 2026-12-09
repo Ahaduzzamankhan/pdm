@@ -20,8 +20,8 @@ use download_engine::{
     Scheduler, SchedulerConfig,
 };
 
-use crate::database::{self, downloads as repo, queue as queue_repo};
 use crate::database::downloads::{DownloadRow, SegmentRow};
+use crate::database::{self, downloads as repo, queue as queue_repo};
 use crate::error::AppError;
 use crate::models::{AppSettings, DownloadDto, QueueInfo};
 
@@ -81,6 +81,9 @@ impl AppSession {
         let engine = Engine::new(
             EngineConfig {
                 default_connections: settings.max_connections,
+                min_connections: 1,
+                max_connections: settings.max_connections.max(1),
+                adaptive_connections: true,
                 global_speed_limit: settings.global_speed_limit,
                 ..Default::default()
             },
@@ -89,7 +92,10 @@ impl AppSession {
 
         let recovered = repo::recover_interrupted(&db).await?;
         if recovered > 0 {
-            tracing::info!(count = recovered, "recovered interrupted downloads as paused");
+            tracing::info!(
+                count = recovered,
+                "recovered interrupted downloads as paused"
+            );
         }
 
         let scheduler = Scheduler::new(SchedulerConfig {

@@ -7,8 +7,8 @@
 use std::time::Duration;
 
 use reqwest::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
-    LAST_MODIFIED, RANGE,
+    ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH,
+    CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
 };
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,13 @@ pub struct HttpClientConfig {
     pub user_agent: String,
     pub connect_timeout: Duration,
     pub read_timeout: Duration,
+    /// Idle sockets kept per host so a retry or the next segment reuses a
+    /// warm connection instead of a new TCP (and TLS) handshake.
+    pub pool_max_idle_per_host: usize,
+    pub pool_idle_timeout: Duration,
+    /// TCP keep-alive probes catch half-open sockets from NAT or a dropped
+    /// Wi-Fi link instead of waiting for a read timeout.
+    pub tcp_keepalive: Duration,
 }
 
 impl Default for HttpClientConfig {
@@ -30,7 +37,26 @@ impl Default for HttpClientConfig {
             user_agent: "PDM/0.1 (Windows 10.0; Win64; x64)".to_string(),
             connect_timeout: Duration::from_secs(15),
             read_timeout: Duration::from_secs(30),
+            pool_max_idle_per_host: 32,
+            pool_idle_timeout: Duration::from_secs(60),
+            tcp_keepalive: Duration::from_secs(30),
         }
+    }
+}
+
+/// Parse `Retry-After` as either delta-seconds or an HTTP date.
+pub fn parse_retry_after(value: &str) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(seconds.min(3600));
+    }
+    let when = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    let delta = when.with_timezone(&chrono::Utc) - chrono::Utc::now();
+    let seconds = delta.num_seconds();
+    if seconds <= 0 {
+        Some(0)
+    } else {
+        Some((seconds as u64).min(3600))
     }
 }
 
@@ -130,7 +156,10 @@ pub fn percent_decode(input: &str) -> String {
 /// Last path segment of the final URL, decoded and sanitized.
 pub fn file_name_from_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
-    let segment = parsed.path_segments()?.filter(|s| !s.is_empty()).next_back()?;
+    let segment = parsed
+        .path_segments()?
+        .rev()
+        .find(|segment| !segment.is_empty())?;
     let decoded = percent_decode(segment);
     let name = sanitize_file_name(&decoded);
     if name.is_empty() {
@@ -151,7 +180,10 @@ impl HttpClient {
             .user_agent(config.user_agent.clone())
             .connect_timeout(config.connect_timeout)
             .read_timeout(config.read_timeout)
-            .pool_idle_timeout(Duration::from_secs(45))
+            .pool_max_idle_per_host(config.pool_max_idle_per_host)
+            .pool_idle_timeout(config.pool_idle_timeout)
+            .tcp_keepalive(Some(config.tcp_keepalive))
+            .tcp_nodelay(true)
             .redirect(reqwest::redirect::Policy::limited(10))
             .build()?;
         Ok(Self { client })
@@ -176,7 +208,7 @@ impl HttpClient {
             .client
             .get(parsed.clone())
             .header(RANGE, "bytes=0-0")
-            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .header(ACCEPT_ENCODING, "identity")
             .header(reqwest::header::ACCEPT, "*/*")
             .send()
             .await?;
@@ -228,10 +260,20 @@ impl HttpClient {
 
         let partial = status == StatusCode::PARTIAL_CONTENT;
         let total_bytes = if partial {
-            content_range.and_then(|range| range.total).or(content_length)
+            content_range
+                .and_then(|range| range.total)
+                .or(content_length)
         } else {
             content_length
         };
+
+        // A compressed body has no stable byte offsets: ranges and resume are
+        // unsafe. Fall back to one stream when the server ignored identity.
+        let identity = headers
+            .get(CONTENT_ENCODING)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().eq_ignore_ascii_case("identity"))
+            .unwrap_or(true);
 
         let file_name = headers
             .get(CONTENT_DISPOSITION)
@@ -254,7 +296,7 @@ impl HttpClient {
             // A 206 proves range support. `Accept-Ranges: bytes` is trusted for
             // 200 responses, which is how most static file servers answer a
             // zero-length range probe.
-            supports_ranges: partial || accept_ranges,
+            supports_ranges: identity && (partial || accept_ranges),
             etag: headers
                 .get(ETAG)
                 .and_then(|v| v.to_str().ok())
@@ -298,6 +340,13 @@ mod tests {
     }
 
     #[test]
+    fn parses_retry_after_seconds() {
+        assert_eq!(parse_retry_after("7"), Some(7));
+        assert_eq!(parse_retry_after(" 0 "), Some(0));
+        assert_eq!(parse_retry_after("not a delay"), None);
+    }
+
+    #[test]
     fn prefers_rfc5987_content_disposition() {
         let value = "attachment; filename=\"fallback.bin\"; filename*=UTF-8''report%20final.pdf";
         assert_eq!(
@@ -309,7 +358,10 @@ mod tests {
     #[test]
     fn falls_back_to_plain_content_disposition() {
         let value = "attachment; filename=\"plain.zip\"";
-        assert_eq!(parse_content_disposition(value).as_deref(), Some("plain.zip"));
+        assert_eq!(
+            parse_content_disposition(value).as_deref(),
+            Some("plain.zip")
+        );
     }
 
     #[test]

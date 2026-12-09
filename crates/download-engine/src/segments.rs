@@ -1,10 +1,12 @@
 //! Segment planning and live per-segment progress accounting.
 //!
 //! A download is described by a set of disjoint inclusive byte ranges. Each
-//! range is owned by exactly one connection, so every slot has a single writer
-//! and can be advanced with a plain atomic store (no read-modify-write races).
+//! range is owned by exactly one worker at a time, so every slot has a single
+//! writer and can be advanced with a plain atomic store (no read-modify-write
+//! races). Ownership is claimed with a compare-and-swap, which lets workers
+//! pick up work dynamically instead of being pinned to a fixed range.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +15,9 @@ pub const MIN_PARALLEL_BYTES: u64 = 256 * 1024;
 
 /// Largest number of connections a single download may use.
 pub const MAX_CONNECTIONS: u32 = 16;
+
+/// Smallest number of connections an adaptive download keeps open.
+pub const MIN_CONNECTIONS: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentRange {
@@ -49,6 +54,10 @@ impl SegmentState {
             return 0;
         }
         self.end - self.start + 1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     pub fn is_complete(&self) -> bool {
@@ -106,6 +115,28 @@ pub fn plan(total: Option<u64>, connections: u32) -> Vec<SegmentRange> {
     }
 }
 
+/// Plan a transfer with the server's range support taken into account.
+///
+/// A server that does not honour `Range` gets exactly one open-ended segment:
+/// one request, one writer, no finite ranges that a `200` response could
+/// corrupt. This is the only safe shape for such a server.
+pub fn plan_for(total: Option<u64>, connections: u32, supports_ranges: bool) -> Vec<SegmentRange> {
+    if supports_ranges {
+        return plan(total, connections);
+    }
+    match total {
+        Some(0) => Vec::new(),
+        Some(total) => vec![SegmentRange {
+            start: 0,
+            end: total.saturating_sub(1),
+        }],
+        None => vec![SegmentRange {
+            start: 0,
+            end: u64::MAX,
+        }],
+    }
+}
+
 pub struct SegmentSlot {
     pub index: u32,
     pub start: u64,
@@ -130,6 +161,9 @@ impl SegmentSlot {
 pub struct SegmentTable {
     total: Option<u64>,
     slots: Vec<SegmentSlot>,
+    /// Worker id + 1 that currently owns a slot; 0 means free.
+    owners: Vec<AtomicU32>,
+    active: AtomicU32,
     stream_finished: AtomicBool,
 }
 
@@ -137,6 +171,7 @@ impl SegmentTable {
     pub fn new(ranges: &[SegmentRange], total: Option<u64>) -> Self {
         Self {
             total,
+            owners: ranges.iter().map(|_| AtomicU32::new(0)).collect(),
             slots: ranges
                 .iter()
                 .enumerate()
@@ -147,6 +182,7 @@ impl SegmentTable {
                     downloaded: AtomicU64::new(0),
                 })
                 .collect(),
+            active: AtomicU32::new(0),
             stream_finished: AtomicBool::new(false),
         }
     }
@@ -156,6 +192,7 @@ impl SegmentTable {
     pub fn from_states(states: &[SegmentState], total: Option<u64>) -> Self {
         Self {
             total,
+            owners: states.iter().map(|_| AtomicU32::new(0)).collect(),
             slots: states
                 .iter()
                 .enumerate()
@@ -169,6 +206,7 @@ impl SegmentTable {
                     }
                 })
                 .collect(),
+            active: AtomicU32::new(0),
             stream_finished: AtomicBool::new(false),
         }
     }
@@ -241,9 +279,54 @@ impl SegmentTable {
         self.slots.iter().all(|slot| slot.is_complete())
     }
 
-    /// Number of segments that still have bytes to fetch.
+    /// Claim the next unfinished slot for `worker`. Returns `None` when every
+    /// slot is complete or already owned by another worker.
+    pub fn claim_next(&self, worker: u32) -> Option<usize> {
+        // An open-ended stream is finished when the server closes the body;
+        // re-claiming it would append the file to itself.
+        if self.stream_finished.load(Ordering::SeqCst) {
+            return None;
+        }
+        for (index, slot) in self.slots.iter().enumerate() {
+            if slot.is_complete() {
+                continue;
+            }
+            if self.owners[index]
+                .compare_exchange(0, worker, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
+                self.active.fetch_add(1, Ordering::AcqRel);
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    /// Give a slot back so another worker may continue it.
+    pub fn release(&self, index: usize) {
+        if let Some(owner) = self.owners.get(index) {
+            if owner.swap(0, Ordering::AcqRel) != 0 {
+                self.active.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    }
+
+    /// Number of workers that currently own a slot.
+    pub fn active_workers(&self) -> u32 {
+        self.active.load(Ordering::Relaxed)
+    }
+
+    /// Kept for callers that report "connections"; it is the live worker count.
     pub fn active_connections(&self) -> u32 {
-        self.slots.iter().filter(|slot| !slot.is_complete()).count() as u32
+        self.active_workers()
+    }
+
+    /// True while at least one slot still needs bytes.
+    pub fn has_pending(&self) -> bool {
+        if self.total.is_none() && self.stream_finished.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.slots.iter().any(|slot| !slot.is_complete())
     }
 
     /// Slots with nothing downloaded yet; used to decide whether a stale
@@ -290,7 +373,13 @@ mod tests {
     fn small_files_use_a_single_connection() {
         let ranges = plan(Some(1024), 8);
         assert_eq!(ranges.len(), 1);
-        assert_eq!(ranges[0], SegmentRange { start: 0, end: 1023 });
+        assert_eq!(
+            ranges[0],
+            SegmentRange {
+                start: 0,
+                end: 1023
+            }
+        );
     }
 
     #[test]
@@ -316,6 +405,30 @@ mod tests {
     }
 
     #[test]
+    fn no_range_server_never_gets_finite_segments() {
+        let total = 8 * 1024 * 1024;
+        let ranges = plan_for(Some(total), 8, false);
+        assert_eq!(ranges.len(), 1);
+        assert_eq!(
+            ranges[0],
+            SegmentRange {
+                start: 0,
+                end: total - 1
+            }
+        );
+
+        let unknown = plan_for(None, 8, false);
+        assert_eq!(unknown.len(), 1);
+        assert_eq!(unknown[0].end, u64::MAX);
+    }
+
+    #[test]
+    fn range_server_still_splits() {
+        let ranges = plan_for(Some(8 * 1024 * 1024), 4, true);
+        assert_eq!(ranges.len(), 4);
+    }
+
+    #[test]
     fn progress_is_clamped_to_segment_length() {
         let table = SegmentTable::new(&split(1000, 2), Some(1000));
         table.set_downloaded(0, 999_999);
@@ -326,11 +439,45 @@ mod tests {
     #[test]
     fn resumed_state_covering_total_is_valid() {
         let states = vec![
-            SegmentState { index: 0, start: 0, end: 499, downloaded: 10 },
-            SegmentState { index: 1, start: 500, end: 999, downloaded: 0 },
+            SegmentState {
+                index: 0,
+                start: 0,
+                end: 499,
+                downloaded: 10,
+            },
+            SegmentState {
+                index: 1,
+                start: 500,
+                end: 999,
+                downloaded: 0,
+            },
         ];
         assert!(SegmentTable::covers_total(&states, Some(1000)));
         assert!(!SegmentTable::covers_total(&states, Some(1001)));
         assert!(!SegmentTable::covers_total(&states, None));
+    }
+
+    #[test]
+    fn a_slot_has_exactly_one_owner() {
+        let table = SegmentTable::new(&split(1000, 2), Some(1000));
+        let first = table.claim_next(1).expect("first slot");
+        assert_eq!(table.active_workers(), 1);
+        assert_eq!(table.claim_next(2), Some(1));
+        assert_eq!(table.claim_next(3), None);
+        assert_eq!(table.active_workers(), 2);
+
+        table.release(first);
+        assert_eq!(table.active_workers(), 1);
+        assert_eq!(table.claim_next(3), Some(first));
+    }
+
+    #[test]
+    fn completed_slots_are_never_claimed_again() {
+        let table = SegmentTable::new(&split(1000, 2), Some(1000));
+        table.set_downloaded(0, 500);
+        assert_eq!(table.claim_next(1), Some(1));
+        table.set_downloaded(1, 500);
+        assert!(!table.has_pending());
+        assert!(table.is_complete());
     }
 }

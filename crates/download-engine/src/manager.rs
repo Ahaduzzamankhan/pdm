@@ -3,15 +3,27 @@
 //! State transitions are serialized through a per-download mutex and a
 //! completion signal, so a pause that races with a natural completion can
 //! never leave the record half-updated.
+//!
+//! Transfer shape is decided once, at start time:
+//!
+//! * A server that honours `Range` gets a segmented plan and several workers
+//!   that claim segments dynamically.
+//! * A server that does not honour `Range` gets exactly one open-ended segment
+//!   and one worker, because a `200` body can only be written linearly.
+//!
+//! Response validation is strict: a `206` must start at the requested offset,
+//! end where the plan says, and agree with the recorded total. A `200` for a
+//! finite range is an error, never a write, because writing it would corrupt
+//! every other segment.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, IF_RANGE, RANGE};
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, IF_RANGE, RANGE, RETRY_AFTER};
 use reqwest::StatusCode;
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, SeekFrom};
@@ -20,10 +32,12 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
-use crate::client::{parse_content_range, HttpClient, HttpClientConfig};
+use crate::client::{
+    parse_content_range, parse_retry_after, parse_unsatisfied_total, HttpClient, HttpClientConfig,
+};
 use crate::error::{EngineError, Result};
-use crate::resume::{file_name_of, part_path, verify_resume, ResumeRecord, ResumeVerdict};
-use crate::segments::{plan, SegmentTable, MAX_CONNECTIONS};
+use crate::resume::{file_name_of, part_path, verify_resume_with, ResumeRecord, ResumeVerdict};
+use crate::segments::{plan_for, SegmentTable, MAX_CONNECTIONS};
 use crate::{
     DownloadId, DownloadSnapshot, DownloadStatus, EngineEvent, EnginePhase, EventSink,
     DEFAULT_CHECKPOINT_INTERVAL, DEFAULT_PROGRESS_INTERVAL,
@@ -48,7 +62,15 @@ pub struct DownloadSpec {
 pub struct EngineConfig {
     pub http: HttpClientConfig,
     pub default_connections: u32,
+    /// Lower bound for adaptive scheduling; never below 1.
+    pub min_connections: u32,
+    /// Upper bound for a single download; clamped to [`MAX_CONNECTIONS`].
+    pub max_connections: u32,
+    /// Allow the worker count to follow measured throughput.
+    pub adaptive_connections: bool,
     pub max_retries: u32,
+    pub retry_base_delay: Duration,
+    pub retry_max_delay: Duration,
     pub global_speed_limit: Option<u64>,
     pub progress_interval: Duration,
     pub checkpoint_interval: Duration,
@@ -59,7 +81,12 @@ impl Default for EngineConfig {
         Self {
             http: HttpClientConfig::default(),
             default_connections: 8,
+            min_connections: 2,
+            max_connections: MAX_CONNECTIONS,
+            adaptive_connections: true,
             max_retries: 5,
+            retry_base_delay: Duration::from_millis(400),
+            retry_max_delay: Duration::from_secs(15),
             global_speed_limit: None,
             progress_interval: DEFAULT_PROGRESS_INTERVAL,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -102,7 +129,9 @@ impl SpeedLimiter {
             let mut state = self.tokens.lock().expect("speed limiter poisoned");
             let (tokens, last) = &mut *state;
             let now = Instant::now();
-            let elapsed = last.map(|at| now.duration_since(at).as_secs_f64()).unwrap_or(0.0);
+            let elapsed = last
+                .map(|at| now.duration_since(at).as_secs_f64())
+                .unwrap_or(0.0);
             let capacity = (rate as f64) * 0.5;
             *tokens = (*tokens + elapsed * rate as f64).min(capacity);
             *last = Some(now);
@@ -129,10 +158,18 @@ struct Runtime {
     file_name: String,
     destination: std::path::PathBuf,
     total: Option<u64>,
+    /// Size learned from a response when the probe could not see it.
+    discovered_total: AtomicU64,
     supports_ranges: bool,
     etag: Option<String>,
+    last_modified: Option<String>,
     requested_connections: u32,
     max_retries: u32,
+    min_connections: u32,
+    max_connections: u32,
+    adaptive: bool,
+    /// Lowered when the server answers 429/503; never rises again mid-transfer.
+    server_limit: AtomicU32,
     table: Arc<SegmentTable>,
     status: Mutex<DownloadStatus>,
     error: Mutex<Option<String>>,
@@ -162,6 +199,118 @@ impl Runtime {
 
     fn is_stopped(&self) -> bool {
         self.cancel.load(Ordering::SeqCst) || self.pause.load(Ordering::SeqCst)
+    }
+
+    /// Record a size seen in a response. Zero never overwrites a known size.
+    fn observe_total(&self, total: u64) {
+        if total > 0 {
+            self.discovered_total.store(total, Ordering::Relaxed);
+        }
+    }
+
+    fn effective_total(&self) -> Option<u64> {
+        self.total
+            .or_else(|| match self.discovered_total.load(Ordering::Relaxed) {
+                0 => None,
+                value => Some(value),
+            })
+    }
+}
+
+type WorkerList = Vec<(Arc<AtomicBool>, JoinHandle<Result<()>>)>;
+
+/// One download's live worker set. The controller spawns and retires workers;
+/// each worker claims segments from the shared table and writes only to its
+/// own claimed range.
+struct WorkerPool {
+    running: AtomicU32,
+    next_id: AtomicU32,
+    workers: Mutex<WorkerList>,
+    failure: Mutex<Option<EngineError>>,
+}
+
+impl WorkerPool {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            running: AtomicU32::new(0),
+            next_id: AtomicU32::new(0),
+            workers: Mutex::new(Vec::new()),
+            failure: Mutex::new(None),
+        })
+    }
+
+    fn running(&self) -> u32 {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    fn failure(&self) -> bool {
+        self.failure.lock().expect("worker pool poisoned").is_some()
+    }
+
+    fn take_failure(&self) -> Option<EngineError> {
+        self.failure.lock().expect("worker pool poisoned").take()
+    }
+
+    fn spawn(self: &Arc<Self>, engine: &Arc<Engine>, runtime: &Arc<Runtime>) {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let retire = Arc::new(AtomicBool::new(false));
+        self.workers.lock().expect("worker pool poisoned").push((
+            Arc::clone(&retire),
+            tokio::spawn({
+                let pool = Arc::clone(self);
+                let engine = Arc::clone(engine);
+                let runtime = Arc::clone(runtime);
+                async move {
+                    let result = engine.worker(&runtime, id, &retire).await;
+                    pool.running.fetch_sub(1, Ordering::SeqCst);
+                    if let Err(err) = &result {
+                        let mut slot = pool.failure.lock().expect("worker pool poisoned");
+                        if slot.is_none() {
+                            *slot = Some(match err {
+                                EngineError::Http { status, .. } => EngineError::Http {
+                                    status: *status,
+                                    url: runtime.url.clone(),
+                                },
+                                other => EngineError::Server(other.to_string()),
+                            });
+                        }
+                        drop(slot);
+                        pool.retire_all();
+                    }
+                    result
+                }
+            }),
+        ));
+        self.running.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Ask one worker to stop at the next chunk boundary. A retired worker
+    /// releases its segment so another worker can continue it.
+    fn retire_one(&self) {
+        let list = self.workers.lock().expect("worker pool poisoned");
+        if let Some((flag, _)) = list.iter().find(|(flag, _)| !flag.load(Ordering::SeqCst)) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn retire_all(&self) {
+        let list = self.workers.lock().expect("worker pool poisoned");
+        for (flag, _) in list.iter() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    async fn stop_all(&self) {
+        let handles: Vec<JoinHandle<Result<()>>> = {
+            let mut list = self.workers.lock().expect("worker pool poisoned");
+            for (flag, _) in list.iter() {
+                flag.store(true, Ordering::SeqCst);
+            }
+            list.drain(..).map(|(_, handle)| handle).collect()
+        };
+        for handle in handles {
+            let _ = handle.await;
+        }
     }
 }
 
@@ -223,7 +372,12 @@ impl Engine {
         let probe = self.http.probe(&spec.url).await?;
         let mut resume_segments = Vec::new();
         if let Some(record) = &spec.resume {
-            match verify_resume(probe.total_bytes, probe.etag.as_deref(), record) {
+            match verify_resume_with(
+                probe.total_bytes,
+                probe.etag.as_deref(),
+                probe.supports_ranges,
+                record,
+            ) {
                 ResumeVerdict::Continue => {
                     resume_segments = record.segments.clone();
                     info!(
@@ -238,12 +392,14 @@ impl Engine {
             }
         }
 
-        let connections = spec.connections.clamp(1, MAX_CONNECTIONS);
-        let table = if resume_segments.is_empty() || !probe.supports_ranges {
-            Arc::new(SegmentTable::new(
-                &plan(probe.total_bytes, connections),
-                probe.total_bytes,
-            ))
+        let connections = spec
+            .connections
+            .clamp(1, self.config.max_connections.min(MAX_CONNECTIONS));
+        // A non-range server can only be read as one stream. Planning finite
+        // ranges there would make every worker reject its own `200` response.
+        let ranges = plan_for(probe.total_bytes, connections, probe.supports_ranges);
+        let table = if resume_segments.is_empty() {
+            Arc::new(SegmentTable::new(&ranges, probe.total_bytes))
         } else {
             Arc::new(SegmentTable::from_states(
                 &resume_segments,
@@ -259,10 +415,16 @@ impl Engine {
             file_name: file_name_of(&spec.destination),
             destination: spec.destination.clone(),
             total: probe.total_bytes,
+            discovered_total: AtomicU64::new(0),
             supports_ranges: probe.supports_ranges,
             etag: probe.etag.clone(),
+            last_modified: probe.last_modified.clone(),
             requested_connections: connections,
             max_retries: spec.max_retries.max(1),
+            min_connections: self.config.min_connections.clamp(1, connections.max(1)),
+            max_connections: self.config.max_connections.clamp(1, MAX_CONNECTIONS),
+            adaptive: self.config.adaptive_connections,
+            server_limit: AtomicU32::new(self.config.max_connections.clamp(1, MAX_CONNECTIONS)),
             table,
             status: Mutex::new(DownloadStatus::Connecting),
             error: Mutex::new(None),
@@ -365,6 +527,16 @@ impl Engine {
             .count()
     }
 
+    /// Total live connections across every tracked download.
+    pub fn active_connections(&self) -> u32 {
+        self.downloads
+            .read()
+            .expect("engine registry poisoned")
+            .values()
+            .map(|runtime| runtime.table.active_workers())
+            .sum()
+    }
+
     /// Stop every worker and wait for them to flush. Used on application exit.
     pub async fn shutdown(&self) {
         let runtimes: Vec<Arc<Runtime>> = {
@@ -400,7 +572,8 @@ impl Engine {
         let downloaded = runtime.table.downloaded();
         let status = runtime.status();
         let speed = runtime.speed.load(Ordering::Relaxed);
-        let eta_secs = match (runtime.total, speed) {
+        let total = runtime.effective_total();
+        let eta_secs = match (total, speed) {
             (Some(total), speed) if speed > 0 && total > downloaded => {
                 Some((total - downloaded) / speed)
             }
@@ -413,13 +586,13 @@ impl Engine {
             file_name: runtime.file_name.clone(),
             destination: runtime.destination.display().to_string(),
             status,
-            total_bytes: runtime.total,
+            total_bytes: total,
             downloaded_bytes: downloaded,
             speed,
             eta_secs,
             connections: runtime.requested_connections,
             active_connections: if status == DownloadStatus::Downloading {
-                runtime.table.active_connections()
+                runtime.table.active_workers()
             } else {
                 0
             },
@@ -490,8 +663,15 @@ impl Engine {
             }
         }
 
-        let file = OpenOptions::new().create(true).write(true).open(&temp).await?;
-        if let Some(total) = runtime.total {
+        // Not truncated: an existing part file holds the bytes recorded in the
+        // segment table, and its length is fixed by set_len below.
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&temp)
+            .await?;
+        if let Some(total) = runtime.effective_total() {
             if file.metadata().await?.len() != total {
                 file.set_len(total).await?;
             }
@@ -504,20 +684,11 @@ impl Engine {
         let finished = Arc::new(AtomicBool::new(false));
         let reporter = self.spawn_reporter(runtime, Arc::clone(&finished));
 
-        let mut segments = Vec::with_capacity(runtime.table.len());
-        for index in 0..runtime.table.len() {
-            segments.push(transfer_segment(self, runtime, index));
-        }
-        let results = futures_util::future::join_all(segments).await;
+        let result = self.run_workers(runtime).await;
 
         finished.store(true, Ordering::SeqCst);
         let _ = reporter.await;
-
-        for result in results {
-            if let Err(err) = result {
-                return Err(err);
-            }
-        }
+        result?;
 
         if runtime.is_stopped() {
             return Ok(());
@@ -530,18 +701,127 @@ impl Engine {
         self.finalize(runtime, &temp).await
     }
 
-    async fn finalize(&self, runtime: &Arc<Runtime>, temp: &Path) -> Result<()> {
-        if let Some(total) = runtime.total {
-            let downloaded = runtime.table.downloaded();
-            if downloaded != total {
-                return Err(EngineError::Incomplete { downloaded, total });
+    /// Run the worker pool for one download and adapt its size to measured
+    /// throughput. A single-range transfer never grows past one worker.
+    async fn run_workers(self: &Arc<Self>, runtime: &Arc<Runtime>) -> Result<()> {
+        let segments = runtime.table.len();
+        if segments == 0 {
+            return Ok(());
+        }
+        let single = !runtime.supports_ranges || segments == 1 && runtime.total.is_none();
+        let max_workers = if single {
+            1
+        } else {
+            runtime.max_connections.min(segments as u32).max(1)
+        };
+        let min_workers = if single {
+            1
+        } else {
+            runtime.min_connections.min(max_workers).max(1)
+        };
+        let initial = if single {
+            1
+        } else {
+            runtime
+                .requested_connections
+                .clamp(min_workers, max_workers)
+        };
+
+        let pool = WorkerPool::new();
+        for _ in 0..initial {
+            pool.spawn(self, runtime);
+        }
+
+        let mut last_bytes = runtime.table.downloaded();
+        let mut last_sample = Instant::now();
+        let mut last_rate = 0.0f64;
+        let mut cooldown = 0u32;
+
+        loop {
+            if runtime.is_stopped() || pool.failure() || !runtime.table.has_pending() {
+                break;
             }
-            let metadata = tokio::fs::metadata(temp).await?;
-            if metadata.len() != total {
-                return Err(EngineError::Incomplete {
-                    downloaded: metadata.len(),
-                    total,
-                });
+            sleep(Duration::from_secs(1)).await;
+            if runtime.is_stopped() || pool.failure() {
+                break;
+            }
+
+            let now = Instant::now();
+            let bytes = runtime.table.downloaded();
+            let elapsed = now.duration_since(last_sample).as_secs_f64().max(0.2);
+            let rate = bytes.saturating_sub(last_bytes) as f64 / elapsed;
+
+            // Every worker exited while work remains: keep one alive so the
+            // transfer cannot stall with an unfinished file.
+            if pool.running() == 0 && runtime.table.has_pending() {
+                pool.spawn(self, runtime);
+                last_rate = rate;
+                last_bytes = bytes;
+                last_sample = now;
+                continue;
+            }
+
+            if runtime.adaptive && !single {
+                let cap = max_workers.min(runtime.server_limit.load(Ordering::Relaxed).max(1));
+                let running = pool.running();
+                if cooldown > 0 {
+                    cooldown -= 1;
+                } else if last_rate > 0.0 && rate > last_rate * 1.05 && running < cap {
+                    // The last connection paid for itself: add one.
+                    pool.spawn(self, runtime);
+                    cooldown = 1;
+                } else if running > min_workers && rate > 0.0 && rate < last_rate * 0.85 {
+                    // More connections made things worse: give one back.
+                    pool.retire_one();
+                    cooldown = 2;
+                }
+            }
+
+            last_rate = rate;
+            last_bytes = bytes;
+            last_sample = now;
+        }
+
+        pool.stop_all().await;
+        if let Some(err) = pool.take_failure() {
+            return Err(err);
+        }
+        if runtime.is_stopped() {
+            return Ok(());
+        }
+        if !runtime.table.has_pending() {
+            return Ok(());
+        }
+        Err(EngineError::Server(
+            "transfer stopped before the file was complete".into(),
+        ))
+    }
+
+    async fn finalize(&self, runtime: &Arc<Runtime>, temp: &Path) -> Result<()> {
+        let downloaded = runtime.table.downloaded();
+        match runtime.effective_total() {
+            Some(total) => {
+                if downloaded != total {
+                    return Err(EngineError::Incomplete { downloaded, total });
+                }
+                let metadata = tokio::fs::metadata(temp).await?;
+                if metadata.len() != total {
+                    return Err(EngineError::Incomplete {
+                        downloaded: metadata.len(),
+                        total,
+                    });
+                }
+            }
+            None => {
+                // No size was ever advertised: the only proof of completeness
+                // is that the stream ended and the file matches the byte count.
+                let metadata = tokio::fs::metadata(temp).await?;
+                if metadata.len() != downloaded {
+                    return Err(EngineError::Incomplete {
+                        downloaded,
+                        total: metadata.len(),
+                    });
+                }
             }
         }
         // Never silently overwrite: a file that appeared while we were
@@ -570,30 +850,47 @@ impl Engine {
         let interval = engine.config.progress_interval;
         let checkpoint_interval = engine.config.checkpoint_interval;
         tokio::spawn(async move {
-            let mut last_tick = Instant::now();
-            let mut last_bytes = runtime.table.downloaded();
+            let mut last_emit_bytes = runtime.table.downloaded();
+            let mut last_emit_speed = u64::MAX;
             let mut last_checkpoint = Instant::now();
+            // Speed is sampled over one-second windows: a 250 ms window is too
+            // short and reports bursts as real throughput.
+            let mut speed_window_start = Instant::now();
+            let mut speed_window_bytes = runtime.table.downloaded();
+            let mut speed = 0u64;
             loop {
                 sleep(interval).await;
                 let done = finished.load(Ordering::SeqCst);
                 let now = Instant::now();
                 let bytes = runtime.table.downloaded();
-                let elapsed = now.duration_since(last_tick).as_secs_f64().max(0.001);
-                let instant = (bytes.saturating_sub(last_bytes) as f64 / elapsed) as u64;
-                let previous = runtime.speed.load(Ordering::Relaxed);
-                let smoothed = if previous == 0 || instant == 0 {
-                    instant
-                } else {
-                    (previous as f64 * 0.55 + instant as f64 * 0.45) as u64
-                };
-                runtime.set_speed(smoothed);
+                let window = now.duration_since(speed_window_start);
+                if window >= Duration::from_secs(1) {
+                    let instant = bytes.saturating_sub(speed_window_bytes) as f64
+                        / window.as_secs_f64().max(0.001);
+                    let previous = runtime.speed.load(Ordering::Relaxed);
+                    let smoothed = if previous == 0 {
+                        instant
+                    } else {
+                        previous as f64 * 0.5 + instant * 0.5
+                    };
+                    speed = smoothed as u64;
+                    runtime.set_speed(speed);
+                    speed_window_start = now;
+                    speed_window_bytes = bytes;
+                }
+
                 let checkpoint = now.duration_since(last_checkpoint) >= checkpoint_interval;
                 if checkpoint {
                     last_checkpoint = now;
                 }
-                engine.emit(&runtime, EnginePhase::Progress, checkpoint);
-                last_tick = now;
-                last_bytes = bytes;
+                // Skip redundant IPC: nothing moved and no save point is due.
+                let changed = bytes != last_emit_bytes || speed != last_emit_speed;
+                if checkpoint || changed || done {
+                    last_emit_bytes = bytes;
+                    last_emit_speed = speed;
+                    engine.emit(&runtime, EnginePhase::Progress, checkpoint);
+                }
+
                 if done {
                     break;
                 }
@@ -601,162 +898,305 @@ impl Engine {
             runtime.set_speed(0);
         })
     }
-}
 
-async fn transfer_segment(
-    engine: &Arc<Engine>,
-    runtime: &Arc<Runtime>,
-    index: usize,
-) -> Result<()> {
-    let mut attempt = 0u32;
-    loop {
-        if runtime.is_stopped() {
+    /// One worker: claim a segment, finish it, claim the next one.
+    async fn worker(
+        self: &Arc<Self>,
+        runtime: &Arc<Runtime>,
+        worker: u32,
+        retire: &AtomicBool,
+    ) -> Result<()> {
+        loop {
+            if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            let Some(index) = runtime.table.claim_next(worker) else {
+                return Ok(());
+            };
+            let result = self.transfer_segment(runtime, index, retire).await;
+            runtime.table.release(index);
+            result?;
+        }
+    }
+
+    async fn transfer_segment(
+        self: &Arc<Self>,
+        runtime: &Arc<Runtime>,
+        index: usize,
+        retire: &AtomicBool,
+    ) -> Result<()> {
+        let mut attempt = 0u32;
+        loop {
+            if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            match self.download_segment(runtime, index, retire).await {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    if !err.is_retryable() {
+                        return Err(err);
+                    }
+                    attempt += 1;
+                    if attempt > runtime.max_retries {
+                        return Err(err);
+                    }
+                    let mut delay = self.retry_delay(attempt);
+                    if let EngineError::RateLimited {
+                        retry_after: Some(seconds),
+                        ..
+                    } = &err
+                    {
+                        delay = Duration::from_secs(*seconds).min(Duration::from_secs(120));
+                    }
+                    if matches!(err, EngineError::RateLimited { .. }) {
+                        // The server says we are too eager: lower the ceiling.
+                        let mut limit = runtime.server_limit.load(Ordering::SeqCst);
+                        while limit > 1 {
+                            match runtime.server_limit.compare_exchange(
+                                limit,
+                                limit - 1,
+                                Ordering::SeqCst,
+                                Ordering::SeqCst,
+                            ) {
+                                Ok(_) => break,
+                                Err(actual) => limit = actual,
+                            }
+                        }
+                    }
+                    warn!(
+                        download = %runtime.id,
+                        segment = index,
+                        attempt,
+                        error = %err,
+                        "segment failed; retrying"
+                    );
+                    if !sleep_interruptible(runtime, retire, delay).await {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Exponential backoff with jitter, so many segments failing together do
+    /// not retry in lockstep.
+    fn retry_delay(&self, attempt: u32) -> Duration {
+        let base = self.config.retry_base_delay.as_millis().max(1) as u64;
+        let cap = self.config.retry_max_delay.as_millis().max(1) as u64;
+        let factor = 1u64 << attempt.saturating_sub(1).min(6);
+        let raw = base.saturating_mul(factor).min(cap);
+        let spread = (raw / 4).max(1);
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.subsec_nanos() as u64)
+            .unwrap_or(0);
+        let offset = seed.wrapping_add(attempt as u64 * 2_654_435_761) % (spread * 2);
+        Duration::from_millis(raw.saturating_sub(spread).saturating_add(offset))
+    }
+
+    /// One HTTP request covering the remaining bytes of a segment.
+    async fn download_segment(
+        self: &Arc<Self>,
+        runtime: &Arc<Runtime>,
+        index: usize,
+        retire: &AtomicBool,
+    ) -> Result<()> {
+        let (start, end) = {
+            let slot = runtime.table.slot(index);
+            (slot.start, slot.end)
+        };
+        let length = if end == u64::MAX {
+            None
+        } else {
+            Some(end - start + 1)
+        };
+        let mut offset = runtime.table.slot(index).downloaded.load(Ordering::Relaxed);
+        if let Some(length) = length {
+            if offset >= length {
+                return Ok(());
+            }
+        }
+        let position = start + offset;
+
+        let temp = part_path(&runtime.destination);
+        let mut file = OpenOptions::new().write(true).open(&temp).await?;
+        file.seek(SeekFrom::Start(position)).await?;
+        // One buffered writer per request turns thousands of small blocking
+        // writes into a few large ones. Every seek happens before this point.
+        let mut file = tokio::io::BufWriter::with_capacity(256 * 1024, file);
+
+        // Finite ranges are only requested when the server proved support.
+        let ranged = runtime.supports_ranges && length.is_some();
+        let mut request = self
+            .http
+            .get(&runtime.final_url)
+            .header(ACCEPT_ENCODING, "identity");
+        if ranged {
+            request = request.header(RANGE, format!("bytes={position}-{end}"));
+        } else if position > 0 {
+            // Best effort on a single stream; a `200` means "start again".
+            request = request.header(RANGE, format!("bytes={position}-"));
+        }
+        // If-Range makes a `206` trustworthy: a changed validator turns it into
+        // a full `200`, which the code below restarts instead of splicing.
+        if let Some(validator) = runtime.etag.as_deref().or(runtime.last_modified.as_deref()) {
+            request = request.header(IF_RANGE, validator);
+        }
+
+        let response = request.send().await?;
+        let status = response.status();
+
+        match status {
+            StatusCode::PARTIAL_CONTENT => {
+                let range = response
+                    .headers()
+                    .get(CONTENT_RANGE)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(parse_content_range)
+                    .ok_or_else(|| {
+                        EngineError::Server("206 response without a valid Content-Range".into())
+                    })?;
+                if range.start != position {
+                    return Err(EngineError::Server(format!(
+                        "content-range starts at {} instead of {}",
+                        range.start, position
+                    )));
+                }
+                if let Some(length) = length {
+                    let expected_end = start + length - 1;
+                    if range.end != expected_end {
+                        return Err(EngineError::Server(format!(
+                            "content-range ends at {} instead of {}",
+                            range.end, expected_end
+                        )));
+                    }
+                }
+                if let (Some(remote), Some(expected)) = (range.total, runtime.total) {
+                    if remote != expected {
+                        return Err(EngineError::Server(
+                            "remote size changed during the transfer".into(),
+                        ));
+                    }
+                }
+                if let Some(total) = range.total {
+                    runtime.observe_total(total);
+                }
+            }
+            StatusCode::OK => {
+                if ranged {
+                    // Writing a full body into a finite range would corrupt
+                    // every other segment. Fail loudly instead.
+                    return Err(EngineError::Server(
+                        "server ignored the byte range request".into(),
+                    ));
+                }
+                if position > 0 {
+                    // The server sent the whole body for a resume attempt.
+                    // Restart the stream from zero; never append at an offset.
+                    file.flush().await?;
+                    file.get_mut().seek(SeekFrom::Start(0)).await?;
+                    offset = 0;
+                    runtime.table.set_downloaded(index, 0);
+                    info!(download = %runtime.id, "server sent a full body; restarting stream");
+                }
+                if let Some(total) = response.content_length() {
+                    runtime.observe_total(total);
+                }
+            }
+            StatusCode::RANGE_NOT_SATISFIABLE => {
+                let total = response
+                    .headers()
+                    .get(CONTENT_RANGE)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(parse_unsatisfied_total);
+                if let Some(total) = total {
+                    runtime.observe_total(total);
+                    if let Some(expected) = runtime.total {
+                        if total != expected {
+                            return Err(EngineError::Server(format!(
+                                "server reports a {total} byte file, expected {expected}"
+                            )));
+                        }
+                    }
+                }
+                // The remaining bytes do not exist: the segment is complete
+                // only if we already hold every byte, which is checked above.
+                return Err(EngineError::Server(
+                    "server rejected the byte range; the file may have changed".into(),
+                ));
+            }
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => {
+                let retry_after = response
+                    .headers()
+                    .get(RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(parse_retry_after);
+                return Err(EngineError::RateLimited {
+                    status: status.as_u16(),
+                    retry_after,
+                });
+            }
+            _ if !status.is_success() => {
+                return Err(EngineError::Http {
+                    status: status.as_u16(),
+                    url: runtime.final_url.clone(),
+                });
+            }
+            _ => {}
+        }
+
+        let mut remaining = match length {
+            Some(length) => length - offset,
+            None => u64::MAX,
+        };
+        let mut stream = response.bytes_stream();
+        let mut stopped = false;
+        let mut reached_eof = false;
+
+        while remaining > 0 {
+            let Some(chunk) = stream.next().await else {
+                reached_eof = true;
+                break;
+            };
+            let chunk = chunk?;
+            if chunk.is_empty() {
+                continue;
+            }
+            let take = chunk.len().min(remaining as usize);
+            file.write_all(&chunk[..take]).await?;
+            offset += take as u64;
+            remaining -= take as u64;
+            runtime.table.set_downloaded(index, offset);
+            self.limiter.acquire(take as u64).await;
+            if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
+                stopped = true;
+                break;
+            }
+        }
+        file.flush().await?;
+
+        if stopped {
             return Ok(());
         }
-        match download_segment(engine, runtime, index).await {
-            Ok(()) => return Ok(()),
-            Err(err) => {
-                if !err.is_retryable() {
-                    return Err(err);
-                }
-                attempt += 1;
-                if attempt > runtime.max_retries {
-                    return Err(err);
-                }
-                let backoff = Duration::from_millis(400 * u64::pow(2, attempt.min(4)));
-                warn!(
-                    download = %runtime.id,
-                    segment = index,
-                    attempt,
-                    error = %err,
-                    "segment failed; retrying"
-                );
-                if !sleep_interruptible(runtime, backoff).await {
-                    return Ok(());
-                }
+        if length.is_none() {
+            if reached_eof {
+                runtime.table.mark_stream_finished();
             }
+        } else if remaining > 0 {
+            return Err(EngineError::Server(
+                "connection closed before the segment completed".to_string(),
+            ));
         }
+        Ok(())
     }
 }
 
-/// One HTTP request covering the remaining bytes of a segment.
-async fn download_segment(
-    engine: &Arc<Engine>,
-    runtime: &Arc<Runtime>,
-    index: usize,
-) -> Result<()> {
-    let (start, end) = {
-        let slot = runtime.table.slot(index);
-        (slot.start, slot.end)
-    };
-    let mut offset = runtime.table.slot(index).downloaded.load(Ordering::Relaxed);
-    if end != u64::MAX && offset >= end - start + 1 {
-        return Ok(());
-    }
-    let position = start + offset;
-
-    let temp = part_path(&runtime.destination);
-    let mut file = OpenOptions::new().write(true).open(&temp).await?;
-    file.seek(SeekFrom::Start(position)).await?;
-
-    let mut request = engine
-        .http
-        .get(&runtime.final_url)
-        .header(ACCEPT_ENCODING, "identity");
-    if end != u64::MAX {
-        request = request.header(RANGE, format!("bytes={position}-{end}"));
-    } else if position > 0 {
-        request = request.header(RANGE, format!("bytes={position}-"));
-    }
-    if let Some(etag) = runtime.etag.as_deref() {
-        request = request.header(IF_RANGE, etag);
-    }
-
-    let response = request.send().await?;
-    let status = response.status();
-    if status == StatusCode::RANGE_NOT_SATISFIABLE {
-        return Ok(());
-    }
-    if !status.is_success() {
-        return Err(EngineError::Http {
-            status: status.as_u16(),
-            url: runtime.final_url.clone(),
-        });
-    }
-    if status == StatusCode::OK && end != u64::MAX {
-        // The server sent the whole body for a ranged request. Writing it here
-        // would corrupt every other segment.
-        return Err(EngineError::Server(
-            "server ignored the range request".to_string(),
-        ));
-    }
-    if status == StatusCode::PARTIAL_CONTENT {
-        if let Some(range) = response
-            .headers()
-            .get(CONTENT_RANGE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(parse_content_range)
-        {
-            if range.start != position {
-                return Err(EngineError::Server(format!(
-                    "unexpected content-range start {}",
-                    range.start
-                )));
-            }
-        }
-    }
-
-    let mut remaining = if end == u64::MAX {
-        u64::MAX
-    } else {
-        end - position + 1
-    };
-    let mut stream = response.bytes_stream();
-    let mut stopped = false;
-    let mut reached_eof = false;
-
-    while remaining > 0 {
-        let Some(chunk) = stream.next().await else {
-            reached_eof = true;
-            break;
-        };
-        let chunk = chunk?;
-        if chunk.is_empty() {
-            continue;
-        }
-        let take = chunk.len().min(remaining as usize);
-        file.write_all(&chunk[..take]).await?;
-        offset += take as u64;
-        remaining -= take as u64;
-        runtime.table.set_downloaded(index, offset);
-        engine.limiter.acquire(take as u64).await;
-        if runtime.is_stopped() {
-            stopped = true;
-            break;
-        }
-    }
-    file.flush().await?;
-
-    if stopped {
-        return Ok(());
-    }
-    if end == u64::MAX {
-        if reached_eof {
-            runtime.table.mark_stream_finished();
-        }
-    } else if remaining > 0 {
-        return Err(EngineError::Server(
-            "connection closed before the segment completed".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-/// Sleep that wakes up early when the download is paused or canceled.
-async fn sleep_interruptible(runtime: &Runtime, total: Duration) -> bool {
+/// Sleep that wakes up early when the download is paused, canceled, or when
+/// this worker is retired by the adaptive controller.
+async fn sleep_interruptible(runtime: &Runtime, retire: &AtomicBool, total: Duration) -> bool {
     let deadline = Instant::now() + total;
     loop {
-        if runtime.is_stopped() {
+        if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
             return false;
         }
         let now = Instant::now();

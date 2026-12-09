@@ -149,7 +149,9 @@ pub async fn create(
 
 /// Hand a queued download to the engine.
 async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
-    let row = repo::get(&session.db, id).await?.ok_or(AppError::NotFound)?;
+    let row = repo::get(&session.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     if row.status == "completed" {
         return Err(AppError::Invalid(
             "This download is already complete".to_string(),
@@ -181,11 +183,19 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
         })
     };
 
+    // Sockets are a shared budget: a new download may not take so many that
+    // the ones already running lose all of theirs. It always gets at least one
+    // so a full budget can never deadlock the queue.
+    let requested = (row.connections.max(1) as u32).min(settings.max_connections.max(1));
+    let live = session.engine.active_connections();
+    let budget = settings.max_total_connections.saturating_sub(live).max(1);
+    let connections = requested.min(budget);
+
     let spec = DownloadSpec {
         id: id.to_string(),
         url: row.url.clone(),
         destination: PathBuf::from(&row.destination),
-        connections: (row.connections.max(1) as u32).min(settings.max_connections.max(1)),
+        connections,
         max_retries: 5,
         resume,
     };
@@ -292,7 +302,9 @@ pub async fn pause(session: &AppSession, id: &str) -> Result<(), AppError> {
 }
 
 pub async fn resume(session: &AppSession, id: &str) -> Result<(), AppError> {
-    let row = repo::get(&session.db, id).await?.ok_or(AppError::NotFound)?;
+    let row = repo::get(&session.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     if row.status == "completed" {
         return Err(AppError::Invalid(
             "This download is already complete".to_string(),

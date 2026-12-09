@@ -72,7 +72,10 @@ pub(crate) const SCHEMA: &[&str] = &[
 ];
 
 const DEFAULT_CATEGORIES: &[(&str, &str)] = &[
-    ("Documents", "doc,docx,pdf,txt,rtf,odt,xls,xlsx,csv,ppt,pptx,epub"),
+    (
+        "Documents",
+        "doc,docx,pdf,txt,rtf,odt,xls,xlsx,csv,ppt,pptx,epub",
+    ),
     ("Music", "mp3,wav,flac,aac,ogg,m4a,wma,opus"),
     ("Video", "mp4,mkv,avi,mov,wmv,webm,flv,m4v,mpg,mpeg,ts"),
     ("Programs", "exe,msi,msix,appx,iso,apk,dmg,pkg,deb,rpm"),
