@@ -1358,11 +1358,25 @@ impl PdmApp {
                         }
                     })
                     .child(icon_element(icon, palette.text, px(15.0)))
-                    .on_click(cx.listener(move |_this, _, window, _cx| match id {
-                        "win-min" => window.minimize_window(),
-                        "win-max" => window.zoom_window(),
-                        _ => window.remove_window(),
-                    }))
+                    // On Windows the platform hit-test must classify these
+                    // as caption buttons; unmarked areas become drag regions
+                    // and swallow the click (the maximize button then looks
+                    // stuck once maximized). The OS handles the action there,
+                    // so no click handler is registered on Windows.
+                    .when(cfg!(target_os = "windows"), |this| {
+                        this.window_control_area(match id {
+                            "win-min" => WindowControlArea::Min,
+                            "win-max" => WindowControlArea::Max,
+                            _ => WindowControlArea::Close,
+                        })
+                    })
+                    .when(!cfg!(target_os = "windows"), |this| {
+                        this.on_click(cx.listener(move |_this, _, window, _cx| match id {
+                            "win-min" => window.minimize_window(),
+                            "win-max" => window.zoom_window(),
+                            _ => window.remove_window(),
+                        }))
+                    })
             };
 
         div()
