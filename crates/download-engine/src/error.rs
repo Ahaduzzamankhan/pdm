@@ -27,6 +27,11 @@ pub enum EngineError {
     #[error("server error: {0}")]
     Server(String),
 
+    /// A segment made no progress for a long interval; the request is
+    /// dropped and the remainder retried (watchdog).
+    #[error("segment stalled: {0}")]
+    Stalled(String),
+
     #[error("download not found")]
     NotFound,
 
@@ -57,7 +62,7 @@ impl EngineError {
     /// Transient failures are retried by the segment worker with backoff.
     pub fn is_retryable(&self) -> bool {
         match self {
-            EngineError::Network(_) | EngineError::Io(_) => true,
+            EngineError::Network(_) | EngineError::Io(_) | EngineError::Stalled(_) => true,
             EngineError::RateLimited { .. } => true,
             EngineError::Http { status, .. } => {
                 *status == 408 || *status == 425 || *status == 429 || *status >= 500

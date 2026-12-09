@@ -81,8 +81,9 @@ impl AppSession {
                 default_connections: settings.max_connections,
                 min_connections: 1,
                 max_connections: settings.max_connections.max(1),
-                // Off until it proves a gain (see README, Performance).
-                adaptive_connections: false,
+                // Hill-climbing worker count: starts at the requested count
+                // and probes ±1 while throughput keeps improving.
+                adaptive_connections: true,
                 global_speed_limit: settings.global_speed_limit,
                 ..Default::default()
             },
@@ -271,6 +272,7 @@ impl AppSession {
             scheduled_at,
             queued,
             segments: segments.iter().map(|segment| segment.to_dto()).collect(),
+            mirrors: serde_json::from_str(&row.mirrors).unwrap_or_default(),
         }
     }
 

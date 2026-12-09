@@ -44,6 +44,7 @@ pub struct AddRequest {
     pub connections: Option<u32>,
     pub scheduled_at: Option<String>,
     pub start_immediately: Option<bool>,
+    pub mirrors: Option<Vec<String>>,
 }
 
 pub enum Command {
@@ -368,6 +369,7 @@ async fn handle(
                     connections: request.connections,
                     scheduled_at: request.scheduled_at,
                     start_immediately: request.start_immediately,
+                    mirrors: request.mirrors,
                 },
             )
             .await

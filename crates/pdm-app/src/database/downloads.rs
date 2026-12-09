@@ -27,6 +27,7 @@ pub struct DownloadRow {
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
     pub category: Option<String>,
+    pub mirrors: String,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -62,18 +63,19 @@ pub struct NewDownload<'a> {
     pub connections: i64,
     pub status: &'a str,
     pub created_at: &'a str,
+    pub mirrors: &'a str,
 }
 
 const SELECT: &str = "SELECT d.id, d.url, d.final_url, d.file_name, d.destination, d.category_id, \
      d.total_bytes, d.downloaded_bytes, d.etag, d.supports_ranges, d.connections, \
-     d.status, d.error, d.created_at, d.started_at, d.completed_at, c.name AS category \
+     d.status, d.error, d.created_at, d.started_at, d.completed_at, c.name AS category, d.mirrors \
      FROM downloads d LEFT JOIN categories c ON c.id = d.category_id";
 
 pub async fn insert(pool: &SqlitePool, new: &NewDownload<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO downloads (id, url, final_url, file_name, destination, category_id, total_bytes, \
-         downloaded_bytes, etag, last_modified, supports_ranges, connections, status, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
+         downloaded_bytes, etag, last_modified, supports_ranges, connections, status, created_at, mirrors) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(new.id)
     .bind(new.url)
@@ -88,6 +90,7 @@ pub async fn insert(pool: &SqlitePool, new: &NewDownload<'_>) -> Result<(), sqlx
     .bind(new.connections)
     .bind(new.status)
     .bind(new.created_at)
+    .bind(new.mirrors)
     .execute(pool)
     .await
     .map(|_| ())

@@ -40,6 +40,7 @@ pub struct DownloadDto {
     pub scheduled_at: Option<String>,
     pub queued: bool,
     pub segments: Vec<SegmentDto>,
+    pub mirrors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -121,7 +122,7 @@ impl Default for AppSettings {
         Self {
             download_directory: String::new(),
             max_concurrent: 3,
-            max_connections: 16,
+            max_connections: 32,
             max_total_connections: 64,
             global_speed_limit: None,
             theme: "system".to_string(),

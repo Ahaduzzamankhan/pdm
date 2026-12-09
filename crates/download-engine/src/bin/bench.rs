@@ -247,6 +247,7 @@ async fn run_case(
     let spec = DownloadSpec {
         id: id.clone(),
         url: url.to_string(),
+        urls: Vec::new(),
         destination: destination.clone(),
         connections,
         max_retries: 3,

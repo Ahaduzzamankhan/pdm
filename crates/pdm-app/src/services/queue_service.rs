@@ -32,6 +32,8 @@ pub struct AddDownloadRequest {
     pub scheduled_at: Option<String>,
     /// `false` adds the download in a paused state.
     pub start_immediately: Option<bool>,
+    /// Additional mirror URLs serving the same file.
+    pub mirrors: Option<Vec<String>>,
 }
 
 /// Validate, probe and persist a new download, then hand it to the queue.
@@ -107,6 +109,14 @@ pub async fn create(
         .unwrap_or(settings.max_connections)
         .clamp(1, settings.max_connections.max(1));
     let start_now = request.start_immediately.unwrap_or(true);
+    let mirrors: Vec<String> = request
+        .mirrors
+        .unwrap_or_default()
+        .into_iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && *value != url)
+        .collect();
+    let mirrors_json = serde_json::to_string(&mirrors).unwrap_or_else(|_| "[]".to_string());
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_iso();
     let status = if start_now { "queued" } else { "paused" };
@@ -127,6 +137,7 @@ pub async fn create(
             connections: connections as i64,
             status,
             created_at: &created_at,
+            mirrors: &mirrors_json,
         },
     )
     .await?;
@@ -193,6 +204,7 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
     let spec = DownloadSpec {
         id: id.to_string(),
         url: row.url.clone(),
+        urls: serde_json::from_str(&row.mirrors).unwrap_or_default(),
         destination: PathBuf::from(&row.destination),
         connections,
         max_retries: 5,

@@ -287,6 +287,7 @@ fn spec(id: &str, url: &str, destination: &Path, connections: u32) -> DownloadSp
     DownloadSpec {
         id: id.to_string(),
         url: url.to_string(),
+        urls: Vec::new(),
         destination: destination.to_path_buf(),
         connections,
         max_retries: 5,

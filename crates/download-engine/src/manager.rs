@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -37,7 +37,7 @@ use crate::client::{
 };
 use crate::error::{EngineError, Result};
 use crate::resume::{file_name_of, part_path, verify_resume_with, ResumeRecord, ResumeVerdict};
-use crate::segments::{plan_for, SegmentTable, MAX_CONNECTIONS};
+use crate::segments::{plan_for, SegmentTable, StealClaim, MAX_CONNECTIONS};
 use crate::{
     DownloadId, DownloadSnapshot, DownloadStatus, EngineEvent, EnginePhase, EventSink,
     DEFAULT_CHECKPOINT_INTERVAL, DEFAULT_PROGRESS_INTERVAL,
@@ -49,6 +49,10 @@ use crate::{
 pub struct DownloadSpec {
     pub id: DownloadId,
     pub url: String,
+    /// Additional mirror URLs serving the same file. Each is probed at
+    /// start and kept only if size/etag match the primary; segment
+    /// requests then rotate across all mirrors.
+    pub urls: Vec<String>,
     /// Final path. The engine refuses to start if it already exists.
     pub destination: std::path::PathBuf,
     /// Requested connections; the engine clamps and lowers this as needed.
@@ -151,10 +155,48 @@ impl SpeedLimiter {
     }
 }
 
+/// One HTTP range transfer: either a full segment (owner) or the stolen
+/// tail of a segment (stolen). `start`/`end` are inclusive file offsets.
+#[derive(Debug, Clone, Copy)]
+struct SegmentRequest {
+    index: usize,
+    start: u64,
+    end: u64,
+    stolen: bool,
+}
+
+/// RAII slot on one mirror; dropping it releases the in-flight count.
+struct MirrorPermit<'a> {
+    runtime: &'a Runtime,
+    index: usize,
+}
+
+impl MirrorPermit<'_> {
+    fn url(&self) -> String {
+        if self.index == usize::MAX {
+            self.runtime.final_url.clone()
+        } else {
+            self.runtime.mirrors[self.index].clone()
+        }
+    }
+}
+
+impl Drop for MirrorPermit<'_> {
+    fn drop(&mut self) {
+        if self.index != usize::MAX {
+            self.runtime.mirrors_active[self.index].fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
 struct Runtime {
     id: DownloadId,
     url: String,
     final_url: String,
+    /// Final URLs of every verified mirror (primary first).
+    mirrors: Vec<String>,
+    /// In-flight requests per mirror, for least-loaded selection.
+    mirrors_active: Vec<AtomicUsize>,
     file_name: String,
     destination: std::path::PathBuf,
     total: Option<u64>,
@@ -199,6 +241,31 @@ impl Runtime {
 
     fn is_stopped(&self) -> bool {
         self.cancel.load(Ordering::SeqCst) || self.pause.load(Ordering::SeqCst)
+    }
+
+    /// Pick the least-loaded mirror and take an in-flight slot on it.
+    /// The permit releases the slot on drop, including error returns.
+    fn acquire_mirror(&self) -> MirrorPermit<'_> {
+        if self.mirrors.is_empty() {
+            return MirrorPermit {
+                runtime: self,
+                index: usize::MAX,
+            };
+        }
+        let mut best = 0usize;
+        let mut best_active = usize::MAX;
+        for (index, active) in self.mirrors_active.iter().enumerate() {
+            let count = active.load(Ordering::Relaxed);
+            if count < best_active {
+                best_active = count;
+                best = index;
+            }
+        }
+        self.mirrors_active[best].fetch_add(1, Ordering::Relaxed);
+        MirrorPermit {
+            runtime: self,
+            index: best,
+        }
     }
 
     /// Record a size seen in a response. Zero never overwrites a known size.
@@ -370,6 +437,36 @@ impl Engine {
         }
 
         let probe = self.http.probe(&spec.url).await?;
+        // Verify mirrors against the primary before trusting them: same
+        // size and (when both sides advertise one) same etag, ranges on.
+        let mut mirrors = vec![probe.final_url.clone()];
+        if probe.supports_ranges {
+            for extra in &spec.urls {
+                let extra = extra.trim();
+                if extra.is_empty() || extra == spec.url {
+                    continue;
+                }
+                match self.http.probe(extra).await {
+                    Ok(mirror)
+                        if mirror.supports_ranges
+                            && mirror.total_bytes == probe.total_bytes
+                            && (probe.etag.is_none()
+                                || mirror.etag.is_none()
+                                || mirror.etag == probe.etag) =>
+                    {
+                        if !mirrors.contains(&mirror.final_url) {
+                            mirrors.push(mirror.final_url);
+                        }
+                    }
+                    Ok(_) => {
+                        warn!(download = %spec.id, url = %extra, "mirror size/etag mismatch; ignoring");
+                    }
+                    Err(err) => {
+                        warn!(download = %spec.id, url = %extra, error = %err, "mirror probe failed; ignoring");
+                    }
+                }
+            }
+        }
         let mut resume_segments = Vec::new();
         if let Some(record) = &spec.resume {
             match verify_resume_with(
@@ -419,6 +516,8 @@ impl Engine {
         let runtime = Arc::new(Runtime {
             id: spec.id.clone(),
             url: spec.url.clone(),
+            mirrors_active: mirrors.iter().map(|_| AtomicUsize::new(0)).collect(),
+            mirrors,
             final_url: probe.final_url.clone(),
             file_name: file_name_of(&spec.destination),
             destination: spec.destination.clone(),
@@ -946,12 +1045,20 @@ impl Engine {
             if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let Some(index) = runtime.table.claim_next(worker) else {
+            if let Some(index) = runtime.table.claim_next(worker) {
+                let result = self.transfer_segment(runtime, index, retire).await;
+                runtime.table.release(index);
+                result?;
+            } else if runtime.supports_ranges {
+                // No unclaimed work left: steal the tail of the slowest
+                // owned segment instead of idling until it crawls home.
+                let Some(claim) = runtime.table.try_steal() else {
+                    return Ok(());
+                };
+                self.transfer_stolen(runtime, claim, retire).await?;
+            } else {
                 return Ok(());
-            };
-            let result = self.transfer_segment(runtime, index, retire).await;
-            runtime.table.release(index);
-            result?;
+            }
         }
     }
 
@@ -961,12 +1068,51 @@ impl Engine {
         index: usize,
         retire: &AtomicBool,
     ) -> Result<()> {
+        let slot = runtime.table.slot(index);
+        self.transfer_request(
+            runtime,
+            SegmentRequest {
+                index,
+                start: slot.start,
+                end: slot.end,
+                stolen: false,
+            },
+            retire,
+        )
+        .await
+    }
+
+    async fn transfer_stolen(
+        self: &Arc<Self>,
+        runtime: &Arc<Runtime>,
+        claim: StealClaim,
+        retire: &AtomicBool,
+    ) -> Result<()> {
+        self.transfer_request(
+            runtime,
+            SegmentRequest {
+                index: claim.index,
+                start: claim.start,
+                end: claim.end,
+                stolen: true,
+            },
+            retire,
+        )
+        .await
+    }
+
+    async fn transfer_request(
+        self: &Arc<Self>,
+        runtime: &Arc<Runtime>,
+        request: SegmentRequest,
+        retire: &AtomicBool,
+    ) -> Result<()> {
         let mut attempt = 0u32;
         loop {
             if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            match self.download_segment(runtime, index, retire).await {
+            match self.download_range(runtime, &request, retire).await {
                 Ok(()) => return Ok(()),
                 Err(err) => {
                     if !err.is_retryable() {
@@ -1001,7 +1147,7 @@ impl Engine {
                     }
                     warn!(
                         download = %runtime.id,
-                        segment = index,
+                        segment = request.index,
                         attempt,
                         error = %err,
                         "segment failed; retrying"
@@ -1030,23 +1176,27 @@ impl Engine {
         Duration::from_millis(raw.saturating_sub(spread).saturating_add(offset))
     }
 
-    /// One HTTP request covering the remaining bytes of a segment.
-    async fn download_segment(
+    /// One HTTP request covering the remaining bytes of a range: a full
+    /// segment for its owner, or the stolen tail for a stealing worker.
+    async fn download_range(
         self: &Arc<Self>,
         runtime: &Arc<Runtime>,
-        index: usize,
+        seg: &SegmentRequest,
         retire: &AtomicBool,
     ) -> Result<()> {
-        let (start, end) = {
-            let slot = runtime.table.slot(index);
-            (slot.start, slot.end)
-        };
+        let index = seg.index;
+        let start = seg.start;
+        let end = seg.end;
         let length = if end == u64::MAX {
             None
         } else {
             Some(end - start + 1)
         };
-        let mut offset = runtime.table.slot(index).downloaded.load(Ordering::Relaxed);
+        let mut offset = if seg.stolen {
+            runtime.table.stolen_downloaded(index)
+        } else {
+            runtime.table.slot(index).downloaded.load(Ordering::Relaxed)
+        };
         if let Some(length) = length {
             if offset >= length {
                 return Ok(());
@@ -1063,9 +1213,11 @@ impl Engine {
 
         // Finite ranges are only requested when the server proved support.
         let ranged = runtime.supports_ranges && length.is_some();
+        let mirror = runtime.acquire_mirror();
+        let request_url = mirror.url();
         let mut request = self
             .http
-            .get(&runtime.final_url)
+            .get(&request_url)
             .header(ACCEPT_ENCODING, "identity");
         if ranged {
             request = request.header(RANGE, format!("bytes={position}-{end}"));
@@ -1079,7 +1231,16 @@ impl Engine {
             request = request.header(IF_RANGE, validator);
         }
 
-        let response = request.send().await?;
+        // The watchdog covers header wait too: a server that accepts the
+        // connection but never answers is stalled before the first chunk.
+        let response = match tokio::time::timeout(Duration::from_secs(10), request.send()).await {
+            Ok(response) => response?,
+            Err(_) => {
+                return Err(EngineError::Stalled(
+                    "timed out waiting for response headers".to_string(),
+                ));
+            }
+        };
         let status = response.status();
 
         match status {
@@ -1132,7 +1293,11 @@ impl Engine {
                     file.flush().await?;
                     file.get_mut().seek(SeekFrom::Start(0)).await?;
                     offset = 0;
-                    runtime.table.set_downloaded(index, 0);
+                    if seg.stolen {
+                        runtime.table.set_stolen_downloaded(index, 0);
+                    } else {
+                        runtime.table.set_downloaded(index, 0);
+                    }
                     info!(download = %runtime.id, "server sent a full body; restarting stream");
                 }
                 if let Some(total) = response.content_length() {
@@ -1175,7 +1340,7 @@ impl Engine {
             _ if !status.is_success() => {
                 return Err(EngineError::Http {
                     status: status.as_u16(),
-                    url: runtime.final_url.clone(),
+                    url: request_url.clone(),
                 });
             }
             _ => {}
@@ -1189,20 +1354,52 @@ impl Engine {
         let mut stopped = false;
         let mut reached_eof = false;
 
+        // Watchdog: a connection that produces no chunk for this long is
+        // stalled; dropping it lets the retry loop resume the remainder
+        // (possibly from a different mirror) instead of crawling.
+        const CHUNK_STALL_TIMEOUT: Duration = Duration::from_secs(10);
+        let mut limited = false;
+
         while remaining > 0 {
-            let Some(chunk) = stream.next().await else {
-                reached_eof = true;
-                break;
+            // Owners stop at a steal seam: `slot_limit` shrinks when a
+            // stealer took the tail, and the owner must not write past it.
+            let effective_remaining = if seg.stolen || length.is_none() {
+                remaining
+            } else {
+                runtime.table.slot_limit(index).saturating_sub(offset)
             };
-            let chunk = chunk?;
+            if effective_remaining == 0 {
+                limited = true;
+                break;
+            }
+            let chunk = match tokio::time::timeout(CHUNK_STALL_TIMEOUT, stream.next()).await {
+                Ok(Some(Ok(chunk))) => chunk,
+                Ok(Some(Err(err))) => return Err(err.into()),
+                Ok(None) => {
+                    reached_eof = true;
+                    break;
+                }
+                Err(_) => {
+                    return Err(EngineError::Stalled(format!(
+                        "segment {index} made no progress for {}s",
+                        CHUNK_STALL_TIMEOUT.as_secs()
+                    )));
+                }
+            };
             if chunk.is_empty() {
                 continue;
             }
-            let take = chunk.len().min(remaining as usize);
+            let take = (chunk.len() as u64)
+                .min(remaining)
+                .min(effective_remaining) as usize;
             file.write_all(&chunk[..take]).await?;
             offset += take as u64;
             remaining -= take as u64;
-            runtime.table.set_downloaded(index, offset);
+            if seg.stolen {
+                runtime.table.set_stolen_downloaded(index, offset);
+            } else {
+                runtime.table.set_downloaded(index, offset);
+            }
             self.limiter.acquire(take as u64).await;
             if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
                 stopped = true;
@@ -1211,7 +1408,7 @@ impl Engine {
         }
         file.flush().await?;
 
-        if stopped {
+        if stopped || limited {
             return Ok(());
         }
         if length.is_none() {

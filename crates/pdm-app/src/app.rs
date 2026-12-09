@@ -185,6 +185,7 @@ pub struct PdmApp {
     add_dir: Entity<InputState>,
     add_connections: Entity<InputState>,
     add_schedule: Entity<InputState>,
+    add_mirrors: Entity<InputState>,
     add_start_now: bool,
     probing: bool,
     probe: Option<ProbeDto>,
@@ -352,11 +353,12 @@ impl PdmApp {
         let add_url = make_input(window, cx, "https://example.com/file.zip", "");
         let add_name = make_input(window, cx, "File name (optional)", "");
         let add_dir = make_input(window, cx, "Destination folder", "");
-        let add_connections = make_input(window, cx, "16", "16");
+        let add_connections = make_input(window, cx, "32", "32");
         let add_schedule = make_input(window, cx, "Schedule (RFC 3339, optional)", "");
+        let add_mirrors = make_input(window, cx, "Mirror URLs, comma-separated (optional)", "");
         let set_dir = make_input(window, cx, "Download folder", "");
         let set_max_concurrent = make_input(window, cx, "3", "3");
-        let set_max_connections = make_input(window, cx, "16", "16");
+        let set_max_connections = make_input(window, cx, "32", "32");
         let set_max_total = make_input(window, cx, "64", "64");
         let set_speed = make_input(window, cx, "Unlimited", "");
 
@@ -397,6 +399,7 @@ impl PdmApp {
             add_dir: add_dir.clone(),
             add_connections: add_connections.clone(),
             add_schedule,
+            add_mirrors,
             add_start_now: true,
             probing: false,
             probe: None,
@@ -559,6 +562,7 @@ impl PdmApp {
                             set_input(&self.add_url.clone(), "", window, cx);
                             set_input(&self.add_name.clone(), "", window, cx);
                             set_input(&self.add_schedule.clone(), "", window, cx);
+                            set_input(&self.add_mirrors.clone(), "", window, cx);
                             let id = dto.id.clone();
                             self.push_notice(
                                 NoticeKind::Success,
@@ -1181,6 +1185,12 @@ impl PdmApp {
         let name = input_value(&self.add_name, cx);
         let dir = input_value(&self.add_dir, cx);
         let schedule = input_value(&self.add_schedule, cx);
+        let mirrors_raw = input_value(&self.add_mirrors, cx);
+        let mirrors: Vec<String> = mirrors_raw
+            .split(',')
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect();
         let connections: Option<u32> = input_value(&self.add_connections, cx).trim().parse().ok();
         self.adding = true;
         self.add_error = None;
@@ -1192,6 +1202,7 @@ impl PdmApp {
             connections,
             scheduled_at: (!schedule.trim().is_empty()).then_some(schedule.trim().to_string()),
             start_immediately: Some(self.add_start_now),
+            mirrors: (!mirrors.is_empty()).then_some(mirrors),
         }));
         cx.notify();
     }
@@ -3422,6 +3433,14 @@ impl PdmApp {
                         ),
                     ),
             )
+            .child(self.form_field(
+                palette,
+                "Mirror URLs (optional)",
+                Some("Other servers hosting the same file, comma-separated. Segments rotate across mirrors."),
+                Input::new(&self.add_mirrors.clone())
+                    .h(px(32.0))
+                    .into_any_element(),
+            ))
             .child(
                 div()
                     .id("add-start-toggle")

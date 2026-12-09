@@ -14,7 +14,11 @@ use serde::{Deserialize, Serialize};
 pub const MIN_PARALLEL_BYTES: u64 = 256 * 1024;
 
 /// Largest number of connections a single download may use.
-pub const MAX_CONNECTIONS: u32 = 16;
+pub const MAX_CONNECTIONS: u32 = 32;
+
+/// Smallest remainder worth splitting off a slow segment for another
+/// worker. Below this the extra request costs more than it saves.
+pub const MIN_STEAL_BYTES: u64 = 512 * 1024;
 
 /// Smallest number of connections an adaptive download keeps open.
 pub const MIN_CONNECTIONS: u32 = 1;
@@ -150,6 +154,13 @@ pub struct SegmentSlot {
     pub start: u64,
     pub end: u64,
     pub downloaded: AtomicU64,
+    /// Owner downloads `[start, start+limit)`. Initially the full length;
+    /// a steal lowers it so the owner stops where the stealer began.
+    pub limit: AtomicU64,
+    /// Bytes completed by a stealing worker in `[start+limit, end]`.
+    pub stolen_downloaded: AtomicU64,
+    /// Whether a stealer already owns this slot's tail.
+    pub steal_claimed: AtomicBool,
 }
 
 impl SegmentSlot {
@@ -160,9 +171,35 @@ impl SegmentSlot {
         self.end - self.start + 1
     }
 
-    fn is_complete(&self) -> bool {
-        self.end != u64::MAX && self.downloaded.load(Ordering::Relaxed) >= self.len()
+    /// Bytes held contiguously from the slot start. A stolen tail only
+    /// extends the contiguous prefix once the owner reached `limit`, so
+    /// a paused owner with a finished tail never reports a false prefix
+    /// (which would corrupt a later resume).
+    fn contiguous(&self) -> u64 {
+        let len = self.len();
+        let downloaded = self.downloaded.load(Ordering::Relaxed);
+        if len == 0 {
+            return downloaded;
+        }
+        let limit = self.limit.load(Ordering::Relaxed).min(len);
+        if downloaded >= limit {
+            (limit + self.stolen_downloaded.load(Ordering::Relaxed)).min(len)
+        } else {
+            downloaded
+        }
     }
+
+    fn is_complete(&self) -> bool {
+        self.end != u64::MAX && self.contiguous() >= self.len()
+    }
+}
+
+/// A stolen tail range: `[start, end]` inclusive, owned by the stealer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StealClaim {
+    pub index: usize,
+    pub start: u64,
+    pub end: u64,
 }
 
 /// Shared, lock-free view of a download's progress.
@@ -188,6 +225,9 @@ impl SegmentTable {
                     start: range.start,
                     end: range.end,
                     downloaded: AtomicU64::new(0),
+                    limit: AtomicU64::new(range.len()),
+                    stolen_downloaded: AtomicU64::new(0),
+                    steal_claimed: AtomicBool::new(false),
                 })
                 .collect(),
             active: AtomicU32::new(0),
@@ -211,6 +251,9 @@ impl SegmentTable {
                         start: state.start,
                         end: state.end,
                         downloaded: AtomicU64::new(state.downloaded.min(len)),
+                        limit: AtomicU64::new(len),
+                        stolen_downloaded: AtomicU64::new(0),
+                        steal_claimed: AtomicBool::new(false),
                     }
                 })
                 .collect(),
@@ -260,16 +303,45 @@ impl SegmentTable {
     pub fn set_downloaded(&self, index: usize, value: u64) {
         if let Some(slot) = self.slots.get(index) {
             let len = slot.len();
-            let clamped = if len == 0 { value } else { value.min(len) };
+            let limit = slot.limit.load(Ordering::Relaxed);
+            let clamped = if len == 0 {
+                value
+            } else if limit > 0 {
+                value.min(len).min(limit)
+            } else {
+                value.min(len)
+            };
             slot.downloaded.store(clamped, Ordering::Relaxed);
         }
     }
 
-    pub fn downloaded(&self) -> u64 {
+    pub fn set_stolen_downloaded(&self, index: usize, value: u64) {
+        if let Some(slot) = self.slots.get(index) {
+            let len = slot.len();
+            let limit = slot.limit.load(Ordering::Relaxed);
+            let capacity = len.saturating_sub(limit.min(len));
+            slot.stolen_downloaded
+                .store(value.min(capacity), Ordering::Relaxed);
+        }
+    }
+
+    pub fn stolen_downloaded(&self, index: usize) -> u64 {
         self.slots
-            .iter()
-            .map(|slot| slot.downloaded.load(Ordering::Relaxed))
-            .sum()
+            .get(index)
+            .map(|slot| slot.stolen_downloaded.load(Ordering::Relaxed))
+            .unwrap_or(0)
+    }
+
+    /// Current owner limit for a slot (`len` until a steal lowers it).
+    pub fn slot_limit(&self, index: usize) -> u64 {
+        self.slots
+            .get(index)
+            .map(|slot| slot.limit.load(Ordering::Relaxed))
+            .unwrap_or(0)
+    }
+
+    pub fn downloaded(&self) -> u64 {
+        self.slots.iter().map(|slot| slot.contiguous()).sum()
     }
 
     pub fn mark_stream_finished(&self) {
@@ -297,6 +369,11 @@ impl SegmentTable {
         }
         for (index, slot) in self.slots.iter().enumerate() {
             if slot.is_complete() {
+                continue;
+            }
+            // A stolen slot's tail belongs to the stealer; re-claiming it
+            // as a fresh owner range would double-write the same bytes.
+            if slot.steal_claimed.load(Ordering::Relaxed) {
                 continue;
             }
             if self.owners[index]
@@ -352,21 +429,100 @@ impl SegmentTable {
     /// Slots with nothing downloaded yet; used to decide whether a stale
     /// partial file may be truncated.
     pub fn is_untouched(&self) -> bool {
-        self.slots
-            .iter()
-            .all(|slot| slot.downloaded.load(Ordering::Relaxed) == 0)
+        self.slots.iter().all(|slot| {
+            slot.downloaded.load(Ordering::Relaxed) == 0
+                && slot.stolen_downloaded.load(Ordering::Relaxed) == 0
+        })
+    }
+
+    /// Split the largest stealable remainder in half and hand the tail to
+    /// a new worker. The owner keeps downloading up to the lowered limit,
+    /// so the two writers always own disjoint byte ranges. Returns `None`
+    /// when no slot has at least [`MIN_STEAL_BYTES`] unclaimed tail bytes
+    /// or every candidate was already stolen.
+    pub fn try_steal(&self) -> Option<StealClaim> {
+        let mut best: Option<(usize, u64)> = None;
+        for (index, slot) in self.slots.iter().enumerate() {
+            if slot.steal_claimed.load(Ordering::Acquire) || slot.end == u64::MAX {
+                continue;
+            }
+            let remaining = slot
+                .limit
+                .load(Ordering::Relaxed)
+                .saturating_sub(slot.downloaded.load(Ordering::Relaxed));
+            if remaining >= MIN_STEAL_BYTES
+                && best.is_none_or(|(_, current)| remaining > current)
+            {
+                best = Some((index, remaining));
+            }
+        }
+        let (index, _) = best?;
+        let slot = &self.slots[index];
+        if slot
+            .steal_claimed
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
+            return None;
+        }
+        loop {
+            let limit = slot.limit.load(Ordering::Relaxed);
+            let current = slot.downloaded.load(Ordering::Relaxed);
+            let remaining = limit.saturating_sub(current);
+            if remaining < MIN_STEAL_BYTES {
+                return None;
+            }
+            let new_limit = current + remaining / 2;
+            if slot
+                .limit
+                .compare_exchange(limit, new_limit, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
+                return Some(StealClaim {
+                    index,
+                    start: slot.start + new_limit,
+                    end: slot.start + limit - 1,
+                });
+            }
+        }
     }
 
     pub fn states(&self) -> Vec<SegmentState> {
-        self.slots
-            .iter()
-            .map(|slot| SegmentState {
-                index: slot.index,
-                start: slot.start,
-                end: slot.end,
-                downloaded: slot.downloaded.load(Ordering::Relaxed),
-            })
-            .collect()
+        let mut states = Vec::with_capacity(self.slots.len());
+        for slot in &self.slots {
+            let len = slot.len();
+            let limit = slot.limit.load(Ordering::Relaxed);
+            if slot.steal_claimed.load(Ordering::Relaxed) && len > 0 && limit > 0 && limit < len {
+                // Persist a stolen slot as two ranges so a resume never
+                // assumes bytes across the owner/stealer seam.
+                states.push(SegmentState {
+                    index: states.len() as u32,
+                    start: slot.start,
+                    end: slot.start + limit - 1,
+                    downloaded: slot
+                        .downloaded
+                        .load(Ordering::Relaxed)
+                        .min(limit),
+                });
+                states.push(SegmentState {
+                    index: states.len() as u32,
+                    start: slot.start + limit,
+                    end: slot.end,
+                    downloaded: slot
+                        .stolen_downloaded
+                        .load(Ordering::Relaxed)
+                        .min(len - limit),
+                });
+            } else {
+                states.push(SegmentState {
+                    index: states.len() as u32,
+                    start: slot.start,
+                    end: slot.end,
+                    downloaded: slot.contiguous(),
+                });
+            }
+        }
+        states
     }
 }
 
@@ -475,6 +631,46 @@ mod tests {
         table.set_downloaded(0, 999_999);
         assert_eq!(table.slot(0).downloaded.load(Ordering::Relaxed), 500);
         assert!(!table.is_complete());
+    }
+
+    #[test]
+    fn steal_splits_largest_remaining_tail() {
+        let total = 4 * 1024 * 1024;
+        let table = SegmentTable::new(&split(total, 2), Some(total));
+        table.set_downloaded(0, 512 * 1024);
+        table.set_downloaded(1, 1024 * 1024);
+
+        // Slot 1 has 1 MiB left; slot 0 has 1.5 MiB left: slot 0 splits.
+        let claim = table.try_steal().expect("a steal is available");
+        assert_eq!(claim.index, 0);
+        assert_eq!(claim.end, 2 * 1024 * 1024 - 1);
+        assert!(claim.start > 512 * 1024 && claim.start < 2 * 1024 * 1024);
+
+        // Only one stealer per slot; slot 1 can still be stolen.
+        let second = table.try_steal().expect("second slot can be stolen");
+        assert_eq!(second.index, 1);
+        assert!(table.try_steal().is_none());
+
+        // Persisted states split stolen slots into two covering ranges.
+        let states = table.states();
+        assert_eq!(states.len(), 4);
+        assert!(SegmentTable::covers_total(&states, Some(total)));
+    }
+
+    #[test]
+    fn stolen_slot_completes_only_when_both_sides_finish() {
+        let total = 4 * 1024 * 1024;
+        let table = SegmentTable::new(&split(total, 2), Some(total));
+        let claim = table.try_steal().expect("steal available");
+        let limit = table.slot_limit(claim.index);
+        assert!(limit > 0 && limit < 2 * 1024 * 1024);
+        assert!(!table.slot(claim.index).is_complete());
+
+        // Owner finishes its half, stealer finishes the tail.
+        table.set_downloaded(claim.index, limit);
+        table.set_stolen_downloaded(claim.index, 2 * 1024 * 1024 - limit);
+        assert!(table.slot(claim.index).is_complete());
+        assert_eq!(table.downloaded(), 2 * 1024 * 1024);
     }
 
     #[test]

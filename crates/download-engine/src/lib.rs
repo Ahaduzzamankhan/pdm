@@ -41,8 +41,8 @@ pub use manager::{DownloadSpec, Engine, EngineConfig, SpeedLimiter};
 pub use resume::{part_path, unique_destination, ResumeRecord, ResumeVerdict};
 pub use scheduler::{QueueCandidate, Scheduler, SchedulerConfig};
 pub use segments::{
-    plan, plan_for, split, SegmentRange, SegmentState, SegmentTable, MAX_CONNECTIONS,
-    MIN_CONNECTIONS, MIN_PARALLEL_BYTES,
+    plan, plan_for, split, SegmentRange, SegmentState, SegmentTable, StealClaim, MAX_CONNECTIONS,
+    MIN_CONNECTIONS, MIN_PARALLEL_BYTES, MIN_STEAL_BYTES,
 };
 
 /// Opaque download identifier. The application supplies it (a UUID).
@@ -196,6 +196,7 @@ pub fn default_spec(
     DownloadSpec {
         id: id.into(),
         url: url.into(),
+        urls: Vec::new(),
         destination,
         connections: 8,
         max_retries: 5,
