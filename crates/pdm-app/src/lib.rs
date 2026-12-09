@@ -15,13 +15,15 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
-use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 use crate::app::{PdmApp, bind_keys};
 use crate::services::UiEvent;
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icons/icon.png");
+const SPACE_MONO_REGULAR: &[u8] = include_bytes!("../assets/fonts/SpaceMono-Regular.ttf");
+const SPACE_MONO_BOLD: &[u8] = include_bytes!("../assets/fonts/SpaceMono-Bold.ttf");
+const SPACE_MONO_ITALIC: &[u8] = include_bytes!("../assets/fonts/SpaceMono-Italic.ttf");
 const APP_ICON_PATH: &str = "icons/icon.png";
 
 /// Asset source: GPUI Kit's icon catalog plus the application icon, so the
@@ -96,14 +98,34 @@ pub fn run() {
         .with_assets(AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            if let Err(err) = cx.text_system().add_fonts(vec![
+                Cow::Borrowed(SPACE_MONO_REGULAR),
+                Cow::Borrowed(SPACE_MONO_BOLD),
+                Cow::Borrowed(SPACE_MONO_ITALIC),
+            ]) {
+                tracing::warn!(error = %err, "failed to register Space Mono fonts");
+            }
+            gpui_kit::component::theme::Theme::update(cx, |theme| {
+                theme.font_family = "Space Mono".into();
+                theme.mono_font_family = "Space Mono".into();
+                theme.font_size = px(13.0);
+            });
             bind_keys(cx);
             // `init` starts the light theme; the view switches to the saved
             // system/light/dark preference as soon as settings load.
 
-            // Custom-drawn title bar (see `TitleBar` in the view): native
-            // decorations are hidden and the component owns dragging,
-            // double-click zoom, and the platform window controls.
-            let mut options = TitleBar::window_options();
+            // Custom-drawn title bar (see `render_titlebar` in the view):
+            // native decorations are hidden; dragging is handled only on
+            // non-button areas so every control stays clickable.
+            let mut options = WindowOptions {
+                titlebar: Some(TitlebarOptions {
+                    title: Some("PDM".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(12.0), px(15.0))),
+                }),
+                app_owns_titlebar_drag: true,
+                ..Default::default()
+            };
             options.window_bounds = Some(WindowBounds::centered(
                 None,
                 size(px(1280.0), px(800.0)),

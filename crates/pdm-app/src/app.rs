@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use download_engine::{EngineEvent, EnginePhase};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, TitleBar,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     theme::ThemeMode,
@@ -215,6 +215,7 @@ struct Palette {
     success: Hsla,
     warning: Hsla,
     danger: Hsla,
+    danger_fg: Hsla,
     info: Hsla,
     chart_1: Hsla,
     chart_2: Hsla,
@@ -241,6 +242,7 @@ impl Palette {
             success: c.success,
             warning: c.warning,
             danger: c.danger,
+            danger_fg: c.danger_foreground,
             info: c.info,
             chart_1: c.chart_1,
             chart_2: c.chart_2,
@@ -258,6 +260,15 @@ impl Palette {
             _ => self.faint,
         }
     }
+}
+
+fn hex_color(value: u32) -> Hsla {
+    Hsla::from(Rgba {
+        r: ((value >> 16) & 0xff) as f32 / 255.0,
+        g: ((value >> 8) & 0xff) as f32 / 255.0,
+        b: (value & 0xff) as f32 / 255.0,
+        a: 1.0,
+    })
 }
 
 fn overlay_color() -> Hsla {
@@ -567,6 +578,55 @@ impl PdmApp {
             theme.radius = px(6.0);
             theme.radius_lg = px(8.0);
             theme.shadow = true;
+            theme.font_family = "Space Mono".into();
+            theme.mono_font_family = "Space Mono".into();
+            theme.font_size = px(13.0);
+            let c = &mut theme.colors;
+            if dark {
+                c.background = hex_color(0x262426);
+                c.sidebar = hex_color(0x2b282b);
+                c.list = hex_color(0x2e2a2e);
+                c.list_hover = hex_color(0x3a363a);
+                c.list_active = hex_color(0x454043);
+                c.border = hex_color(0x403c40);
+                c.foreground = hex_color(0xece5d8);
+                c.muted = hex_color(0x3a363a);
+                c.muted_foreground = hex_color(0xa79b8d);
+                c.primary = hex_color(0xb89b5e);
+                c.primary_foreground = hex_color(0x262426);
+                c.accent = hex_color(0x3a363a);
+                c.accent_foreground = hex_color(0xece5d8);
+                c.secondary = hex_color(0x3a363a);
+                c.success = hex_color(0x8fae7c);
+                c.warning = hex_color(0xd9a441);
+                c.danger = hex_color(0xd96a57);
+                c.danger_foreground = hex_color(0xf5ece8);
+                c.info = hex_color(0x8aa5b8);
+                c.chart_1 = hex_color(0xb89b5e);
+                c.chart_2 = hex_color(0x8fae7c);
+            } else {
+                c.background = hex_color(0xe3dbc5);
+                c.sidebar = hex_color(0xdbd0b2);
+                c.list = hex_color(0xf0e8d2);
+                c.list_hover = hex_color(0xd8cdb0);
+                c.list_active = hex_color(0xcbbd9b);
+                c.border = hex_color(0xc4b694);
+                c.foreground = hex_color(0x2e2a23);
+                c.muted = hex_color(0xdcd1b4);
+                c.muted_foreground = hex_color(0x6f6552);
+                c.primary = hex_color(0x7a5c2e);
+                c.primary_foreground = hex_color(0xf5efe0);
+                c.accent = hex_color(0xd8cdb0);
+                c.accent_foreground = hex_color(0x2e2a23);
+                c.secondary = hex_color(0xdcd1b4);
+                c.success = hex_color(0x4e7a3a);
+                c.warning = hex_color(0xa96e14);
+                c.danger = hex_color(0xb3402e);
+                c.danger_foreground = hex_color(0xf5efe0);
+                c.info = hex_color(0x4a6b84);
+                c.chart_1 = hex_color(0x7a5c2e);
+                c.chart_2 = hex_color(0x4e7a3a);
+            }
         });
     }
 
@@ -1188,7 +1248,7 @@ impl Render for PdmApp {
             .text_color(palette.text);
 
         let root = root
-            .child(self.render_titlebar(&palette, cx))
+            .child(self.render_titlebar(&palette, window, cx))
             .child(self.render_toolbar(&palette, cx))
             .child(
                 div()
@@ -1242,7 +1302,12 @@ impl Render for PdmApp {
 }
 
 impl PdmApp {
-    fn render_titlebar(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_titlebar(
+        &mut self,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme_icon = if self.theme_dark {
             AssetIcon::Sun
         } else {
@@ -1253,94 +1318,178 @@ impl PdmApp {
         } else {
             "Switch to dark mode"
         };
-        TitleBar::new()
+        let maximized = window.is_maximized();
+
+        let drag_zone = |id: &'static str, this: Div| {
+            this.id(id)
+                .on_mouse_down(MouseButton::Left, |_, window, _cx| {
+                    window.start_window_move();
+                })
+                .on_double_click(|_, window, _cx| {
+                    window.zoom_window();
+                })
+        };
+
+        let window_control = |id: &'static str,
+                              icon: AssetIcon,
+                              is_close: bool,
+                              cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(44.0))
+                .h_full()
+                .flex_shrink_0()
+                .cursor_pointer()
+                .text_color(palette.text)
+                .hover(|s| {
+                    if is_close {
+                        s.bg(palette.danger).text_color(palette.danger_fg)
+                    } else {
+                        s.bg(palette.hover)
+                    }
+                })
+                .active(|s| {
+                    if is_close {
+                        s.bg(palette.danger)
+                    } else {
+                        s.bg(palette.selected)
+                    }
+                })
+                .child(icon_element(icon, palette.text, px(15.0)))
+                .on_click(cx.listener(move |_this, _, window, _cx| match id {
+                    "win-min" => window.minimize_window(),
+                    "win-max" => window.zoom_window(),
+                    _ => window.remove_window(),
+                }))
+        };
+
+        div()
+            .id("titlebar")
+            .flex()
+            .flex_row()
+            .items_center()
+            .h(px(44.0))
+            .flex_shrink_0()
+            .when(cfg!(target_os = "macos"), |this| this.pl(px(84.0)))
+            .border_b_1()
+            .border_color(palette.border)
+            .bg(palette.sidebar)
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .flex_1()
-                    .w_full()
-                    .min_w_0()
-                    .pr_2()
-                    .child(
-                        img("icons/icon.png")
-                            .w(px(18.0))
-                            .h(px(18.0))
-                            .rounded(px(4.0))
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.text)
-                            .child("PDM"),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(palette.faint)
-                            .child("Public Download Manager"),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("tb-theme")
-                            .ghost()
-                            .xsmall()
-                            .icon(theme_icon)
-                            .tooltip(theme_label)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_theme(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("tb-refresh")
-                            .ghost()
-                            .xsmall()
-                            .icon(AssetIcon::RefreshCw)
-                            .tooltip("Refresh (F5)")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.send(Command::Load);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("tb-details")
-                            .ghost()
-                            .xsmall()
-                            .selected(self.show_details)
-                            .icon(AssetIcon::Info)
-                            .tooltip("Toggle details (Ctrl+I)")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_details = !this.show_details;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("tb-settings")
-                            .ghost()
-                            .xsmall()
-                            .icon(AssetIcon::Settings)
-                            .tooltip("Settings (Ctrl+,)")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_settings(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("tb-add")
-                            .primary()
-                            .small()
-                            .icon(AssetIcon::Plus)
-                            .label("Add download")
-                            .tooltip("Add download (Ctrl+N)")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_add(window, cx);
-                            })),
-                    ),
+                drag_zone(
+                    "titlebar-drag-start",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .h_full()
+                        .px_3()
+                        .flex_shrink_0()
+                        .child(
+                            img("icons/icon.png")
+                                .w(px(20.0))
+                                .h(px(20.0))
+                                .rounded(px(5.0))
+                                .flex_shrink_0(),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.text)
+                                .child("PDM"),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(palette.faint)
+                                .child("Public Download Manager"),
+                        ),
+                ),
             )
+            .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
+            .child(
+                Button::new("tb-theme")
+                    .ghost()
+                    .xsmall()
+                    .icon(theme_icon)
+                    .tooltip(theme_label)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_theme(cx);
+                    })),
+            )
+            .child(
+                Button::new("tb-refresh")
+                    .ghost()
+                    .xsmall()
+                    .icon(AssetIcon::RefreshCw)
+                    .tooltip("Refresh (F5)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(Command::Load);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("tb-details")
+                    .ghost()
+                    .xsmall()
+                    .selected(self.show_details)
+                    .icon(AssetIcon::Info)
+                    .tooltip("Toggle details (Ctrl+I)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_details = !this.show_details;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("tb-settings")
+                    .ghost()
+                    .xsmall()
+                    .icon(AssetIcon::Settings)
+                    .tooltip("Settings (Ctrl+,)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings(window, cx);
+                    })),
+            )
+            .child(
+                div().px_1().child(
+                    Button::new("tb-add")
+                        .primary()
+                        .small()
+                        .icon(AssetIcon::Plus)
+                        .label("Add download")
+                        .tooltip("Add download (Ctrl+N)")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_add(window, cx);
+                        })),
+                ),
+            )
+            .when(!cfg!(target_os = "macos"), |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .h_full()
+                        .flex_shrink_0()
+                        .ml_2()
+                        .child(window_control("win-min", AssetIcon::Minus, false, cx))
+                        .child(window_control(
+                            "win-max",
+                            if maximized {
+                                AssetIcon::Copy
+                            } else {
+                                AssetIcon::Square
+                            },
+                            false,
+                            cx,
+                        ))
+                        .child(window_control("win-close", AssetIcon::X, true, cx)),
+                )
+            })
             .into_any_element()
     }
 
@@ -2765,7 +2914,18 @@ impl PdmApp {
                                     })),
                             ),
                     )
-                    .child(content),
+                    .child(content)
+                    .with_animation(
+                        "dialog-card-enter",
+                        Animation::new(Duration::from_millis(160)).with_easing(|t| {
+                            1.0 - (1.0 - t).powi(3)
+                        }),
+                        |this, delta| {
+                            this.opacity(delta)
+                                .relative()
+                                .top(px((1.0 - delta) * -8.0))
+                        },
+                    ),
             )
             .into_any_element()
     }
@@ -3542,6 +3702,17 @@ impl PdmApp {
                                 }
                                 cx.notify();
                             })),
+                    )
+                    .with_animation(
+                        SharedString::from(format!("notice-enter-{index}")),
+                        Animation::new(Duration::from_millis(180)).with_easing(|t| {
+                            1.0 - (1.0 - t).powi(3)
+                        }),
+                        |this, delta| {
+                            this.opacity(delta)
+                                .relative()
+                                .top(px((1.0 - delta) * 10.0))
+                        },
                     ),
             );
         }

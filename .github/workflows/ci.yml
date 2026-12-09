@@ -106,3 +106,17 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/*
           if-no-files-found: error
+      - name: Build Inno Setup installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
+          ISCC.exe installer\pdm.iss
+      - name: Upload installer artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdm-windows-setup
+          path: dist-installer/*
+          if-no-files-found: error

@@ -92,6 +92,8 @@ cargo build --release -p pdm-app
 The binary is written to `target/release/pdm` (`pdm.exe` on Windows).
 GitHub Actions builds release artifacts for Windows x86_64, Linux x86_64
 and macOS ARM64 on every push; see the workflow artifacts of a CI run.
+The Windows job also builds an Inno Setup installer
+(`installer/pdm.iss`, artifact `pdm-windows-setup`).
 
 ## Tests and checks
 
