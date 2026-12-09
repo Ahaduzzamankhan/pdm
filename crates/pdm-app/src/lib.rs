@@ -150,9 +150,7 @@ pub fn run() {
 
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 tracing::info!("building main window");
-                cx.new(move |cx| {
-                    PdmApp::new(window, cx, cmd_tx, ui_rx, tray_stats_item, tray_ok)
-                })
+                cx.new(move |cx| PdmApp::new(window, cx, cmd_tx, ui_rx, tray_stats_item, tray_ok))
             });
             cx.spawn(async move |_| match opened.await {
                 Ok(_) => tracing::info!("main window opened"),

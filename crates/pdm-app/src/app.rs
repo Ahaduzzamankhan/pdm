@@ -400,7 +400,7 @@ impl PdmApp {
         // instead of quitting; the tray menu's Quit exits the app. Without
         // a tray, default close behavior is kept.
         if close_to_tray {
-            window.window_handle().on_window_should_close(cx, |window, _cx| {
+            window.on_window_should_close(cx, |window, _cx| {
                 window.minimize_window();
                 false
             });

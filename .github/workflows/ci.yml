@@ -49,20 +49,13 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy
       - name: Cargo check
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
       - name: Cargo test
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Engine benchmark (loopback integrity and throughput)
-        run: cargo run --release -p download-engine --bin bench
-      - name: Upload resolved Cargo.lock
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: cargo-lock
-          path: Cargo.lock
-          if-no-files-found: error
+        run: cargo run --locked --release -p download-engine --bin bench
 
   build:
     name: Release build (${{ matrix.os }})
@@ -101,7 +94,7 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           target: ${{ matrix.target }}
       - name: Build release binary
-        run: cargo build --release -p pdm-app
+        run: cargo build --locked --release -p pdm-app
       - name: Package artifact
         shell: bash
         run: |

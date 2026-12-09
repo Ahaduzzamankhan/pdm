@@ -6,16 +6,13 @@
 //! polling thread only touches the global event receivers (crossbeam
 //! channels) and forwards clicks as [`Command`]s / [`UiEvent`]s.
 
-use std::sync::OnceLock;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
 use crate::services::{Command, UiEvent};
-
-static TRAY_ICON: OnceLock<TrayIcon> = OnceLock::new();
 
 const ID_PAUSE_ALL: &str = "pause_all";
 const ID_RESUME_ALL: &str = "resume_all";
@@ -54,7 +51,8 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
     let quit = MenuItem::with_id(ID_QUIT, "Quit PDM", true, None);
 
     let menu = Menu::new();
-    let appends = menu.append(&title)
+    let appends = menu
+        .append(&title)
         .and_then(|()| menu.append(&stats))
         .and_then(|()| menu.append(&PredefinedMenuItem::separator()))
         .and_then(|()| menu.append(&pause_all))
@@ -77,7 +75,10 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
             // Left click brings the window back; the menu opens on right
             // click (platform default for the icon itself).
             let _ = tray.set_show_menu_on_left_click(false);
-            let _ = TRAY_ICON.set(tray);
+            // TrayIcon is !Send and must live on this (main) thread for the
+            // process lifetime; forgetting it keeps the icon registered
+            // until exit instead of removing it on drop.
+            std::mem::forget(tray);
             (Some(stats), true)
         }
         Err(err) => {
