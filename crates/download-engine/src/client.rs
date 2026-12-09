@@ -1,0 +1,327 @@
+//! HTTP probing and header parsing.
+//!
+//! The probe answers three questions before a byte is written to disk: what is
+//! the real filename, how large is the resource, and can it be fetched in
+//! parallel ranges. Servers are never trusted beyond what they advertise.
+
+use std::time::Duration;
+
+use reqwest::header::{
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
+    LAST_MODIFIED, RANGE,
+};
+use reqwest::{Client, RequestBuilder, StatusCode};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::error::{EngineError, Result};
+use crate::resume::sanitize_file_name;
+
+#[derive(Debug, Clone)]
+pub struct HttpClientConfig {
+    pub user_agent: String,
+    pub connect_timeout: Duration,
+    pub read_timeout: Duration,
+}
+
+impl Default for HttpClientConfig {
+    fn default() -> Self {
+        Self {
+            user_agent: "PDM/0.1 (Windows 10.0; Win64; x64)".to_string(),
+            connect_timeout: Duration::from_secs(15),
+            read_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Everything the engine learned about a remote resource.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteProbe {
+    pub requested_url: String,
+    pub final_url: String,
+    pub file_name: String,
+    pub content_type: Option<String>,
+    pub total_bytes: Option<u64>,
+    pub supports_ranges: bool,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentRange {
+    pub start: u64,
+    pub end: u64,
+    pub total: Option<u64>,
+}
+
+/// Parse `Content-Range: bytes 0-99/1234` (total may be `*`).
+pub fn parse_content_range(value: &str) -> Option<ContentRange> {
+    let rest = value.trim().strip_prefix("bytes")?.trim();
+    let (range, total) = rest.split_once('/')?;
+    let (start, end) = range.trim().split_once('-')?;
+    let start = start.trim().parse::<u64>().ok()?;
+    let end = end.trim().parse::<u64>().ok()?;
+    if end < start {
+        return None;
+    }
+    let total = match total.trim() {
+        "*" => None,
+        raw => Some(raw.parse::<u64>().ok()?),
+    };
+    Some(ContentRange { start, end, total })
+}
+
+/// Parse the total size from an unsatisfied range (`bytes *​/1234`).
+pub fn parse_unsatisfied_total(value: &str) -> Option<u64> {
+    let rest = value.trim().strip_prefix("bytes")?.trim();
+    let (range, total) = rest.split_once('/')?;
+    if range.trim() != "*" {
+        return None;
+    }
+    total.trim().parse::<u64>().ok()
+}
+
+/// Extract a filename from `Content-Disposition`, preferring RFC 5987 form.
+pub fn parse_content_disposition(value: &str) -> Option<String> {
+    for part in value.split(';') {
+        let part = part.trim();
+        if let Some(rest) = part.strip_prefix("filename*=") {
+            let rest = rest.trim().trim_matches('"');
+            // Ext-value: charset'lang'percent-encoded
+            let name = rest.rsplit('\'').next().unwrap_or(rest);
+            let decoded = percent_decode(name);
+            if !decoded.trim().is_empty() {
+                return Some(decoded);
+            }
+        }
+    }
+    for part in value.split(';') {
+        let part = part.trim();
+        if let Some(rest) = part.strip_prefix("filename=") {
+            let name = rest.trim().trim_matches('"');
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = &input[i + 1..i + 3];
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Last path segment of the final URL, decoded and sanitized.
+pub fn file_name_from_url(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let segment = parsed.path_segments()?.filter(|s| !s.is_empty()).next_back()?;
+    let decoded = percent_decode(segment);
+    let name = sanitize_file_name(&decoded);
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+#[derive(Clone)]
+pub struct HttpClient {
+    client: Client,
+}
+
+impl HttpClient {
+    pub fn new(config: &HttpClientConfig) -> Result<Self> {
+        let client = Client::builder()
+            .user_agent(config.user_agent.clone())
+            .connect_timeout(config.connect_timeout)
+            .read_timeout(config.read_timeout)
+            .pool_idle_timeout(Duration::from_secs(45))
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()?;
+        Ok(Self { client })
+    }
+
+    pub fn get(&self, url: &str) -> RequestBuilder {
+        self.client.get(url)
+    }
+
+    /// Inspect a URL with a one-byte range request. The body is never consumed.
+    pub async fn probe(&self, raw_url: &str) -> Result<RemoteProbe> {
+        let parsed = Url::parse(raw_url).map_err(|_| EngineError::Url(raw_url.to_string()))?;
+        match parsed.scheme() {
+            "http" | "https" => {}
+            other => return Err(EngineError::UnsupportedScheme(other.to_string())),
+        }
+        if parsed.host_str().is_none() {
+            return Err(EngineError::Url(raw_url.to_string()));
+        }
+
+        let response = self
+            .client
+            .get(parsed.clone())
+            .header(RANGE, "bytes=0-0")
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .header(reqwest::header::ACCEPT, "*/*")
+            .send()
+            .await?;
+
+        let status = response.status();
+        let final_url = response.url().to_string();
+        let headers = response.headers().clone();
+        // The response body is intentionally dropped: only headers matter here
+        // and a dropped response aborts the transfer instead of downloading it.
+        drop(response);
+
+        if status == StatusCode::RANGE_NOT_SATISFIABLE {
+            let total = headers
+                .get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(parse_unsatisfied_total);
+            return Ok(RemoteProbe {
+                requested_url: raw_url.to_string(),
+                final_url: final_url.clone(),
+                file_name: file_name_from_url(&final_url).unwrap_or_else(|| "download".into()),
+                content_type: None,
+                total_bytes: total,
+                supports_ranges: false,
+                etag: None,
+                last_modified: None,
+            });
+        }
+
+        if !status.is_success() {
+            return Err(EngineError::Http {
+                status: status.as_u16(),
+                url: final_url,
+            });
+        }
+
+        let accept_ranges = headers
+            .get(ACCEPT_RANGES)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.to_ascii_lowercase().contains("bytes"))
+            .unwrap_or(false);
+        let content_range = headers
+            .get(CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_range);
+        let content_length = headers
+            .get(CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+
+        let partial = status == StatusCode::PARTIAL_CONTENT;
+        let total_bytes = if partial {
+            content_range.and_then(|range| range.total).or(content_length)
+        } else {
+            content_length
+        };
+
+        let file_name = headers
+            .get(CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_disposition)
+            .map(|name| sanitize_file_name(&name))
+            .filter(|name| !name.is_empty())
+            .or_else(|| file_name_from_url(&final_url))
+            .unwrap_or_else(|| "download".to_string());
+
+        Ok(RemoteProbe {
+            requested_url: raw_url.to_string(),
+            final_url,
+            file_name,
+            content_type: headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string()),
+            total_bytes,
+            // A 206 proves range support. `Accept-Ranges: bytes` is trusted for
+            // 200 responses, which is how most static file servers answer a
+            // zero-length range probe.
+            supports_ranges: partial || accept_ranges,
+            etag: headers
+                .get(ETAG)
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string()),
+            last_modified: headers
+                .get(LAST_MODIFIED)
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_content_range_with_total() {
+        let range = parse_content_range("bytes 0-99/1234").unwrap();
+        assert_eq!(range.start, 0);
+        assert_eq!(range.end, 99);
+        assert_eq!(range.total, Some(1234));
+    }
+
+    #[test]
+    fn parses_content_range_without_total() {
+        let range = parse_content_range("bytes 100-199/*").unwrap();
+        assert_eq!(range.start, 100);
+        assert_eq!(range.total, None);
+    }
+
+    #[test]
+    fn rejects_malformed_ranges() {
+        assert!(parse_content_range("bytes 10-5/100").is_none());
+        assert!(parse_content_range("garbage").is_none());
+    }
+
+    #[test]
+    fn parses_unsatisfied_total() {
+        assert_eq!(parse_unsatisfied_total("bytes */42"), Some(42));
+    }
+
+    #[test]
+    fn prefers_rfc5987_content_disposition() {
+        let value = "attachment; filename=\"fallback.bin\"; filename*=UTF-8''report%20final.pdf";
+        assert_eq!(
+            parse_content_disposition(value).as_deref(),
+            Some("report final.pdf")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_plain_content_disposition() {
+        let value = "attachment; filename=\"plain.zip\"";
+        assert_eq!(parse_content_disposition(value).as_deref(), Some("plain.zip"));
+    }
+
+    #[test]
+    fn decodes_and_sanitizes_url_file_names() {
+        assert_eq!(
+            file_name_from_url("https://example.com/files/Report%20Q3.pdf?token=1").as_deref(),
+            Some("Report Q3.pdf")
+        );
+        assert_eq!(
+            file_name_from_url("https://example.com/a/Bad:Name.zip?token=1").as_deref(),
+            Some("Bad_Name.zip")
+        );
+        assert_eq!(file_name_from_url("https://example.com/"), None);
+    }
+}
