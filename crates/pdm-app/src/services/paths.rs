@@ -43,8 +43,7 @@ fn app_data_dir() -> Result<PathBuf, AppError> {
     #[cfg(target_os = "macos")]
     {
         if let Some(home) = std::env::var_os("HOME") {
-            return Ok(PathBuf::from(home)
-                .join("Library/Application Support/app.pdm.desktop"));
+            return Ok(PathBuf::from(home).join("Library/Application Support/app.pdm.desktop"));
         }
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]

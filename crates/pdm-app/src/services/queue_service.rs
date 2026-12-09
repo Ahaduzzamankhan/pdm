@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use download_engine::resume::{file_name_of, sanitize_file_name};
 use download_engine::{
-    part_path, unique_destination, DownloadSpec, QueueCandidate, ResumeRecord, SegmentState,
+    DownloadSpec, QueueCandidate, ResumeRecord, SegmentState, part_path, unique_destination,
 };
 use serde::Deserialize;
 use tracing::warn;
@@ -18,7 +18,7 @@ use crate::database::downloads::{NewDownload, SegmentRow};
 use crate::database::{categories, downloads as repo, queue as queue_repo};
 use crate::error::AppError;
 use crate::models::DownloadDto;
-use crate::services::session::{now_iso, AppSession};
+use crate::services::session::{AppSession, now_iso};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

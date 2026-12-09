@@ -47,10 +47,16 @@ pub enum Command {
     Start(Vec<String>),
     Pause(Vec<String>),
     Cancel(Vec<String>),
-    Remove { ids: Vec<String>, delete_files: bool },
+    Remove {
+        ids: Vec<String>,
+        delete_files: bool,
+    },
     SaveSettings(AppSettings),
     LoadHistory,
-    PickDirectory { target: PickTarget, default: Option<String> },
+    PickDirectory {
+        target: PickTarget,
+        default: Option<String>,
+    },
     OpenFile(String),
     Reveal(String),
     RevealDirectory(String),
@@ -104,7 +110,10 @@ pub enum UiEvent {
     AddResult(Result<DownloadDto, String>),
     SettingsSaved(Result<AppSettings, String>),
     History(Vec<HistoryDto>),
-    DirectoryPicked { target: PickTarget, path: Option<String> },
+    DirectoryPicked {
+        target: PickTarget,
+        path: Option<String>,
+    },
     Notice(NoticeMsg),
 }
 
@@ -132,8 +141,7 @@ pub fn spawn_service(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
 
 async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     // Bridge the blocking std channel into the async runtime.
-    let (async_tx, mut async_rx) =
-        tokio::sync::mpsc::unbounded_channel::<Command>();
+    let (async_tx, mut async_rx) = tokio::sync::mpsc::unbounded_channel::<Command>();
     let bridge = tokio::task::spawn_blocking(move || {
         while let Ok(cmd) = cmd_rx.recv() {
             if async_tx.send(cmd).is_err() {
@@ -310,8 +318,7 @@ async fn handle(session: &session::AppSession, cmd: Command, ui_tx: &Sender<UiEv
                 if let Some(path) = default.filter(|value| !value.trim().is_empty()) {
                     dialog = dialog.set_directory(path);
                 }
-                pollster::block_on(dialog.pick_folder())
-                    .map(|handle| handle.path().to_path_buf())
+                pollster::block_on(dialog.pick_folder()).map(|handle| handle.path().to_path_buf())
             })
             .await
             .unwrap_or(None);

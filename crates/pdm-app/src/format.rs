@@ -21,7 +21,13 @@ pub fn format_bytes(bytes: Option<i64>) -> String {
     let raw = bytes.unwrap() as f64;
     let scaled = raw / 1024f64.powi(unit as i32);
     let _ = v;
-    let digits = if scaled >= 100.0 || unit == 0 { 0 } else if scaled >= 10.0 { 1 } else { 2 };
+    let digits = if scaled >= 100.0 || unit == 0 {
+        0
+    } else if scaled >= 10.0 {
+        1
+    } else {
+        2
+    };
     format!("{scaled:.digits$} {}", UNITS[unit], digits = digits)
 }
 
@@ -83,7 +89,10 @@ pub fn progress_label(status: &str, downloaded: i64, total: Option<i64>) -> Stri
     }
     match total {
         Some(total) if total > 0 => {
-            format!("{}%", (progress_of(downloaded, Some(total)) * 100.0).floor() as i64)
+            format!(
+                "{}%",
+                (progress_of(downloaded, Some(total)) * 100.0).floor() as i64
+            )
         }
         _ => {
             if downloaded > 0 {

@@ -8,9 +8,9 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use tracing_appender::non_blocking::WorkerGuard;
+use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::EnvFilter;
 
 static GUARD: OnceLock<WorkerGuard> = OnceLock::new();
 
@@ -19,9 +19,8 @@ pub fn init(log_dir: &Path) {
     let (writer, guard) = tracing_appender::non_blocking(appender);
     let _ = GUARD.set(guard);
 
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new("pdm_app=info,download_engine=info,sqlx=warn")
-    });
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("pdm_app=info,download_engine=info,sqlx=warn"));
 
     let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(writer)
