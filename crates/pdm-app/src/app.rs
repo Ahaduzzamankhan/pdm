@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use download_engine::{EngineEvent, EnginePhase};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, TitleBar,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     theme::ThemeMode,
@@ -148,6 +148,7 @@ pub struct PdmApp {
     loading: bool,
     loaded_once: bool,
     applied_theme: Option<String>,
+    theme_dark: bool,
 
     filter: Filter,
     category_filter: Option<i64>,
@@ -307,12 +308,12 @@ impl PdmApp {
         let add_url = make_input(window, cx, "https://example.com/file.zip", "");
         let add_name = make_input(window, cx, "File name (optional)", "");
         let add_dir = make_input(window, cx, "Destination folder", "");
-        let add_connections = make_input(window, cx, "8", "8");
+        let add_connections = make_input(window, cx, "16", "16");
         let add_schedule = make_input(window, cx, "Schedule (RFC 3339, optional)", "");
         let set_dir = make_input(window, cx, "Download folder", "");
         let set_max_concurrent = make_input(window, cx, "3", "3");
-        let set_max_connections = make_input(window, cx, "8", "8");
-        let set_max_total = make_input(window, cx, "24", "24");
+        let set_max_connections = make_input(window, cx, "16", "16");
+        let set_max_total = make_input(window, cx, "64", "64");
         let set_speed = make_input(window, cx, "Unlimited", "");
 
         let mut app = Self {
@@ -335,6 +336,7 @@ impl PdmApp {
             loading: true,
             loaded_once: false,
             applied_theme: None,
+            theme_dark: false,
             filter: Filter::All,
             category_filter: None,
             search_input: search_input.clone(),
@@ -499,6 +501,7 @@ impl PdmApp {
                     }
                 }
                 UiEvent::SettingsSaved(result) => {
+                    let was_open = self.show_settings;
                     self.saving_settings = false;
                     match result {
                         Ok(settings) => {
@@ -507,7 +510,9 @@ impl PdmApp {
                             self.settings_error = None;
                             self.sync_settings_inputs(window, cx);
                             self.apply_theme(window, cx);
-                            self.push_notice(NoticeKind::Success, "Settings saved");
+                            if was_open {
+                                self.push_notice(NoticeKind::Success, "Settings saved");
+                            }
                             self.send(Command::Load);
                         }
                         Err(err) => {
@@ -546,6 +551,7 @@ impl PdmApp {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark
             ),
         };
+        self.theme_dark = dark;
         let key = format!("{}:{}", self.settings.theme, dark);
         if self.applied_theme.as_deref() == Some(key.as_str()) {
             return;
@@ -852,6 +858,17 @@ impl PdmApp {
         self.search_focus_pending = true;
         let input = self.search_input.clone();
         input.update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        let mut next = self.settings.clone();
+        next.theme = if self.theme_dark {
+            "light".to_string()
+        } else {
+            "dark".to_string()
+        };
+        self.send(Command::SaveSettings(next));
         cx.notify();
     }
 
@@ -1226,94 +1243,103 @@ impl Render for PdmApp {
 
 impl PdmApp {
     fn render_titlebar(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("titlebar")
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .h(px(46.0))
-            .flex_shrink_0()
-            .px_3()
-            .border_b_1()
-            .border_color(palette.border)
-            .bg(palette.background)
+        let theme_icon = if self.theme_dark {
+            AssetIcon::Sun
+        } else {
+            AssetIcon::Moon
+        };
+        let theme_label = if self.theme_dark {
+            "Switch to light mode"
+        } else {
+            "Switch to dark mode"
+        };
+        TitleBar::new()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(icon_element(
-                        AssetIcon::MonitorDown,
-                        palette.primary,
-                        px(20.0),
-                    ))
+                    .flex_1()
+                    .w_full()
+                    .min_w_0()
+                    .pr_2()
+                    .child(
+                        img("icons/icon.png")
+                            .w(px(18.0))
+                            .h(px(18.0))
+                            .rounded(px(4.0))
+                            .flex_shrink_0(),
+                    )
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(palette.text)
-                                    .child("PDM"),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(palette.faint)
-                                    .child("Public Download Manager"),
-                            ),
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.text)
+                            .child("PDM"),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child("Public Download Manager"),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("tb-theme")
+                            .ghost()
+                            .xsmall()
+                            .icon(theme_icon)
+                            .tooltip(theme_label)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_theme(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("tb-refresh")
+                            .ghost()
+                            .xsmall()
+                            .icon(AssetIcon::RefreshCw)
+                            .tooltip("Refresh (F5)")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.send(Command::Load);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("tb-details")
+                            .ghost()
+                            .xsmall()
+                            .selected(self.show_details)
+                            .icon(AssetIcon::Info)
+                            .tooltip("Toggle details (Ctrl+I)")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_details = !this.show_details;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("tb-settings")
+                            .ghost()
+                            .xsmall()
+                            .icon(AssetIcon::Settings)
+                            .tooltip("Settings (Ctrl+,)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_settings(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("tb-add")
+                            .primary()
+                            .small()
+                            .icon(AssetIcon::Plus)
+                            .label("Add download")
+                            .tooltip("Add download (Ctrl+N)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_add(window, cx);
+                            })),
                     ),
-            )
-            .child(div().flex_1())
-            .child(
-                Button::new("tb-refresh")
-                    .ghost()
-                    .small()
-                    .icon(AssetIcon::RefreshCw)
-                    .tooltip("Refresh (F5)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(Command::Load);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("tb-settings")
-                    .ghost()
-                    .small()
-                    .icon(AssetIcon::Settings)
-                    .tooltip("Settings (Ctrl+,)")
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        let _ = event;
-                        this.open_settings(window, cx);
-                    })),
-            )
-            .child(
-                Button::new("tb-details")
-                    .ghost()
-                    .small()
-                    .selected(self.show_details)
-                    .icon(AssetIcon::Info)
-                    .tooltip("Toggle details (Ctrl+I)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_details = !this.show_details;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("tb-add")
-                    .primary()
-                    .small()
-                    .icon(AssetIcon::Plus)
-                    .label("Add download")
-                    .tooltip("Add download (Ctrl+N)")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_add(window, cx);
-                    })),
             )
             .into_any_element()
     }

@@ -115,8 +115,8 @@ impl Default for AppSettings {
         Self {
             download_directory: String::new(),
             max_concurrent: 3,
-            max_connections: 8,
-            max_total_connections: 24,
+            max_connections: 16,
+            max_total_connections: 64,
             global_speed_limit: None,
             theme: "system".to_string(),
             start_queued_automatically: true,
