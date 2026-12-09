@@ -22,6 +22,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use tray_icon::menu::MenuItem;
 
 use crate::format;
 use crate::models::{
@@ -196,6 +197,9 @@ pub struct PdmApp {
 
     notices: Vec<Notice>,
     logged_first_render: bool,
+    tray_stats_item: Option<MenuItem>,
+    tray_stats_last: String,
+    close_to_tray: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -315,6 +319,8 @@ impl PdmApp {
         cx: &mut Context<Self>,
         cmd_tx: Sender<Command>,
         events_rx: Receiver<UiEvent>,
+        tray_stats_item: Option<MenuItem>,
+        close_to_tray: bool,
     ) -> Self {
         let search_input = make_input(window, cx, "Search downloads…", "");
         let add_url = make_input(window, cx, "https://example.com/file.zip", "");
@@ -385,7 +391,20 @@ impl PdmApp {
             delete_files: false,
             notices: Vec::new(),
             logged_first_render: false,
+            tray_stats_item,
+            tray_stats_last: String::new(),
+            close_to_tray,
         };
+
+        // Closing the window (X button, Alt+F4) minimizes it to the tray
+        // instead of quitting; the tray menu's Quit exits the app. Without
+        // a tray, default close behavior is kept.
+        if close_to_tray {
+            window.window_handle().on_window_should_close(cx, |window, _cx| {
+                window.minimize_window();
+                false
+            });
+        }
 
         // Search field: mirror text into view state on every change.
         let search_sub = cx.subscribe(&search_input, |this: &mut Self, input, event, cx| {
@@ -550,7 +569,46 @@ impl PdmApp {
                 UiEvent::Notice(notice) => {
                     self.push_notice(notice.kind, notice.message);
                 }
+                UiEvent::ShowWindow => {
+                    window.activate_window();
+                }
+                UiEvent::QuitApp => {
+                    cx.quit();
+                }
             }
+        }
+        self.update_tray_stats();
+    }
+
+    fn update_tray_stats(&mut self) {
+        let Some(item) = &self.tray_stats_item else {
+            return;
+        };
+        let active_count = self
+            .downloads
+            .iter()
+            .filter(|d| format::is_active(&d.status))
+            .count();
+        let total_speed: i64 = self
+            .downloads
+            .iter()
+            .filter(|d| format::is_active(&d.status))
+            .map(|d| d.speed)
+            .sum();
+        let queued = self.queue.pending.max(0) as usize;
+        let text = if active_count > 0 {
+            format!(
+                "{active_count} active · {} · {queued} queued",
+                format::format_speed(total_speed)
+            )
+        } else if queued > 0 {
+            format!("{queued} queued")
+        } else {
+            "Idle — no active downloads".to_string()
+        };
+        if text != self.tray_stats_last {
+            self.tray_stats_last = text.clone();
+            item.set_text(text);
         }
     }
 
@@ -1371,9 +1429,16 @@ impl PdmApp {
                         })
                     })
                     .when(!cfg!(target_os = "windows"), |this| {
-                        this.on_click(cx.listener(move |_this, _, window, _cx| match id {
+                        this.on_click(cx.listener(move |this, _, window, _cx| match id {
                             "win-min" => window.minimize_window(),
                             "win-max" => window.zoom_window(),
+                            "win-close" => {
+                                if this.close_to_tray {
+                                    window.minimize_window();
+                                } else {
+                                    window.remove_window();
+                                }
+                            }
                             _ => window.remove_window(),
                         }))
                     })

@@ -47,6 +47,14 @@ impl AssetSource for AppAssets {
     }
 }
 
+fn tray_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
+    image::load_from_memory(APP_ICON_PNG).ok().map(|img| {
+        let rgba = img.to_rgba8();
+        let (width, height) = (rgba.width(), rgba.height());
+        (rgba.into_raw(), width, height)
+    })
+}
+
 fn load_window_icon() -> Option<Arc<image::RgbaImage>> {
     image::load_from_memory(APP_ICON_PNG)
         .ok()
@@ -92,6 +100,8 @@ pub fn run() {
 
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>();
+    let tray_cmd_tx = cmd_tx.clone();
+    let tray_ui_tx = ui_tx.clone();
     services::spawn_service(cmd_rx, ui_tx);
 
     gpui_kit::application()
@@ -111,6 +121,10 @@ pub fn run() {
                 theme.font_size = px(13.0);
             });
             bind_keys(cx);
+            let (tray_stats_item, tray_ok) = services::tray::init_tray(tray_icon_rgba());
+            if tray_ok {
+                services::tray::spawn_event_forwarder(tray_cmd_tx, tray_ui_tx);
+            }
             // `init` starts the light theme; the view switches to the saved
             // system/light/dark preference as soon as settings load.
 
@@ -136,7 +150,9 @@ pub fn run() {
 
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 tracing::info!("building main window");
-                cx.new(move |cx| PdmApp::new(window, cx, cmd_tx, ui_rx))
+                cx.new(move |cx| {
+                    PdmApp::new(window, cx, cmd_tx, ui_rx, tray_stats_item, tray_ok)
+                })
             });
             cx.spawn(async move |_| match opened.await {
                 Ok(_) => tracing::info!("main window opened"),
