@@ -1077,7 +1077,7 @@ fn progress_bar(palette: &Palette, fraction: f64, color: Hsla, height: Pixels) -
 
 fn field_row(palette: &Palette, label: &str, value: &str) -> AnyElement {
     div()
-        .flex_row()
+        .flex().flex_row()
         .w_full()
         .gap_3()
         .py(px(5.0))
@@ -1163,7 +1163,7 @@ impl Render for PdmApp {
                 cx.notify();
             }))
             .size_full()
-            .flex_col()
+            .flex().flex_col()
             .relative()
             .bg(palette.background)
             .text_color(palette.text);
@@ -1173,7 +1173,7 @@ impl Render for PdmApp {
             .child(self.render_toolbar(&palette, cx))
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .flex_1()
                     .min_h_0()
                     .w_full()
@@ -1189,7 +1189,7 @@ impl Render for PdmApp {
                     ))
                     .child(
                         div()
-                            .flex_col()
+                            .flex().flex_col()
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
@@ -1224,7 +1224,7 @@ impl PdmApp {
     fn render_titlebar(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("titlebar")
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_2()
             .h(px(46.0))
@@ -1235,7 +1235,7 @@ impl PdmApp {
             .bg(palette.background)
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_2()
                     .child(icon_element(
@@ -1245,7 +1245,7 @@ impl PdmApp {
                     ))
                     .child(
                         div()
-                            .flex_col()
+                            .flex().flex_col()
                             .child(
                                 div()
                                     .text_base()
@@ -1314,7 +1314,7 @@ impl PdmApp {
     fn render_toolbar(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let has_selection = !self.effective_selection().is_empty();
         let search = div()
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_2()
             .w(px(320.0))
@@ -1355,7 +1355,7 @@ impl PdmApp {
 
         div()
             .id("toolbar")
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_2()
             .h(px(48.0))
@@ -1427,7 +1427,7 @@ impl PdmApp {
         });
         let mut item = div()
             .id(SharedString::from(format!("nav-{}", id.into())))
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_2()
             .h(px(32.0))
@@ -1506,7 +1506,7 @@ impl PdmApp {
     ) -> AnyElement {
         let mut col = div()
             .id("sidebar")
-            .flex_col()
+            .flex().flex_col()
             .w(px(212.0))
             .flex_shrink_0()
             .min_h_0()
@@ -1643,7 +1643,7 @@ impl PdmApp {
             .child(
                 div()
                     .id("nav-history")
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_2()
                     .h(px(32.0))
@@ -1668,7 +1668,7 @@ impl PdmApp {
             .child(
                 div()
                     .id("nav-settings")
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_2()
                     .h(px(32.0))
@@ -1708,20 +1708,20 @@ impl PdmApp {
             .unwrap_or_else(|| self.filter.label().to_string());
         let mut row = div()
             .id("list-header")
-            .flex_col()
+            .flex().flex_col()
             .flex_shrink_0()
             .border_b_1()
             .border_color(palette.border)
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_3()
                     .px_3()
                     .py_2()
                     .child(
                         div()
-                            .flex_col()
+                            .flex().flex_col()
                             .child(
                                 div()
                                     .text_base()
@@ -1748,7 +1748,7 @@ impl PdmApp {
             SortKey::DateAdded,
         ];
         let mut sort_row = div()
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_1()
             .px_3()
@@ -1788,7 +1788,7 @@ impl PdmApp {
         // Column captions
         row.child(
             div()
-                .flex_row()
+                .flex().flex_row()
                 .items_center()
                 .gap_3()
                 .px_3()
@@ -1868,7 +1868,7 @@ impl PdmApp {
             return div()
                 .flex_1()
                 .min_h_0()
-                .flex_col()
+                .flex().flex_col()
                 .items_center()
                 .justify_center()
                 .gap_3()
@@ -1899,7 +1899,7 @@ impl PdmApp {
             return div()
                 .flex_1()
                 .min_h_0()
-                .flex_col()
+                .flex().flex_col()
                 .items_center()
                 .justify_center()
                 .gap_2()
@@ -1934,7 +1934,7 @@ impl PdmApp {
 
         let mut list = div()
             .id("download-list")
-            .flex_col()
+            .flex().flex_col()
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -1993,7 +1993,7 @@ impl PdmApp {
                 cx.notify();
             }));
 
-        let mut row_actions = div().flex_row().items_center().gap_1().flex_shrink_0();
+        let mut row_actions = div().flex().flex_row().items_center().gap_1().flex_shrink_0();
         if format::is_active(&item.status) {
             let pause_id = item.id.clone();
             row_actions = row_actions.child(
@@ -2045,7 +2045,7 @@ impl PdmApp {
 
         div()
             .id(SharedString::from(format!("row-{}", item.id)))
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_3()
             .px_3()
@@ -2082,7 +2082,7 @@ impl PdmApp {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex_col()
+                    .flex().flex_col()
                     .gap_0()
                     .child(
                         div()
@@ -2119,7 +2119,7 @@ impl PdmApp {
                 div()
                     .w(px(118.0))
                     .flex_shrink_0()
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_2()
                     .child(
@@ -2141,12 +2141,12 @@ impl PdmApp {
                 div()
                     .w(px(172.0))
                     .flex_shrink_0()
-                    .flex_col()
+                    .flex().flex_col()
                     .gap_1()
                     .child(progress_bar(palette, fraction, status_color, px(6.0)))
                     .child(
                         div()
-                            .flex_row()
+                            .flex().flex_row()
                             .items_center()
                             .gap_2()
                             .child(text_element(
@@ -2241,7 +2241,7 @@ impl PdmApp {
         };
         div()
             .id("status-bar")
-            .flex_row()
+            .flex().flex_row()
             .items_center()
             .gap_3()
             .h(px(30.0))
@@ -2292,7 +2292,7 @@ impl PdmApp {
 
         let mut panel = div()
             .id("details-panel")
-            .flex_col()
+            .flex().flex_col()
             .w(px(320.0))
             .flex_shrink_0()
             .min_h_0()
@@ -2305,7 +2305,7 @@ impl PdmApp {
             .gap_3()
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .items_start()
                     .gap_2()
                     .child(
@@ -2327,7 +2327,7 @@ impl PdmApp {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex_col()
+                            .flex().flex_col()
                             .child(
                                 div()
                                     .text_sm()
@@ -2358,7 +2358,7 @@ impl PdmApp {
             )
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_2()
                     .child(div().size(px(8.0)).rounded_full().bg(status_color))
@@ -2372,7 +2372,7 @@ impl PdmApp {
             .child(progress_bar(palette, fraction, status_color, px(8.0)))
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .justify_between()
                     .child(text_element(
                         format!(
@@ -2401,7 +2401,7 @@ impl PdmApp {
         {
             panel = panel.child(
                 div()
-                    .flex_col()
+                    .flex().flex_col()
                     .gap_1()
                     .p_3()
                     .rounded_md()
@@ -2504,11 +2504,11 @@ impl PdmApp {
                 let seg_fraction = (segment.downloaded as f64 / seg_total as f64).clamp(0.0, 1.0);
                 panel = panel.child(
                     div()
-                        .flex_col()
+                        .flex().flex_col()
                         .gap_1()
                         .child(
                             div()
-                                .flex_row()
+                                .flex().flex_row()
                                 .justify_between()
                                 .child(text_element(
                                     format!("Part {}", segment.index + 1),
@@ -2543,7 +2543,7 @@ impl PdmApp {
         let resume_id = detail_id.clone();
         let cancel_id = detail_id.clone();
         let remove_id = detail_id.clone();
-        let mut actions = div().flex_row().flex_wrap().gap_2().pt_2();
+        let mut actions = div().flex().flex_row().flex_wrap().gap_2().pt_2();
         actions = actions.child(
             Button::new("detail-open-folder")
                 .secondary()
@@ -2644,7 +2644,7 @@ impl PdmApp {
             .child(
                 div()
                     .id("dialog-card")
-                    .flex_col()
+                    .flex().flex_col()
                     .w(width)
                     .max_w_full()
                     .max_h_full()
@@ -2658,7 +2658,7 @@ impl PdmApp {
                     }))
                     .child(
                         div()
-                            .flex_row()
+                            .flex().flex_row()
                             .items_start()
                             .gap_2()
                             .px_4()
@@ -2669,7 +2669,7 @@ impl PdmApp {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .flex_col()
+                                    .flex().flex_col()
                                     .child(
                                         div()
                                             .text_base()
@@ -2709,7 +2709,7 @@ impl PdmApp {
         input: AnyElement,
     ) -> AnyElement {
         let mut col = div()
-            .flex_col()
+            .flex().flex_col()
             .gap_1()
             .child(
                 div()
@@ -2733,7 +2733,7 @@ impl PdmApp {
     fn render_add_dialog(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let probe_box = self.probe.as_ref().map(|probe| {
             div()
-                .flex_col()
+                .flex().flex_col()
                 .gap_1()
                 .p_3()
                 .rounded_md()
@@ -2771,7 +2771,7 @@ impl PdmApp {
         });
 
         let dir_row = div()
-            .flex_row()
+            .flex().flex_row()
             .gap_2()
             .items_center()
             .child(
@@ -2797,7 +2797,7 @@ impl PdmApp {
 
         let mut body = div()
             .id("add-dialog-body")
-            .flex_col()
+            .flex().flex_col()
             .gap_3()
             .px_4()
             .py_3()
@@ -2808,7 +2808,7 @@ impl PdmApp {
                     "Download URL",
                     Some("HTTP or HTTPS. Press Enter to inspect the remote file."),
                     div()
-                        .flex_row()
+                        .flex().flex_row()
                         .gap_2()
                         .items_center()
                         .child(
@@ -2843,7 +2843,7 @@ impl PdmApp {
             .child(self.form_field(palette, "Save to folder", None, dir_row.into_any_element()))
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .gap_3()
                     .child(
                         div().flex_1().child(
@@ -2873,7 +2873,7 @@ impl PdmApp {
             .child(
                 div()
                     .id("add-start-toggle")
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_3()
                     .cursor_pointer()
@@ -2884,7 +2884,7 @@ impl PdmApp {
                     .child(
                         div()
                             .flex_1()
-                            .flex_col()
+                            .flex().flex_col()
                             .child(text_element(
                                 "Start immediately",
                                 palette.text,
@@ -2927,7 +2927,7 @@ impl PdmApp {
 
         body = body.child(
             div()
-                .flex_row()
+                .flex().flex_row()
                 .justify_end()
                 .gap_2()
                 .pt_1()
@@ -2984,7 +2984,7 @@ impl PdmApp {
         };
 
         let dir_row = div()
-            .flex_row()
+            .flex().flex_row()
             .gap_2()
             .items_center()
             .child(
@@ -3011,7 +3011,7 @@ impl PdmApp {
         let info = self.info.clone();
         let mut body = div()
             .id("settings-dialog-body")
-            .flex_col()
+            .flex().flex_col()
             .gap_3()
             .px_4()
             .py_3()
@@ -3024,7 +3024,7 @@ impl PdmApp {
             ))
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .gap_3()
                     .child(
                         div().flex_1().child(
@@ -3075,7 +3075,7 @@ impl PdmApp {
             )
             .child(
                 div()
-                    .flex_col()
+                    .flex().flex_col()
                     .gap_1()
                     .child(
                         div()
@@ -3086,7 +3086,7 @@ impl PdmApp {
                     )
                     .child(
                         div()
-                            .flex_row()
+                            .flex().flex_row()
                             .gap_1()
                             .child(theme_button("theme-system", "System", "system", cx, self))
                             .child(theme_button("theme-light", "Light", "light", cx, self))
@@ -3096,7 +3096,7 @@ impl PdmApp {
             .child(
                 div()
                     .id("set-auto-toggle")
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_3()
                     .cursor_pointer()
@@ -3107,7 +3107,7 @@ impl PdmApp {
                     .child(
                         div()
                             .flex_1()
-                            .flex_col()
+                            .flex().flex_col()
                             .child(text_element(
                                 "Start queued downloads automatically",
                                 palette.text,
@@ -3160,7 +3160,7 @@ impl PdmApp {
 
         body = body.child(
             div()
-                .flex_row()
+                .flex().flex_row()
                 .justify_end()
                 .gap_2()
                 .pt_1()
@@ -3199,7 +3199,7 @@ impl PdmApp {
     fn render_history_dialog(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut body = div()
             .id("history-body")
-            .flex_col()
+            .flex().flex_col()
             .px_4()
             .py_3()
             .gap_1()
@@ -3209,7 +3209,7 @@ impl PdmApp {
         if self.history.is_empty() {
             body = body.child(
                 div()
-                    .flex_col()
+                    .flex().flex_col()
                     .items_center()
                     .gap_2()
                     .py_6()
@@ -3226,7 +3226,7 @@ impl PdmApp {
                 let color = palette.status_color(&row.status);
                 body = body.child(
                     div()
-                        .flex_row()
+                        .flex().flex_row()
                         .items_center()
                         .gap_3()
                         .py_2()
@@ -3247,7 +3247,7 @@ impl PdmApp {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .flex_col()
+                                .flex().flex_col()
                                 .child(
                                     div()
                                         .truncate()
@@ -3287,7 +3287,7 @@ impl PdmApp {
         }
 
         body = body.child(
-            div().flex_row().justify_end().pt_3().child(
+            div().flex().flex_row().justify_end().pt_3().child(
                 Button::new("history-close")
                     .secondary()
                     .small()
@@ -3313,7 +3313,7 @@ impl PdmApp {
         let count = self.effective_selection().len();
         let body = div()
             .id("confirm-body")
-            .flex_col()
+            .flex().flex_col()
             .gap_3()
             .px_4()
             .py_3()
@@ -3330,7 +3330,7 @@ impl PdmApp {
             .child(
                 div()
                     .id("confirm-delete-files")
-                    .flex_row()
+                    .flex().flex_row()
                     .items_center()
                     .gap_3()
                     .cursor_pointer()
@@ -3341,7 +3341,7 @@ impl PdmApp {
                     .child(
                         div()
                             .flex_1()
-                            .flex_col()
+                            .flex().flex_col()
                             .child(text_element(
                                 "Also delete files from disk",
                                 palette.text,
@@ -3359,7 +3359,7 @@ impl PdmApp {
             )
             .child(
                 div()
-                    .flex_row()
+                    .flex().flex_row()
                     .justify_end()
                     .gap_2()
                     .pt_1()
@@ -3401,7 +3401,7 @@ impl PdmApp {
             .absolute()
             .bottom_4()
             .right_4()
-            .flex_col()
+            .flex().flex_col()
             .gap_2()
             .w(px(360.0))
             .max_w_full();
@@ -3416,7 +3416,7 @@ impl PdmApp {
             stack = stack.child(
                 div()
                     .id(SharedString::from(format!("notice-{index}")))
-                    .flex_row()
+                    .flex().flex_row()
                     .items_start()
                     .gap_2()
                     .p_3()
