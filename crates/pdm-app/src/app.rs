@@ -1674,53 +1674,6 @@ impl PdmApp {
             ))
             .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
             .child(
-                Button::new("tb-theme")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .xsmall()
-                    .icon(theme_icon)
-                    .tooltip(theme_label)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_theme(cx);
-                    })),
-            )
-            .child(
-                Button::new("tb-refresh")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .xsmall()
-                    .icon(AssetIcon::RefreshCw)
-                    .tooltip("Refresh (F5)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(Command::Load);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("tb-details")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .xsmall()
-                    .selected(self.show_details)
-                    .icon(AssetIcon::Info)
-                    .tooltip("Toggle details (Ctrl+I)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_details = !this.show_details;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("tb-settings")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .xsmall()
-                    .icon(AssetIcon::Settings)
-                    .tooltip("Settings (Ctrl+,)")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_settings(window, cx);
-                    })),
-            )
-            .child(
                 div().px_1().child(
                     Button::new("tb-add")
                         .rounded(px(6.0))
@@ -1733,6 +1686,53 @@ impl PdmApp {
                             this.open_add(window, cx);
                         })),
                 ),
+            )
+            .child(
+                Button::new("tb-refresh")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .icon(AssetIcon::RefreshCw)
+                    .tooltip("Refresh (F5)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(Command::Load);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("tb-details")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .selected(self.show_details)
+                    .icon(AssetIcon::Info)
+                    .tooltip("Toggle details (Ctrl+I)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_details = !this.show_details;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("tb-settings")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .icon(AssetIcon::Settings)
+                    .tooltip("Settings (Ctrl+,)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings(window, cx);
+                    })),
+            )
+            .child(
+                Button::new("tb-theme")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .icon(theme_icon)
+                    .tooltip(theme_label)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_theme(cx);
+                    })),
             )
             .when(!cfg!(target_os = "macos"), |this| {
                 this.child(
