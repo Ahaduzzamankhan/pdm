@@ -61,9 +61,7 @@ impl ReleaseManifest {
                     "manifest contains an asset with an empty name".to_string(),
                 ));
             }
-            if asset.sha256.len() != 64
-                || !asset.sha256.chars().all(|c| c.is_ascii_hexdigit())
-            {
+            if asset.sha256.len() != 64 || !asset.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Err(UpdateError::InvalidManifest(format!(
                     "asset {} has an invalid SHA-256 checksum",
                     asset.name
@@ -195,7 +193,11 @@ mod tests {
     fn selects_platform_assets() {
         let manifest = sample_manifest();
         let win = select_asset(&manifest, "windows", "x86_64").unwrap();
-        assert!(win.name.ends_with("-setup.exe"), "prefers the installer: {}", win.name);
+        assert!(
+            win.name.ends_with("-setup.exe"),
+            "prefers the installer: {}",
+            win.name
+        );
         assert_eq!(
             select_asset(&manifest, "linux", "x86_64").unwrap().name,
             "pdm-0.2.0-linux-x86_64"

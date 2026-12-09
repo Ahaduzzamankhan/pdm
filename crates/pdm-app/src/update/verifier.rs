@@ -129,7 +129,8 @@ mod tests {
     use ed25519_dalek::{Signer, SigningKey};
 
     fn write_temp(name: &str, contents: &[u8]) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("pdm-updater-test-{name}-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("pdm-updater-test-{name}-{}", std::process::id()));
         std::fs::write(&path, contents).expect("write temp file");
         path
     }

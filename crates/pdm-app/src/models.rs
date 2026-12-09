@@ -163,21 +163,11 @@ impl AppSettings {
             ),
             (
                 "notifications_enabled",
-                if self.notifications_enabled {
-                    "1"
-                } else {
-                    "0"
-                }
-                .to_string(),
+                if self.notifications_enabled { "1" } else { "0" }.to_string(),
             ),
             (
                 "auto_check_updates",
-                if self.auto_check_updates {
-                    "1"
-                } else {
-                    "0"
-                }
-                .to_string(),
+                if self.auto_check_updates { "1" } else { "0" }.to_string(),
             ),
             (
                 "last_update_check",

@@ -42,9 +42,9 @@ pub fn install(staged: &StagedUpdate) -> Result<()> {
 /// binary to `backup`, move the staged binary into place, and restore the
 /// backup if the second move fails. Returns the backup path on success.
 pub fn replace_executable(staged: &Path, exe: &Path, backup: &Path) -> Result<PathBuf> {
-    let dir = exe.parent().ok_or_else(|| {
-        UpdateError::Install("executable has no parent directory".to_string())
-    })?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| UpdateError::Install("executable has no parent directory".to_string()))?;
     let temp = dir.join(format!(".pdm-new-{}", std::process::id()));
     std::fs::copy(staged, &temp).map_err(UpdateError::Io)?;
     #[cfg(unix)]
@@ -92,9 +92,9 @@ fn install_windows(staged: &StagedUpdate) -> Result<()> {
         return Ok(());
     }
     let exe = std::env::current_exe().map_err(UpdateError::Io)?;
-    let dir = exe.parent().ok_or_else(|| {
-        UpdateError::Install("executable has no parent directory".to_string())
-    })?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| UpdateError::Install("executable has no parent directory".to_string()))?;
     let backup = dir.join(format!("pdm-old-{}.exe", std::process::id()));
     replace_executable(&staged.path, &exe, &backup)?;
     match spawn_executable(&exe) {
@@ -160,7 +160,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdm-installer-test-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pdm-installer-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
     }

@@ -2514,13 +2514,15 @@ impl PdmApp {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this: &mut Self, event: &MouseDownEvent, _window, cx| {
-                    cx.stop_propagation();
-                    this.focused_id = Some(menu_id.clone());
-                    this.selection = vec![menu_id.clone()];
-                    this.context_menu = Some((menu_id.clone(), event.position));
-                    cx.notify();
-                }),
+                cx.listener(
+                    move |this: &mut Self, event: &MouseDownEvent, _window, cx| {
+                        cx.stop_propagation();
+                        this.focused_id = Some(menu_id.clone());
+                        this.selection = vec![menu_id.clone()];
+                        this.context_menu = Some((menu_id.clone(), event.position));
+                        cx.notify();
+                    },
+                ),
             )
             .child(checkbox)
             .child(
@@ -3729,11 +3731,7 @@ impl PdmApp {
             .as_ref()
             .map(|info| info.version.clone())
             .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
-        body = body.child(field_row(
-            palette,
-            "Current version",
-            &current_version,
-        ));
+        body = body.child(field_row(palette, "Current version", &current_version));
         if !self.update_latest_version.is_empty() {
             body = body.child(field_row(
                 palette,
@@ -3871,11 +3869,11 @@ impl PdmApp {
                             "{}% · {} / {} · {}",
                             (fraction * 100.0) as i64,
                             format::format_bytes(Some(
-                                    self.update_downloaded.min(i64::MAX as u64) as i64,
-                                )),
+                                self.update_downloaded.min(i64::MAX as u64) as i64,
+                            )),
                             format::format_bytes(Some(
-                                    self.update_total.min(i64::MAX as u64) as i64,
-                                )),
+                                self.update_total.min(i64::MAX as u64) as i64,
+                            )),
                             format::format_speed(self.update_speed)
                         ),
                         palette.faint,
@@ -4277,11 +4275,7 @@ impl PdmApp {
                             handler: &'static str| {
             let ctx_id = ctx_id.clone();
             let ctx_url = ctx_url.clone();
-            let color = if danger {
-                palette.danger
-            } else {
-                palette.text
-            };
+            let color = if danger { palette.danger } else { palette.text };
             menu.child(
                 div()
                     .id(SharedString::from(format!("ctx-{label}")))
@@ -4296,15 +4290,14 @@ impl PdmApp {
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(
                         icon,
-                        if danger { palette.danger } else { palette.faint },
+                        if danger {
+                            palette.danger
+                        } else {
+                            palette.faint
+                        },
                         px(15.0),
                     ))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(color)
-                            .child(label),
-                    )
+                    .child(div().text_sm().text_color(color).child(label))
                     .on_click(cx.listener(move |this: &mut Self, _, _window, cx| {
                         cx.stop_propagation();
                         this.context_menu = None;
@@ -4317,10 +4310,7 @@ impl PdmApp {
                             "open-folder" => this.send(Command::Reveal(id)),
                             "copy-url" => {
                                 cx.write_to_clipboard(ClipboardItem::new_string(ctx_url.clone()));
-                                this.push_notice(
-                                    NoticeKind::Success,
-                                    "URL copied to clipboard",
-                                );
+                                this.push_notice(NoticeKind::Success, "URL copied to clipboard");
                             }
                             "details" => {
                                 this.focused_id = Some(id);
@@ -4346,8 +4336,22 @@ impl PdmApp {
         if format::is_active(&item.status) || item.status == "queued" || item.queued {
             menu = item_row(menu, "Cancel", AssetIcon::Square, false, cx, "cancel");
         }
-        menu = item_row(menu, "Open file", AssetIcon::ExternalLink, false, cx, "open-file");
-        menu = item_row(menu, "Open folder", AssetIcon::FolderOpen, false, cx, "open-folder");
+        menu = item_row(
+            menu,
+            "Open file",
+            AssetIcon::ExternalLink,
+            false,
+            cx,
+            "open-file",
+        );
+        menu = item_row(
+            menu,
+            "Open folder",
+            AssetIcon::FolderOpen,
+            false,
+            cx,
+            "open-folder",
+        );
         menu = item_row(menu, "Copy URL", AssetIcon::Copy, false, cx, "copy-url");
         menu = item_row(menu, "Details", AssetIcon::Info, false, cx, "details");
         menu = menu.child(div().h(px(1.0)).my_1().bg(palette.border));
@@ -4363,6 +4367,7 @@ impl PdmApp {
             }))
             .child(
                 div()
+                    .id("context-menu-card")
                     .absolute()
                     .left(left)
                     .top(top)

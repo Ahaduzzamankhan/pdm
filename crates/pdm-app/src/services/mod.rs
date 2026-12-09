@@ -78,19 +78,29 @@ pub enum Command {
 #[derive(Debug, Clone)]
 pub enum UpdateUiEvent {
     Checking,
-    UpToDate { latest: String },
+    UpToDate {
+        latest: String,
+    },
     Available {
         version: String,
         notes: String,
         asset_name: String,
         size: u64,
     },
-    Progress { downloaded: u64, total: u64 },
+    Progress {
+        downloaded: u64,
+        total: u64,
+    },
     Verifying,
-    ReadyToInstall { version: String, asset_name: String },
+    ReadyToInstall {
+        version: String,
+        asset_name: String,
+    },
     DownloadCancelled,
     RestartRequired,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -461,7 +471,10 @@ async fn handle(
             perform_check(session, ui_tx, pending).await;
         }
         Command::DownloadUpdate => {
-            let pending_clone = pending.lock().expect("pending update mutex poisoned").clone();
+            let pending_clone = pending
+                .lock()
+                .expect("pending update mutex poisoned")
+                .clone();
             match pending_clone {
                 Some(update) if update.staged.is_some() => {
                     let staged = update.staged.expect("checked above");
@@ -472,8 +485,7 @@ async fn handle(
                 }
                 Some(update) => {
                     let dest_dir = crate::update::staging_dir().join(update.info.version.clone());
-                    if let Err(err) =
-                        installer::check_disk_space(&dest_dir, update.info.asset.size)
+                    if let Err(err) = installer::check_disk_space(&dest_dir, update.info.asset.size)
                     {
                         let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Failed {
                             message: err.to_string(),
@@ -493,9 +505,8 @@ async fn handle(
                                 &dest,
                                 &cancel,
                                 move |downloaded, total| {
-                                    let mut guard = progress_last
-                                        .lock()
-                                        .expect("progress mutex poisoned");
+                                    let mut guard =
+                                        progress_last.lock().expect("progress mutex poisoned");
                                     if downloaded.saturating_sub(*guard) >= 256 * 1024
                                         || downloaded == total
                                     {
@@ -510,11 +521,11 @@ async fn handle(
                             match result {
                                 Ok(path) => {
                                     let _ = ui.send(UiEvent::Update(UpdateUiEvent::Verifying));
-                                    let verify = verifier::verify_sha256(
-                                        &path,
-                                        &update.info.asset.sha256,
-                                    )
-                                    .and_then(|()| verifier::verify_signature(&update.manifest));
+                                    let verify =
+                                        verifier::verify_sha256(&path, &update.info.asset.sha256)
+                                            .and_then(|()| {
+                                                verifier::verify_signature(&update.manifest)
+                                            });
                                     match verify {
                                         Ok(()) => {
                                             let staged = StagedUpdate {
@@ -537,18 +548,16 @@ async fn handle(
                                             ));
                                         }
                                         Err(err) => {
-                                            let _ = ui.send(UiEvent::Update(
-                                                UpdateUiEvent::Failed {
+                                            let _ =
+                                                ui.send(UiEvent::Update(UpdateUiEvent::Failed {
                                                     message: err.to_string(),
-                                                },
-                                            ));
+                                                }));
                                         }
                                     }
                                 }
                                 Err(crate::update::UpdateError::Cancelled) => {
-                                    let _ = ui.send(UiEvent::Update(
-                                        UpdateUiEvent::DownloadCancelled,
-                                    ));
+                                    let _ =
+                                        ui.send(UiEvent::Update(UpdateUiEvent::DownloadCancelled));
                                 }
                                 Err(err) => {
                                     let _ = ui.send(UiEvent::Update(UpdateUiEvent::Failed {

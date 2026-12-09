@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::manifest::{ManifestAsset, ReleaseManifest};
-use super::{Result, UpdateError, UpdateInfo, REPO, current_os_arch, current_version, manifest};
+use super::{REPO, Result, UpdateError, UpdateInfo, current_os_arch, current_version, manifest};
 
 #[derive(Debug, Deserialize)]
 struct GhRelease {
@@ -29,8 +29,13 @@ struct GhAsset {
 /// Outcome of a version check.
 #[derive(Debug, Clone)]
 pub enum CheckOutcome {
-    UpToDate { latest: String },
-    Available { manifest: ReleaseManifest, info: UpdateInfo },
+    UpToDate {
+        latest: String,
+    },
+    Available {
+        manifest: ReleaseManifest,
+        info: UpdateInfo,
+    },
 }
 
 pub struct Checker {
@@ -93,11 +98,7 @@ impl Checker {
         }
 
         // Fallback: derive the manifest from checksums.txt + release assets.
-        if let Some(checksums_asset) = release
-            .assets
-            .iter()
-            .find(|a| a.name == "checksums.txt")
-        {
+        if let Some(checksums_asset) = release.assets.iter().find(|a| a.name == "checksums.txt") {
             let text = self
                 .fetch_bytes(&checksums_asset.browser_download_url)
                 .await?;
@@ -157,8 +158,7 @@ impl Checker {
             .bytes()
             .await
             .map_err(|err| UpdateError::Network(err.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|err| UpdateError::InvalidManifest(err.to_string()))
+        serde_json::from_slice(&bytes).map_err(|err| UpdateError::InvalidManifest(err.to_string()))
     }
 
     async fn fetch_bytes(&self, url: &str) -> Result<Vec<u8>> {
