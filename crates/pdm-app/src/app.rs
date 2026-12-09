@@ -48,19 +48,22 @@ gpui_kit::actions!(
 const CONTEXT: &str = "PDM";
 
 pub fn bind_keys(cx: &mut App) {
+    // NOTE: `KeyBinding::new` parses with `Keystroke::parse` (no OS), so the
+    // `secondary-` prefix is rejected and would panic at startup. Bind the
+    // explicit ctrl/cmd variants instead.
     cx.bind_keys([
-        KeyBinding::new("secondary-n", AddDownload, Some(CONTEXT)),
         KeyBinding::new("ctrl-n", AddDownload, Some(CONTEXT)),
-        KeyBinding::new("secondary-f", FocusSearch, Some(CONTEXT)),
+        KeyBinding::new("cmd-n", AddDownload, Some(CONTEXT)),
         KeyBinding::new("ctrl-f", FocusSearch, Some(CONTEXT)),
-        KeyBinding::new("secondary-,", OpenSettings, Some(CONTEXT)),
+        KeyBinding::new("cmd-f", FocusSearch, Some(CONTEXT)),
         KeyBinding::new("ctrl-,", OpenSettings, Some(CONTEXT)),
+        KeyBinding::new("cmd-,", OpenSettings, Some(CONTEXT)),
         KeyBinding::new("escape", CloseTopDialog, Some(CONTEXT)),
         KeyBinding::new("ctrl-p", PauseSelected, Some(CONTEXT)),
         KeyBinding::new("delete", RemoveSelected, Some(CONTEXT)),
         KeyBinding::new("backspace", RemoveSelected, Some(CONTEXT)),
-        KeyBinding::new("secondary-a", SelectAllVisible, Some(CONTEXT)),
         KeyBinding::new("ctrl-a", SelectAllVisible, Some(CONTEXT)),
+        KeyBinding::new("cmd-a", SelectAllVisible, Some(CONTEXT)),
         KeyBinding::new("ctrl-i", ToggleDetails, Some(CONTEXT)),
         KeyBinding::new("f5", RefreshDownloads, Some(CONTEXT)),
     ]);
@@ -190,6 +193,7 @@ pub struct PdmApp {
     delete_files: bool,
 
     notices: Vec<Notice>,
+    logged_first_render: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -366,6 +370,7 @@ impl PdmApp {
             show_confirm_delete: false,
             delete_files: false,
             notices: Vec::new(),
+            logged_first_render: false,
         };
 
         // Search field: mirror text into view state on every change.
@@ -1097,6 +1102,10 @@ fn field_row(palette: &Palette, label: &str, value: &str) -> AnyElement {
 
 impl Render for PdmApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.logged_first_render {
+            self.logged_first_render = true;
+            tracing::info!("first frame rendered");
+        }
         self.drain_events(window, cx);
         if self.search_focus_pending {
             self.search_focus_pending = false;
