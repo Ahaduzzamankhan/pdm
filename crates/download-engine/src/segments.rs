@@ -458,7 +458,15 @@ mod tests {
     #[test]
     fn range_server_still_splits() {
         let ranges = plan_for(Some(8 * 1024 * 1024), 4, true);
-        assert_eq!(ranges.len(), 4);
+        // Subdivided beyond the connection count (~1 MiB segments), but
+        // still an exact partition of the file.
+        assert_eq!(ranges.len(), 8);
+        let mut expected_start = 0;
+        for range in &ranges {
+            assert_eq!(range.start, expected_start);
+            expected_start = range.end + 1;
+        }
+        assert_eq!(expected_start, 8 * 1024 * 1024);
     }
 
     #[test]
