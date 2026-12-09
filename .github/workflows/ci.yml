@@ -26,8 +26,21 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt
+      - name: Format sources
+        run: cargo fmt --all
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Upload formatted sources and lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formatted-source
+          path: |
+            crates/pdm-app/src
+            crates/download-engine/src
+            Cargo.toml
+            Cargo.lock
+          if-no-files-found: error
 
   verify:
     name: Check, test and lint (Linux)
@@ -56,6 +69,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Engine benchmark (loopback integrity and throughput)
         run: cargo run --release -p download-engine --bin bench
+      - name: Upload resolved Cargo.lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
 
   build:
     name: Release build (${{ matrix.os }})

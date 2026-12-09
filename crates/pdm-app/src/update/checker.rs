@@ -153,9 +153,11 @@ impl Checker {
         if !response.status().is_success() {
             return Err(UpdateError::Http(response.status().as_u16()));
         }
-        response
-            .json()
+        let bytes = response
+            .bytes()
             .await
+            .map_err(|err| UpdateError::Network(err.to_string()))?;
+        serde_json::from_slice(&bytes)
             .map_err(|err| UpdateError::InvalidManifest(err.to_string()))
     }
 

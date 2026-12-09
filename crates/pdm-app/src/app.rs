@@ -3830,8 +3830,12 @@ impl PdmApp {
                             format!(
                                 "{}% · {} / {} · {}",
                                 (fraction * 100.0) as i64,
-                                format::format_bytes(Some(self.update_downloaded)),
-                                format::format_bytes(Some(self.update_total)),
+                                format::format_bytes(Some(
+                                    self.update_downloaded.min(i64::MAX as u64) as i64,
+                                )),
+                                format::format_bytes(Some(
+                                    self.update_total.min(i64::MAX as u64) as i64,
+                                )),
                                 format::format_speed(self.update_speed)
                             ),
                             palette.faint,
@@ -3866,8 +3870,12 @@ impl PdmApp {
                         format!(
                             "{}% · {} / {} · {}",
                             (fraction * 100.0) as i64,
-                            format::format_bytes(Some(self.update_downloaded)),
-                            format::format_bytes(Some(self.update_total)),
+                            format::format_bytes(Some(
+                                    self.update_downloaded.min(i64::MAX as u64) as i64,
+                                )),
+                            format::format_bytes(Some(
+                                    self.update_total.min(i64::MAX as u64) as i64,
+                                )),
                             format::format_speed(self.update_speed)
                         ),
                         palette.faint,
@@ -4297,7 +4305,7 @@ impl PdmApp {
                             .text_color(color)
                             .child(label),
                     )
-                    .on_click(cx.listener(move |this: &mut Self, _, window, cx| {
+                    .on_click(cx.listener(move |this: &mut Self, _, _window, cx| {
                         cx.stop_propagation();
                         this.context_menu = None;
                         let id = ctx_id.clone();
@@ -4308,9 +4316,7 @@ impl PdmApp {
                             "open-file" => this.send(Command::OpenFile(id)),
                             "open-folder" => this.send(Command::Reveal(id)),
                             "copy-url" => {
-                                window.write_to_clipboard(ClipboardItem::new_string(
-                                    ctx_url.clone(),
-                                ));
+                                cx.write_to_clipboard(ClipboardItem::new_string(ctx_url.clone()));
                                 this.push_notice(
                                     NoticeKind::Success,
                                     "URL copied to clipboard",
