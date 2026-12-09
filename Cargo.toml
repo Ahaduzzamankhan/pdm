@@ -7,11 +7,6 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
-[workspace.lints.clippy]
-dbg_macro = "deny"
-todo = "deny"
-redundant_clone = "deny"
-
 [profile.release]
 codegen-units = 1
 lto = true

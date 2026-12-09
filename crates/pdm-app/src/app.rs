@@ -19,7 +19,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     theme::ThemeMode,
 };
-use gpui_kit::gpui_base::InteractiveElementExt as _;
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -1331,41 +1331,39 @@ impl PdmApp {
                 })
         };
 
-        let window_control = |id: &'static str,
-                              icon: AssetIcon,
-                              is_close: bool,
-                              cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(px(44.0))
-                .h_full()
-                .flex_shrink_0()
-                .cursor_pointer()
-                .text_color(palette.text)
-                .hover(|s| {
-                    if is_close {
-                        s.bg(palette.danger).text_color(palette.danger_fg)
-                    } else {
-                        s.bg(palette.hover)
-                    }
-                })
-                .active(|s| {
-                    if is_close {
-                        s.bg(palette.danger)
-                    } else {
-                        s.bg(palette.selected)
-                    }
-                })
-                .child(icon_element(icon, palette.text, px(15.0)))
-                .on_click(cx.listener(move |_this, _, window, _cx| match id {
-                    "win-min" => window.minimize_window(),
-                    "win-max" => window.zoom_window(),
-                    _ => window.remove_window(),
-                }))
-        };
+        let window_control =
+            |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
+                div()
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(44.0))
+                    .h_full()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(palette.text)
+                    .hover(|s| {
+                        if is_close {
+                            s.bg(palette.danger).text_color(palette.danger_fg)
+                        } else {
+                            s.bg(palette.hover)
+                        }
+                    })
+                    .active(|s| {
+                        if is_close {
+                            s.bg(palette.danger)
+                        } else {
+                            s.bg(palette.selected)
+                        }
+                    })
+                    .child(icon_element(icon, palette.text, px(15.0)))
+                    .on_click(cx.listener(move |_this, _, window, _cx| match id {
+                        "win-min" => window.minimize_window(),
+                        "win-max" => window.zoom_window(),
+                        _ => window.remove_window(),
+                    }))
+            };
 
         div()
             .id("titlebar")
@@ -1378,40 +1376,38 @@ impl PdmApp {
             .border_b_1()
             .border_color(palette.border)
             .bg(palette.sidebar)
-            .child(
-                drag_zone(
-                    "titlebar-drag-start",
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .h_full()
-                        .px_3()
-                        .flex_shrink_0()
-                        .child(
-                            img("icons/icon.png")
-                                .w(px(20.0))
-                                .h(px(20.0))
-                                .rounded(px(5.0))
-                                .flex_shrink_0(),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(palette.text)
-                                .child("PDM"),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(palette.faint)
-                                .child("Public Download Manager"),
-                        ),
-                ),
-            )
+            .child(drag_zone(
+                "titlebar-drag-start",
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .h_full()
+                    .px_3()
+                    .flex_shrink_0()
+                    .child(
+                        img("icons/icon.png")
+                            .w(px(20.0))
+                            .h(px(20.0))
+                            .rounded(px(5.0))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.text)
+                            .child("PDM"),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child("Public Download Manager"),
+                    ),
+            ))
             .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
             .child(
                 Button::new("tb-theme")
@@ -2918,14 +2914,9 @@ impl PdmApp {
                     .child(content)
                     .with_animation(
                         "dialog-card-enter",
-                        Animation::new(Duration::from_millis(160)).with_easing(|t| {
-                            1.0 - (1.0 - t).powi(3)
-                        }),
-                        |this, delta| {
-                            this.opacity(delta)
-                                .relative()
-                                .top(px((1.0 - delta) * -8.0))
-                        },
+                        Animation::new(Duration::from_millis(160))
+                            .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                        |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * -8.0)),
                     ),
             )
             .into_any_element()
@@ -3706,14 +3697,9 @@ impl PdmApp {
                     )
                     .with_animation(
                         SharedString::from(format!("notice-enter-{index}")),
-                        Animation::new(Duration::from_millis(180)).with_easing(|t| {
-                            1.0 - (1.0 - t).powi(3)
-                        }),
-                        |this, delta| {
-                            this.opacity(delta)
-                                .relative()
-                                .top(px((1.0 - delta) * 10.0))
-                        },
+                        Animation::new(Duration::from_millis(180))
+                            .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                        |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * 10.0)),
                     ),
             );
         }
