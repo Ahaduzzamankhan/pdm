@@ -395,9 +395,17 @@ impl Engine {
         let connections = spec
             .connections
             .clamp(1, self.config.max_connections.min(MAX_CONNECTIONS));
+        // An adaptive download starts at the requested count but must have
+        // spare segments to hand to workers it adds later. Without that
+        // headroom the pool can shrink but never grow, which is not adaptive.
+        let plan_parts = if self.config.adaptive_connections {
+            self.config.max_connections.clamp(1, MAX_CONNECTIONS)
+        } else {
+            connections
+        };
         // A non-range server can only be read as one stream. Planning finite
         // ranges there would make every worker reject its own `200` response.
-        let ranges = plan_for(probe.total_bytes, connections, probe.supports_ranges);
+        let ranges = plan_for(probe.total_bytes, plan_parts, probe.supports_ranges);
         let table = if resume_segments.is_empty() {
             Arc::new(SegmentTable::new(&ranges, probe.total_bytes))
         } else {
@@ -734,8 +742,16 @@ impl Engine {
 
         let mut last_bytes = runtime.table.downloaded();
         let mut last_sample = Instant::now();
-        let mut last_rate = 0.0f64;
+        // Hill climbing state. `best_rate` is the settled throughput at
+        // `best_count`; every decision compares against that point, never
+        // against the previous one-second window. Comparing window to window
+        // makes one retirement cause the next and the pool collapse.
+        let mut best_rate = 0.0f64;
+        let mut best_count = initial;
         let mut cooldown = 0u32;
+        // A count that already lost against the best rate. Growth never
+        // probes above it again.
+        let mut ceiling = u32::MAX;
 
         loop {
             if runtime.is_stopped() || pool.failure() || !runtime.table.has_pending() {
@@ -755,29 +771,49 @@ impl Engine {
             // transfer cannot stall with an unfinished file.
             if pool.running() == 0 && runtime.table.has_pending() {
                 pool.spawn(self, runtime);
-                last_rate = rate;
+                best_rate = rate.max(best_rate);
+                best_count = pool.running();
                 last_bytes = bytes;
                 last_sample = now;
                 continue;
             }
 
-            if runtime.adaptive && !single {
+            if runtime.adaptive && !single && rate > 0.0 {
                 let cap = max_workers.min(runtime.server_limit.load(Ordering::Relaxed).max(1));
                 let running = pool.running();
                 if cooldown > 0 {
+                    // Let a new or retired worker settle before judging it.
                     cooldown -= 1;
-                } else if last_rate > 0.0 && rate > last_rate * 1.05 && running < cap {
-                    // The last connection paid for itself: add one.
-                    pool.spawn(self, runtime);
-                    cooldown = 1;
-                } else if running > min_workers && rate > 0.0 && rate < last_rate * 0.85 {
-                    // More connections made things worse: give one back.
-                    pool.retire_one();
-                    cooldown = 2;
+                } else if best_rate == 0.0 {
+                    best_rate = rate;
+                    best_count = running;
+                } else if rate > best_rate * 1.05 {
+                    // The last change paid for itself: keep the new point and
+                    // try one more if the plan has spare work and the server
+                    // has not asked us to slow down.
+                    best_rate = rate;
+                    best_count = running;
+                    let has_room =
+                        running < cap && running < ceiling && runtime.table.unclaimed() > 0;
+                    if has_room {
+                        pool.spawn(self, runtime);
+                        cooldown = 2;
+                    }
+                } else if rate < best_rate * 0.90 {
+                    // Slower than the best known point. If we grew past it,
+                    // give the extra worker back once and stop probing that
+                    // high. Never walk down one worker per window.
+                    if running > best_count && running > min_workers {
+                        pool.retire_one();
+                        ceiling = running - 1;
+                        cooldown = 2;
+                    } else if running < best_count && runtime.table.unclaimed() > 0 {
+                        pool.spawn(self, runtime);
+                        cooldown = 2;
+                    }
                 }
             }
 
-            last_rate = rate;
             last_bytes = bytes;
             last_sample = now;
         }

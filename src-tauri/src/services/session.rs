@@ -83,7 +83,11 @@ impl AppSession {
                 default_connections: settings.max_connections,
                 min_connections: 1,
                 max_connections: settings.max_connections.max(1),
-                adaptive_connections: true,
+                // Off until it proves a gain. In the app the requested count
+                // equals the per-file maximum, so the controller has no room
+                // to add workers, and the benchmark shows it only ties a fixed
+                // count (see README, Performance).
+                adaptive_connections: false,
                 global_speed_limit: settings.global_speed_limit,
                 ..Default::default()
             },

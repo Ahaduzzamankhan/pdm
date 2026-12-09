@@ -7,7 +7,9 @@ mod events;
 mod models;
 mod services;
 
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, WindowEvent};
 
 /// Turn off the default WebView2/Edge context menu for the main window.
 #[cfg(windows)]
@@ -34,6 +36,46 @@ fn disable_default_context_menu(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Bring the main window back from the tray.
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Tray icon with Show and Quit entries. It exists for the whole run, so a
+/// hidden window can always be brought back.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+    let show = MenuItem::with_id(app, "show", "Show PDM", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit PDM", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    TrayIconBuilder::with_id("pdm")
+        .icon(icon)
+        .tooltip("PDM")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -48,6 +90,8 @@ pub fn run() {
                 disable_default_context_menu(&window);
             }
 
+            build_tray(app)?;
+
             let session =
                 tauri::async_runtime::block_on(services::session::AppSession::new(handle))?;
             events::spawn_dispatcher(session.clone());
@@ -60,6 +104,23 @@ pub fn run() {
                 }
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Live work keeps the app alive: hide the window and leave the
+                // download running. With nothing active, a close quits as usual.
+                let running = window
+                    .state::<commands::SessionState>()
+                    .engine
+                    .active_count();
+                if running > 0 {
+                    api.prevent_close();
+                    if let Err(err) = window.hide() {
+                        tracing::warn!(error = %err, "could not hide PDM to the tray");
+                    }
+                    tracing::info!(downloads = running, "window hidden; downloads continue");
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::downloads::list_downloads,

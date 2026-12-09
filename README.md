@@ -14,10 +14,12 @@ Built with Rust, Tauri 2 and Svelte 5.
 
 - Multi-connection downloads over HTTP/HTTPS, using `Range` requests when the
   server supports them and exactly one stream when it does not.
-- Adaptive connection count: the engine adds connections while they raise
-  throughput and drops them when they do not.
+- Adaptive connection control exists in the engine, but it is off by default:
+  every measured run tied a fixed count at best (see Performance).
 - A total connection budget across all running downloads, so three parallel
   downloads cannot open three times the per-file maximum.
+- Closing the window while a download runs keeps PDM in the system tray and
+  the transfer going. The tray menu shows the window again or quits.
 - Pause, resume and cancel. Partial data lives in a `<file>.pdm-part` file, so a
   pause never loses bytes.
 - Crash recovery: downloads that were active when the app closed come back as
@@ -121,12 +123,45 @@ conns   time (s)   avg (MB/s)  peak (MB/s)  segments       ok
 What the numbers say:
 
 - On a fast loopback link the server, not the engine, is the limit: extra
-  connections do not help, and 16 is slower than 4. The adaptive controller
-  exists for this case.
+  connections do not help, and 16 is slower than 4.
 - When one socket cannot fill the link, going from 1 to 4 connections takes the
   transfer from 12.4 to 61.9 MB/s (about 5x). Above 4 there is nothing left.
 - Buffering writes in 256 KiB blocks moved a single connection from 49.8 to
   61.3 MB/s and removed a false 248 MB/s speed spike.
+
+### Adaptive connection control
+
+`./target/release/bench compare` runs adaptive against fixed counts three times
+each. The run uses 256 MiB (long enough for a few one-second control windows)
+and a server that caps one socket near 14 MB/s:
+
+```
+mode          conns   cap      runs        min     median        max  workers
+fixed             2     2         3       30.7       31.5       31.6        2
+fixed             4     4         3       62.1       62.7       62.9        4
+fixed             8     8         3      122.9      124.3      124.4        8
+fixed            16    16         3      114.6      124.3      246.5       16
+adaptive          8     8         3      111.6      124.4      124.4        8
+adaptive          8    16         3       61.1      124.4      125.0        9
+```
+
+Every run verified byte for byte.
+
+- Adaptive starting at 8 with no headroom (`cap 8`, what the app can ask for)
+  is equal to fixed 8 in the median and never better: the controller has no
+  spare worker to add, so it has nothing to decide.
+- Adaptive with room to grow (`cap 16`) needed about three seconds per added
+  worker, so it reached 9 workers, not 16, before the file was done. Its median
+  is a tie and its worst run is half speed, because a probe that looks good for
+  one second can cost more than it gains.
+- Fixed 8 and fixed 16 have the same median, but 16 is far less predictable
+  (114 to 246 MB/s). More connections do not make a link faster than it is.
+
+Conclusion: the controller is off by default (`adaptive_connections: false` in
+`src-tauri/src/services/session.rs`). It no longer has the old failure where
+one retirement caused the next, but it has not shown a gain on this machine, so
+it does not get to touch a user's download. The engine setting stays so a long
+fast-link transfer can be measured again later.
 
 These are local numbers. They do not measure the internet, and they are not a
 comparison against another product.

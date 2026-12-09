@@ -321,6 +321,18 @@ impl SegmentTable {
         self.active_workers()
     }
 
+    /// Pending slots that no worker owns right now. The adaptive controller
+    /// uses this to know whether a new worker would find work at once.
+    pub fn unclaimed(&self) -> u32 {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(index, slot)| {
+                !slot.is_complete() && self.owners[*index].load(Ordering::Relaxed) == 0
+            })
+            .count() as u32
+    }
+
     /// True while at least one slot still needs bytes.
     pub fn has_pending(&self) -> bool {
         if self.total.is_none() && self.stream_finished.load(Ordering::SeqCst) {
@@ -469,6 +481,18 @@ mod tests {
         table.release(first);
         assert_eq!(table.active_workers(), 1);
         assert_eq!(table.claim_next(3), Some(first));
+    }
+
+    #[test]
+    fn unclaimed_ignores_owned_and_finished_slots() {
+        let table = SegmentTable::new(&split(1000, 4), Some(1000));
+        assert_eq!(table.unclaimed(), 4);
+        let first = table.claim_next(1).expect("first slot");
+        assert_eq!(table.unclaimed(), 3);
+        table.release(first);
+        assert_eq!(table.unclaimed(), 4);
+        table.set_downloaded(first, table.slot(first).len());
+        assert_eq!(table.unclaimed(), 3);
     }
 
     #[test]
