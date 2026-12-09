@@ -72,6 +72,30 @@ impl AppSession {
         if settings.download_directory.trim().is_empty() {
             settings.download_directory = paths.download_dir.display().to_string();
         }
+        // One-time defaults migration: installs saved under the old defaults
+        // (8 per file / 24 total) move to the faster 32/64 defaults unless
+        // the user has already seen this migration. A marker key prevents
+        // re-bumping values the user deliberately sets back.
+        let migrated: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM settings WHERE key = 'speed_defaults_v2'",
+        )
+        .fetch_optional(&db)
+        .await
+        .unwrap_or_default();
+        if migrated.is_none() {
+            if settings.max_connections == 8 {
+                settings.max_connections = 32;
+            }
+            if settings.max_total_connections == 24 {
+                settings.max_total_connections = 64;
+            }
+            let _ = sqlx::query(
+                "INSERT INTO settings (key, value) VALUES ('speed_defaults_v2', '1') \
+                 ON CONFLICT(key) DO NOTHING",
+            )
+            .execute(&db)
+            .await;
+        }
         settings.normalize();
         database::settings::save(&db, &settings).await?;
 
