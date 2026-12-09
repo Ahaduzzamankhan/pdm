@@ -310,7 +310,7 @@ async fn handle(session: &session::AppSession, cmd: Command, ui_tx: &Sender<UiEv
                 if let Some(path) = default.filter(|value| !value.trim().is_empty()) {
                     dialog = dialog.set_directory(path);
                 }
-                futures_util::future::block_on(dialog.pick_folder())
+                pollster::block_on(dialog.pick_folder())
                     .map(|handle| handle.path().to_path_buf())
             })
             .await

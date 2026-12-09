@@ -83,7 +83,7 @@ pub fn progress_label(status: &str, downloaded: i64, total: Option<i64>) -> Stri
     }
     match total {
         Some(total) if total > 0 => {
-            format!("{}%", (progress_of(downloaded, total) * 100.0).floor() as i64)
+            format!("{}%", (progress_of(downloaded, Some(total)) * 100.0).floor() as i64)
         }
         _ => {
             if downloaded > 0 {

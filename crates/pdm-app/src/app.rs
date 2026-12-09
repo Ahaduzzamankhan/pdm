@@ -26,7 +26,7 @@ use crate::format;
 use crate::models::{
     AppInfo, AppSettings, CategoryDto, DownloadDto, HistoryDto, ProbeDto, QueueInfo,
 };
-use crate::services::{AddRequest, Command, NoticeKind, NoticeMsg, PickTarget, UiEvent};
+use crate::services::{AddRequest, Command, NoticeKind, PickTarget, UiEvent};
 
 gpui_kit::actions!(
     pdm,
@@ -406,7 +406,7 @@ impl PdmApp {
             cx.background_executor()
                 .timer(Duration::from_millis(120))
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update(cx, |_, cx| {
                 cx.notify();
             });
         });
@@ -1029,7 +1029,7 @@ fn file_icon(name: &str) -> AssetIcon {
         "exe" | "msi" | "msix" | "appx" | "iso" | "apk" | "dmg" | "pkg" | "deb" | "rpm" => {
             AssetIcon::FileCog
         }
-        "html" | "htm" | "json" | "xml" | "css" | "js" | "ts" | "rs" | "py" => AssetIcon::FileCode,
+        "html" | "htm" | "json" | "xml" | "css" | "js" | "rs" | "py" => AssetIcon::FileCode,
         _ => AssetIcon::File,
     }
 }
@@ -1315,7 +1315,7 @@ impl PdmApp {
                       label: &'static str,
                       disabled: bool,
                       danger: bool,
-                      this: &Self,
+                      _this: &Self,
                       cx: &mut Context<Self>| {
             let mut button = Button::new(id)
                 .ghost()
@@ -1334,7 +1334,6 @@ impl PdmApp {
                     "act-remove" => this.request_remove(cx),
                     _ => {}
                 }
-                let _ = this;
             }))
         };
 
@@ -1845,6 +1844,7 @@ impl PdmApp {
         let status_color = palette.status_color(&item.status);
         let category_color = self.category_color(palette, item.category_id);
         let id = item.id.clone();
+        let checkbox_id = id.clone();
 
         let checkbox = div()
             .id(SharedString::from(format!("check-{}", item.id)))
@@ -1863,12 +1863,16 @@ impl PdmApp {
             })
             .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                 cx.stop_propagation();
-                if let Some(pos) = this.selection.iter().position(|x| x == &id) {
+                if let Some(pos) = this
+                    .selection
+                    .iter()
+                    .position(|x| x == &checkbox_id)
+                {
                     this.selection.remove(pos);
                 } else {
-                    this.selection.push(id.clone());
+                    this.selection.push(checkbox_id.clone());
                 }
-                this.focused_id = Some(id.clone());
+                this.focused_id = Some(checkbox_id.clone());
                 cx.notify();
             }));
 
@@ -3020,7 +3024,7 @@ impl PdmApp {
 
     fn render_confirm_delete(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let count = self.effective_selection().len();
-        let mut body = div()
+        let body = div()
             .id("confirm-body")
             .flex_col()
             .gap_3()
