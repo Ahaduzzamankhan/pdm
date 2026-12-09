@@ -236,7 +236,7 @@ fn copy_dir_all(src: &Path, dest: &Path) -> Result<()> {
         if file_type.is_dir() {
             copy_dir_all(&entry.path(), &target)?;
         } else {
-            std::fs::copy(entry.path(), target).map_err(UpdateError::Io)?;
+            std::fs::copy(entry.path(), &target).map_err(UpdateError::Io)?;
         }
         #[cfg(unix)]
         {
