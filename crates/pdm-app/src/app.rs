@@ -1659,6 +1659,7 @@ impl PdmApp {
             .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
             .child(
                 Button::new("tb-theme")
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .icon(theme_icon)
@@ -1669,6 +1670,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("tb-refresh")
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .icon(AssetIcon::RefreshCw)
@@ -1680,6 +1682,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("tb-details")
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .selected(self.show_details)
@@ -1692,6 +1695,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("tb-settings")
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .icon(AssetIcon::Settings)
@@ -1703,6 +1707,7 @@ impl PdmApp {
             .child(
                 div().px_1().child(
                     Button::new("tb-add")
+                        .rounded(px(6.0))
                         .primary()
                         .small()
                         .icon(AssetIcon::Plus)
@@ -1753,7 +1758,7 @@ impl PdmApp {
                     .appearance(false)
                     .bordered(true)
                     .cleanable(true)
-                    .h(px(32.0)),
+                    .h(px(28.0)),
             );
 
         let action = |id: &'static str,
@@ -1764,6 +1769,7 @@ impl PdmApp {
                       _this: &Self,
                       cx: &mut Context<Self>| {
             let mut button = Button::new(id)
+                .rounded(px(6.0))
                 .ghost()
                 .small()
                 .icon(icon)
@@ -2215,6 +2221,7 @@ impl PdmApp {
             };
             sort_row = sort_row.child(
                 Button::new(SharedString::from(format!("sort-{}", key.label())))
+                    .rounded(px(6.0))
                     .xsmall()
                     .compact()
                     .when(active, |b| b.secondary())
@@ -2275,7 +2282,7 @@ impl PdmApp {
                 )
                 .child(
                     div()
-                        .w(px(88.0))
+                        .w(px(92.0))
                         .flex_shrink_0()
                         .text_right()
                         .text_xs()
@@ -2382,6 +2389,7 @@ impl PdmApp {
                 .when(self.downloads.is_empty(), |this| {
                     this.child(
                         Button::new("empty-add")
+                            .rounded(px(6.0))
                             .primary()
                             .small()
                             .icon(AssetIcon::Plus)
@@ -2482,6 +2490,7 @@ impl PdmApp {
             let pause_id = item.id.clone();
             row_actions = row_actions.child(
                 Button::new(SharedString::from(format!("row-pause-{}", item.id)))
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .compact()
@@ -2498,6 +2507,7 @@ impl PdmApp {
             let resume_id = item.id.clone();
             row_actions = row_actions.child(
                 Button::new(SharedString::from(format!("row-resume-{}", item.id)))
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .compact()
@@ -2515,6 +2525,7 @@ impl PdmApp {
             let open_id = item.id.clone();
             row_actions = row_actions.child(
                 Button::new(SharedString::from(format!("row-open-{}", item.id)))
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .compact()
@@ -2572,7 +2583,7 @@ impl PdmApp {
                     .child(icon_element(
                         file_icon(&item.file_name),
                         category_color,
-                        px(19.0),
+                        px(20.0),
                     )),
             )
             .child(
@@ -2787,6 +2798,7 @@ impl PdmApp {
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .font_family("Space Mono")
                     .text_xs()
                     .text_color(palette.faint)
                     .child(left),
@@ -2843,7 +2855,7 @@ impl PdmApp {
                             .child(icon_element(
                                 file_icon(&item.file_name),
                                 category_color,
-                                px(21.0),
+                                px(20.0),
                             )),
                     )
                     .child(
@@ -2869,6 +2881,7 @@ impl PdmApp {
                     )
                     .child(
                         Button::new("details-close")
+                            .rounded(px(6.0))
                             .ghost()
                             .xsmall()
                             .compact()
@@ -3084,6 +3097,7 @@ impl PdmApp {
         let mut actions = div().flex().flex_row().flex_wrap().gap_2().pt_2();
         actions = actions.child(
             Button::new("detail-open-folder")
+                .rounded(px(6.0))
                 .secondary()
                 .small()
                 .icon(AssetIcon::FolderOpen)
@@ -3095,6 +3109,7 @@ impl PdmApp {
         );
         actions = actions.child(
             Button::new("detail-open-file")
+                .rounded(px(6.0))
                 .secondary()
                 .small()
                 .icon(AssetIcon::ExternalLink)
@@ -3107,6 +3122,7 @@ impl PdmApp {
         if format::is_active(&item.status) {
             actions = actions.child(
                 Button::new("detail-pause")
+                    .rounded(px(6.0))
                     .secondary()
                     .small()
                     .icon(AssetIcon::Pause)
@@ -3120,6 +3136,7 @@ impl PdmApp {
         if format::can_resume(&item.status) {
             actions = actions.child(
                 Button::new("detail-resume")
+                    .rounded(px(6.0))
                     .primary()
                     .small()
                     .icon(AssetIcon::Play)
@@ -3133,6 +3150,7 @@ impl PdmApp {
         if format::is_active(&item.status) || item.status == "queued" {
             actions = actions.child(
                 Button::new("detail-cancel")
+                    .rounded(px(6.0))
                     .secondary()
                     .small()
                     .icon(AssetIcon::Square)
@@ -3145,6 +3163,7 @@ impl PdmApp {
         }
         actions = actions.child(
             Button::new("detail-remove")
+                .rounded(px(6.0))
                 .danger()
                 .small()
                 .icon(AssetIcon::Trash)
@@ -3227,6 +3246,7 @@ impl PdmApp {
                             )
                             .child(
                                 Button::new("dialog-close")
+                                    .rounded(px(6.0))
                                     .ghost()
                                     .xsmall()
                                     .compact()
@@ -3342,6 +3362,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("add-browse")
+                    .rounded(px(6.0))
                     .secondary()
                     .small()
                     .icon(AssetIcon::FolderOpen)
@@ -3381,6 +3402,7 @@ impl PdmApp {
                         )
                         .child(
                             Button::new("add-probe")
+                                .rounded(px(6.0))
                                 .secondary()
                                 .small()
                                 .loading(self.probing)
@@ -3507,6 +3529,7 @@ impl PdmApp {
                 .pt_1()
                 .child(
                     Button::new("add-cancel")
+                        .rounded(px(6.0))
                         .ghost()
                         .small()
                         .label("Cancel")
@@ -3517,6 +3540,7 @@ impl PdmApp {
                 )
                 .child(
                     Button::new("add-submit")
+                        .rounded(px(6.0))
                         .primary()
                         .small()
                         .loading(self.adding)
@@ -3546,6 +3570,7 @@ impl PdmApp {
                             cx: &mut Context<Self>,
                             this: &Self| {
             Button::new(id)
+                .rounded(px(6.0))
                 .small()
                 .selected(this.settings_theme == value)
                 .when(this.settings_theme == value, |b| b.secondary())
@@ -3570,6 +3595,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("set-browse")
+                    .rounded(px(6.0))
                     .secondary()
                     .small()
                     .icon(AssetIcon::FolderOpen)
@@ -3792,6 +3818,7 @@ impl PdmApp {
                 body = body.child(
                     div().pt_1().child(
                         Button::new("update-check")
+                            .rounded(px(6.0))
                             .secondary()
                             .small()
                             .icon(AssetIcon::RefreshCw)
@@ -3808,6 +3835,7 @@ impl PdmApp {
                 body = body.child(
                     div().pt_1().child(
                         Button::new("update-checking")
+                            .rounded(px(6.0))
                             .secondary()
                             .small()
                             .loading(true)
@@ -3829,6 +3857,7 @@ impl PdmApp {
                     .child(
                         div().pt_1().child(
                             Button::new("update-check-again")
+                                .rounded(px(6.0))
                                 .ghost()
                                 .small()
                                 .label("Check again")
@@ -3892,6 +3921,7 @@ impl PdmApp {
                 body = body.child(
                     div().pt_1().flex().flex_row().gap_2().child(
                         Button::new("update-download")
+                            .rounded(px(6.0))
                             .primary()
                             .small()
                             .icon(AssetIcon::Download)
@@ -3931,6 +3961,7 @@ impl PdmApp {
                     .child(
                         div().pt_1().child(
                             Button::new("update-cancel")
+                                .rounded(px(6.0))
                                 .ghost()
                                 .small()
                                 .label("Cancel download")
@@ -3960,6 +3991,7 @@ impl PdmApp {
                     .child(
                         div().pt_1().child(
                             Button::new("update-install")
+                                .rounded(px(6.0))
                                 .primary()
                                 .small()
                                 .icon(AssetIcon::RefreshCw)
@@ -4006,6 +4038,7 @@ impl PdmApp {
                         .child(
                             div().child(
                                 Button::new("update-retry")
+                                    .rounded(px(6.0))
                                     .secondary()
                                     .small()
                                     .icon(AssetIcon::RefreshCw)
@@ -4063,6 +4096,7 @@ impl PdmApp {
                 .pt_1()
                 .child(
                     Button::new("set-cancel")
+                        .rounded(px(6.0))
                         .secondary()
                         .small()
                         .label("Cancel")
@@ -4073,6 +4107,7 @@ impl PdmApp {
                 )
                 .child(
                     Button::new("set-save")
+                        .rounded(px(6.0))
                         .primary()
                         .small()
                         .loading(self.saving_settings)
@@ -4190,6 +4225,7 @@ impl PdmApp {
         body = body.child(
             div().flex().flex_row().justify_end().pt_3().child(
                 Button::new("history-close")
+                    .rounded(px(6.0))
                     .secondary()
                     .small()
                     .label("Close")
@@ -4270,6 +4306,7 @@ impl PdmApp {
                     .pt_1()
                     .child(
                         Button::new("confirm-cancel")
+                            .rounded(px(6.0))
                             .ghost()
                             .small()
                             .label("Cancel")
@@ -4280,6 +4317,7 @@ impl PdmApp {
                     )
                     .child(
                         Button::new("confirm-remove")
+                            .rounded(px(6.0))
                             .danger()
                             .small()
                             .icon(AssetIcon::Trash)
@@ -4487,6 +4525,7 @@ impl PdmApp {
                     )
                     .child(
                         Button::new(SharedString::from(format!("notice-close-{index}")))
+                            .rounded(px(6.0))
                             .ghost()
                             .xsmall()
                             .compact()
