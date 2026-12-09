@@ -580,6 +580,9 @@
         addOther("macOS (Intel)", byKey.macosIntel);
       }
 
+      // Latest-release tag follows the primary button too.
+      var tag = (releaseData && releaseData.tag_name) || "";
+      if (tag && primaryDetail.indexOf(tag) === -1) primaryDetail += " · " + tag;
       // Direct asset URL: clicking downloads the file in this page.
       primary.href = primaryAsset ? primaryAsset.browser_download_url : RELEASES;
       primaryLabel.textContent = primaryText;
@@ -604,6 +607,20 @@
       }
     }
 
+    // Show the last known latest version instantly (cached), then refresh
+    // from the GitHub API so the page always tracks the newest release.
+    function applyVersion(tag) {
+      if (!tag) return;
+      document.getElementById("version-chip").textContent = tag;
+      document.getElementById("foot-version").textContent = tag;
+      document.getElementById("release-note").textContent = "Latest: " + tag;
+      try { localStorage.setItem("pdm-latest-version", tag); } catch (e) {}
+    }
+    try {
+      var cachedTag = localStorage.getItem("pdm-latest-version");
+      if (cachedTag) applyVersion(cachedTag);
+    } catch (e) {}
+
     render();
     if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
       navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (data) {
@@ -611,21 +628,26 @@
         render();
       }).catch(function () {});
     }
-    fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
-      headers: { "Accept": "application/vnd.github+json" }
-    }).then(function (res) {
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.json();
-    }).then(function (release) {
-      releaseData = release;
-      var tag = release.tag_name || "";
-      if (tag) {
-        document.getElementById("version-chip").textContent = tag;
-        document.getElementById("foot-version").textContent = tag;
-        document.getElementById("release-note").textContent = "Latest: " + tag;
-      }
-      render();
-    }).catch(function () { /* keep fallback links to the releases page */ });
+    var retried = false;
+    function fetchLatest() {
+      fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+        headers: { "Accept": "application/vnd.github+json" }
+      }).then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      }).then(function (release) {
+        releaseData = release;
+        applyVersion(release.tag_name || "");
+        render();
+      }).catch(function () {
+        // Keep the cached version; retry once shortly (rate limits reset).
+        if (!retried) {
+          retried = true;
+          setTimeout(fetchLatest, 3000);
+        }
+      });
+    }
+    fetchLatest();
   })();
 </script>
 </body>
