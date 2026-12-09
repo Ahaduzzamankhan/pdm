@@ -1389,9 +1389,7 @@ impl Engine {
             if chunk.is_empty() {
                 continue;
             }
-            let take = (chunk.len() as u64)
-                .min(remaining)
-                .min(effective_remaining) as usize;
+            let take = (chunk.len() as u64).min(remaining).min(effective_remaining) as usize;
             file.write_all(&chunk[..take]).await?;
             offset += take as u64;
             remaining -= take as u64;

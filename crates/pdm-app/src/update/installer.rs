@@ -211,9 +211,7 @@ fn install_mounted_app(mount: &Path) -> Result<()> {
         .map_err(UpdateError::Io)?
         .flatten()
         .map(|entry| entry.path())
-        .find(|path| {
-            path.extension().is_some_and(|ext| ext == "app") && path.is_dir()
-        })
+        .find(|path| path.extension().is_some_and(|ext| ext == "app") && path.is_dir())
         .ok_or_else(|| UpdateError::Install("no .app bundle found in disk image".to_string()))?;
     let app_name = app_src
         .file_name()

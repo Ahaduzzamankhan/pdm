@@ -156,12 +156,7 @@ async fn handle(
     let mut end = total.saturating_sub(1);
     if let Some((from, to)) = range {
         if from >= total {
-            return write_head(
-                &mut stream,
-                200,
-                &[("Content-Length".into(), "0".into())],
-            )
-            .await;
+            return write_head(&mut stream, 200, &[("Content-Length".into(), "0".into())]).await;
         }
         start = from;
         end = to.unwrap_or(total - 1).min(total - 1);
@@ -229,7 +224,10 @@ async fn wait_done(engine: &Arc<Engine>, id: &str) -> (DownloadSnapshot, Duratio
         if snapshot.status.is_terminal() {
             return (snapshot, started.elapsed());
         }
-        assert!(Instant::now() < deadline, "download timed out: {snapshot:?}");
+        assert!(
+            Instant::now() < deadline,
+            "download timed out: {snapshot:?}"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

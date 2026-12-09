@@ -450,9 +450,7 @@ impl SegmentTable {
                 .limit
                 .load(Ordering::Relaxed)
                 .saturating_sub(slot.downloaded.load(Ordering::Relaxed));
-            if remaining >= MIN_STEAL_BYTES
-                && best.is_none_or(|(_, current)| remaining > current)
-            {
+            if remaining >= MIN_STEAL_BYTES && best.is_none_or(|(_, current)| remaining > current) {
                 best = Some((index, remaining));
             }
         }
@@ -499,10 +497,7 @@ impl SegmentTable {
                     index: states.len() as u32,
                     start: slot.start,
                     end: slot.start + limit - 1,
-                    downloaded: slot
-                        .downloaded
-                        .load(Ordering::Relaxed)
-                        .min(limit),
+                    downloaded: slot.downloaded.load(Ordering::Relaxed).min(limit),
                 });
                 states.push(SegmentState {
                     index: states.len() as u32,
