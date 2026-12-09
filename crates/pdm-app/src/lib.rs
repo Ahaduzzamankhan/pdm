@@ -116,7 +116,6 @@ pub fn run() {
                 tracing::warn!(error = %err, "failed to register Space Mono fonts");
             }
             gpui_kit::component::theme::Theme::update(cx, |theme| {
-                theme.font_family = "Space Mono".into();
                 theme.mono_font_family = "Space Mono".into();
                 theme.font_size = px(13.0);
             });

@@ -76,6 +76,29 @@ pub fn format_clock(iso: &str) -> String {
     local.format("%I:%M %p").to_string()
 }
 
+/// Average transfer rate since the download started. `—` when the start
+/// time is unknown or no time has elapsed yet.
+pub fn average_speed(
+    downloaded: i64,
+    started_at: Option<&str>,
+    completed_at: Option<&str>,
+) -> String {
+    let Some(started) = started_at else {
+        return "—".to_string();
+    };
+    let Ok(start) = DateTime::parse_from_rfc3339(started) else {
+        return "—".to_string();
+    };
+    let end = completed_at
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .unwrap_or_else(|| chrono::Utc::now().fixed_offset());
+    let elapsed = end.signed_duration_since(start).num_seconds();
+    if elapsed < 1 || downloaded <= 0 {
+        return "—".to_string();
+    }
+    format_speed(downloaded / elapsed)
+}
+
 pub fn progress_of(downloaded: i64, total: Option<i64>) -> f64 {
     match total {
         Some(total) if total > 0 => (downloaded as f64 / total as f64).clamp(0.0, 1.0),
@@ -156,6 +179,15 @@ mod tests {
         assert_eq!(format_eta(Some(5)), "5s");
         assert_eq!(format_eta(Some(125)), "2m 05s");
         assert_eq!(format_eta(Some(3725)), "1h 2m");
+        assert_eq!(average_speed(0, None, None), "—");
+        assert_eq!(
+            average_speed(
+                20_971_520,
+                Some("2026-01-01T00:00:00Z"),
+                Some("2026-01-01T00:00:10Z")
+            ),
+            "2.00 MB/s"
+        );
         assert_eq!(progress_label("completed", 0, None), "100%");
         assert_eq!(progress_label("downloading", 50, Some(100)), "50%");
         assert!(is_active("downloading"));

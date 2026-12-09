@@ -108,6 +108,12 @@ pub struct AppSettings {
     /// `system`, `light` or `dark`.
     pub theme: String,
     pub start_queued_automatically: bool,
+    /// Show in-app toast notifications (errors are always shown).
+    pub notifications_enabled: bool,
+    /// Check for updates shortly after startup.
+    pub auto_check_updates: bool,
+    /// RFC 3339 timestamp of the last successful update check.
+    pub last_update_check: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -120,6 +126,9 @@ impl Default for AppSettings {
             global_speed_limit: None,
             theme: "system".to_string(),
             start_queued_automatically: true,
+            notifications_enabled: true,
+            auto_check_updates: true,
+            last_update_check: None,
         }
     }
 }
@@ -151,6 +160,28 @@ impl AppSettings {
                     "0"
                 }
                 .to_string(),
+            ),
+            (
+                "notifications_enabled",
+                if self.notifications_enabled {
+                    "1"
+                } else {
+                    "0"
+                }
+                .to_string(),
+            ),
+            (
+                "auto_check_updates",
+                if self.auto_check_updates {
+                    "1"
+                } else {
+                    "0"
+                }
+                .to_string(),
+            ),
+            (
+                "last_update_check",
+                self.last_update_check.clone().unwrap_or_default(),
             ),
         ]
     }
@@ -184,6 +215,18 @@ impl AppSettings {
             "start_queued_automatically" => {
                 self.start_queued_automatically = value == "1" || value == "true";
             }
+            "notifications_enabled" => {
+                self.notifications_enabled = value == "1" || value == "true";
+            }
+            "auto_check_updates" => {
+                self.auto_check_updates = value == "1" || value == "true";
+            }
+            "last_update_check" => {
+                self.last_update_check = chrono::DateTime::parse_from_rfc3339(value)
+                    .ok()
+                    .filter(|_| !value.is_empty())
+                    .map(|value| value.to_rfc3339());
+            }
             _ => {}
         }
     }
@@ -201,5 +244,10 @@ impl AppSettings {
             self.theme = "system".to_string();
         }
         self.global_speed_limit = self.global_speed_limit.filter(|value| *value > 0);
+        if let Some(last) = &self.last_update_check
+            && chrono::DateTime::parse_from_rfc3339(last).is_err()
+        {
+            self.last_update_check = None;
+        }
     }
 }

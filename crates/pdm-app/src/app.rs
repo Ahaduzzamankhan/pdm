@@ -187,6 +187,7 @@ pub struct PdmApp {
     set_speed: Entity<InputState>,
     settings_theme: String,
     settings_auto_start: bool,
+    settings_notifications: bool,
     settings_error: Option<String>,
     saving_settings: bool,
 
@@ -200,6 +201,7 @@ pub struct PdmApp {
     tray_stats_item: Option<MenuItem>,
     tray_stats_last: String,
     close_to_tray: bool,
+    context_menu: Option<(String, Point<Pixels>)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -384,6 +386,7 @@ impl PdmApp {
             set_speed: set_speed.clone(),
             settings_theme: "system".to_string(),
             settings_auto_start: true,
+            settings_notifications: true,
             settings_error: None,
             saving_settings: false,
             show_history: false,
@@ -394,6 +397,7 @@ impl PdmApp {
             tray_stats_item,
             tray_stats_last: String::new(),
             close_to_tray,
+            context_menu: None,
         };
 
         // Closing the window (X button, Alt+F4) minimizes it to the tray
@@ -455,6 +459,9 @@ impl PdmApp {
     }
 
     fn push_notice(&mut self, kind: NoticeKind, message: impl Into<String>) {
+        if kind != NoticeKind::Error && !self.settings.notifications_enabled {
+            return;
+        }
         self.notices.push(Notice {
             kind,
             message: message.into(),
@@ -637,7 +644,6 @@ impl PdmApp {
             theme.radius = px(6.0);
             theme.radius_lg = px(8.0);
             theme.shadow = true;
-            theme.font_family = "Space Mono".into();
             theme.mono_font_family = "Space Mono".into();
             theme.font_size = px(13.0);
             let c = &mut theme.colors;
@@ -651,9 +657,9 @@ impl PdmApp {
                 c.foreground = hex_color(0xece5d8);
                 c.muted = hex_color(0x3a363a);
                 c.muted_foreground = hex_color(0xa79b8d);
-                c.primary = hex_color(0xb89b5e);
-                c.primary_foreground = hex_color(0x262426);
-                c.accent = hex_color(0x3a363a);
+                c.primary = hex_color(0x6ea8d8);
+                c.primary_foreground = hex_color(0x10151c);
+                c.accent = hex_color(0x31465c);
                 c.accent_foreground = hex_color(0xece5d8);
                 c.secondary = hex_color(0x3a363a);
                 c.success = hex_color(0x8fae7c);
@@ -661,7 +667,7 @@ impl PdmApp {
                 c.danger = hex_color(0xd96a57);
                 c.danger_foreground = hex_color(0xf5ece8);
                 c.info = hex_color(0x8aa5b8);
-                c.chart_1 = hex_color(0xb89b5e);
+                c.chart_1 = hex_color(0x6ea8d8);
                 c.chart_2 = hex_color(0x8fae7c);
             } else {
                 c.background = hex_color(0xe3dbc5);
@@ -673,9 +679,9 @@ impl PdmApp {
                 c.foreground = hex_color(0x2e2a23);
                 c.muted = hex_color(0xdcd1b4);
                 c.muted_foreground = hex_color(0x6f6552);
-                c.primary = hex_color(0x7a5c2e);
-                c.primary_foreground = hex_color(0xf5efe0);
-                c.accent = hex_color(0xd8cdb0);
+                c.primary = hex_color(0x2f6db3);
+                c.primary_foreground = hex_color(0xffffff);
+                c.accent = hex_color(0xc3d3e2);
                 c.accent_foreground = hex_color(0x2e2a23);
                 c.secondary = hex_color(0xdcd1b4);
                 c.success = hex_color(0x4e7a3a);
@@ -683,7 +689,7 @@ impl PdmApp {
                 c.danger = hex_color(0xb3402e);
                 c.danger_foreground = hex_color(0xf5efe0);
                 c.info = hex_color(0x4a6b84);
-                c.chart_1 = hex_color(0x7a5c2e);
+                c.chart_1 = hex_color(0x2f6db3);
                 c.chart_2 = hex_color(0x4e7a3a);
             }
         });
@@ -954,10 +960,13 @@ impl PdmApp {
         );
         self.settings_theme = s.theme.clone();
         self.settings_auto_start = s.start_queued_automatically;
+        self.settings_notifications = s.notifications_enabled;
     }
 
     fn close_top(&mut self, cx: &mut Context<Self>) {
-        if self.show_confirm_delete {
+        if self.context_menu.is_some() {
+            self.context_menu = None;
+        } else if self.show_confirm_delete {
             self.show_confirm_delete = false;
         } else if self.show_history {
             self.show_history = false;
@@ -1089,6 +1098,7 @@ impl PdmApp {
         next.global_speed_limit = speed.trim().parse::<u64>().ok().filter(|v| *v > 0);
         next.theme = self.settings_theme.clone();
         next.start_queued_automatically = self.settings_auto_start;
+        next.notifications_enabled = self.settings_notifications;
         if next.download_directory.is_empty() {
             self.settings_error = Some("Choose a download folder".to_string());
             cx.notify();
@@ -1194,6 +1204,22 @@ fn text_element(
         .into_any_element()
 }
 
+/// Space Mono for technical/numeric values (tabular by construction).
+fn mono_element(
+    label: impl Into<SharedString>,
+    color: Hsla,
+    size: Pixels,
+    weight: FontWeight,
+) -> AnyElement {
+    div()
+        .font_family("Space Mono")
+        .text_color(color)
+        .text_size(size)
+        .font_weight(weight)
+        .child(label.into())
+        .into_any_element()
+}
+
 fn progress_bar(palette: &Palette, fraction: f64, color: Hsla, height: Pixels) -> AnyElement {
     div()
         .w_full()
@@ -1230,6 +1256,7 @@ fn field_row(palette: &Palette, label: &str, value: &str) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
+                .font_family("Space Mono")
                 .text_sm()
                 .text_color(palette.text)
                 .child(value.to_string()),
@@ -1356,6 +1383,9 @@ impl Render for PdmApp {
         })
         .when(!self.notices.is_empty(), |this| {
             this.child(self.render_notices(&palette, cx))
+        })
+        .when(self.context_menu.is_some(), |this| {
+            this.child(self.render_context_menu(&palette, window, cx))
         })
     }
 }
@@ -1697,6 +1727,16 @@ impl PdmApp {
             .cursor_pointer()
             .when(active, |this| this.bg(palette.accent))
             .when(!active, |this| this.hover(|s| s.bg(palette.hover)))
+            .when(active, |this| {
+                this.child(
+                    div()
+                        .w(px(3.0))
+                        .h(px(16.0))
+                        .rounded_full()
+                        .bg(palette.primary)
+                        .flex_shrink_0(),
+                )
+            })
             .child(icon_element(icon, color, px(16.0)))
             .child(
                 div()
@@ -1728,6 +1768,7 @@ impl PdmApp {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .font_family("Space Mono")
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active {
@@ -2175,7 +2216,18 @@ impl PdmApp {
                 .justify_center()
                 .gap_2()
                 .p_6()
-                .child(icon_element(AssetIcon::Download, palette.faint, px(36.0)))
+                .child(
+                    div()
+                        .size(px(56.0))
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(palette.border)
+                        .bg(palette.accent)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon_element(AssetIcon::Download, palette.primary, px(26.0))),
+                )
                 .child(text_element(
                     title,
                     palette.text,
@@ -2198,6 +2250,21 @@ impl PdmApp {
                             .on_click(cx.listener(|this: &mut Self, _, window, cx| {
                                 this.open_add(window, cx);
                             })),
+                    )
+                    .child(
+                        div()
+                            .mt_1()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(palette.border)
+                            .child(mono_element(
+                                "Ctrl+N",
+                                palette.faint,
+                                px(11.0),
+                                FontWeight::NORMAL,
+                            )),
                     )
                 })
                 .into_any_element();
@@ -2230,6 +2297,7 @@ impl PdmApp {
         let category_color = self.category_color(palette, item.category_id);
         let id = item.id.clone();
         let checkbox_id = id.clone();
+        let menu_id = id.clone();
 
         let checkbox = div()
             .id(SharedString::from(format!("check-{}", item.id)))
@@ -2340,6 +2408,16 @@ impl PdmApp {
                     this.row_clicked(&id, event.modifiers(), cx);
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this: &mut Self, event: &MouseDownEvent, _window, cx| {
+                    cx.stop_propagation();
+                    this.focused_id = Some(menu_id.clone());
+                    this.selection = vec![menu_id.clone()];
+                    this.context_menu = Some((menu_id.clone(), event.position));
+                    cx.notify();
+                }),
+            )
             .child(checkbox)
             .child(
                 div()
@@ -2431,7 +2509,7 @@ impl PdmApp {
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(text_element(
+                            .child(mono_element(
                                 format::progress_label(
                                     &item.status,
                                     item.downloaded_bytes,
@@ -2441,7 +2519,7 @@ impl PdmApp {
                                 px(11.0),
                                 FontWeight::MEDIUM,
                             ))
-                            .child(text_element(
+                            .child(mono_element(
                                 format!(
                                     "{} / {}",
                                     format::format_bytes(Some(item.downloaded_bytes)),
@@ -2455,15 +2533,33 @@ impl PdmApp {
             )
             .child(
                 div()
-                    .w(px(88.0))
+                    .w(px(92.0))
                     .flex_shrink_0()
-                    .text_right()
-                    .text_sm()
-                    .when(format::is_active(&item.status), |this| {
-                        this.font_weight(FontWeight::MEDIUM)
-                    })
-                    .text_color(palette.text)
-                    .child(format::format_speed(item.speed)),
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap_0()
+                    .child(mono_element(
+                        format::format_speed(item.speed),
+                        palette.text,
+                        px(13.0),
+                        if format::is_active(&item.status) {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        },
+                    ))
+                    .child(mono_element(
+                        match item.eta_secs {
+                            Some(eta) if format::is_active(&item.status) => {
+                                format!("{} left", format::format_eta(Some(eta)))
+                            }
+                            _ => "—".to_string(),
+                        },
+                        palette.faint,
+                        px(11.0),
+                        FontWeight::NORMAL,
+                    )),
             )
             .child(
                 div()
@@ -2471,6 +2567,7 @@ impl PdmApp {
                     .flex_shrink_0()
                     .text_right()
                     .truncate()
+                    .font_family("Space Mono")
                     .text_sm()
                     .text_color(palette.text)
                     .child(format::format_bytes(item.total_bytes)),
@@ -2727,6 +2824,15 @@ impl PdmApp {
                 palette,
                 "Speed",
                 &format::format_speed(item.speed),
+            ))
+            .child(field_row(
+                palette,
+                "Average speed",
+                &format::average_speed(
+                    item.downloaded_bytes,
+                    item.started_at.as_deref(),
+                    item.completed_at.as_deref(),
+                ),
             ))
             .child(field_row(
                 palette,
@@ -2998,6 +3104,16 @@ impl PdmApp {
                         |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * -8.0)),
                     ),
             )
+            .into_any_element()
+    }
+
+    fn section_label(palette: &Palette, label: &str) -> AnyElement {
+        div()
+            .pt_2()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(palette.faint)
+            .child(label.to_string())
             .into_any_element()
     }
 
@@ -3327,12 +3443,46 @@ impl PdmApp {
             .px_4()
             .py_3()
             .overflow_y_scroll()
+            .child(Self::section_label(palette, "GENERAL"))
             .child(self.form_field(
                 palette,
                 "Default download folder",
                 None,
                 dir_row.into_any_element(),
             ))
+            .child(
+                div()
+                    .id("set-auto-toggle")
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.settings_auto_start = !this.settings_auto_start;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(text_element(
+                                "Start queued downloads automatically",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(text_element(
+                                "When a slot frees up, the next queued download starts.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(checkbox_visual(palette, self.settings_auto_start)),
+            )
+            .child(Self::section_label(palette, "DOWNLOADS"))
             .child(
                 div()
                     .flex()
@@ -3375,6 +3525,7 @@ impl PdmApp {
                         ),
                     ),
             )
+            .child(Self::section_label(palette, "NETWORK"))
             .child(
                 self.form_field(
                     palette,
@@ -3385,18 +3536,12 @@ impl PdmApp {
                         .into_any_element(),
                 ),
             )
+            .child(Self::section_label(palette, "APPEARANCE"))
             .child(
                 div()
                     .flex()
-                    .flex_col()
+                    .flex_row()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.text)
-                            .child("Theme"),
-                    )
                     .child(
                         div()
                             .flex()
@@ -3407,16 +3552,17 @@ impl PdmApp {
                             .child(theme_button("theme-dark", "Dark", "dark", cx, self)),
                     ),
             )
+            .child(Self::section_label(palette, "NOTIFICATIONS"))
             .child(
                 div()
-                    .id("set-auto-toggle")
+                    .id("set-notifications-toggle")
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap_3()
                     .cursor_pointer()
                     .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.settings_auto_start = !this.settings_auto_start;
+                        this.settings_notifications = !this.settings_notifications;
                         cx.notify();
                     }))
                     .child(
@@ -3425,19 +3571,19 @@ impl PdmApp {
                             .flex()
                             .flex_col()
                             .child(text_element(
-                                "Start queued downloads automatically",
+                                "Show notifications",
                                 palette.text,
                                 px(13.0),
                                 FontWeight::MEDIUM,
                             ))
                             .child(text_element(
-                                "When a slot frees up, the next queued download starts.",
+                                "Toasts for completed and paused downloads. Errors are always shown.",
                                 palette.faint,
                                 px(12.0),
                                 FontWeight::NORMAL,
                             )),
                     )
-                    .child(checkbox_visual(palette, self.settings_auto_start)),
+                    .child(checkbox_visual(palette, self.settings_notifications)),
             );
 
         if let Some(error) = &self.settings_error.clone() {
@@ -3718,6 +3864,145 @@ impl PdmApp {
             body.into_any_element(),
             cx,
         )
+    }
+
+    fn render_context_menu(
+        &self,
+        palette: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some((id, position)) = self.context_menu.clone() else {
+            return div().into_any_element();
+        };
+        let Some(item) = self.downloads.iter().find(|d| d.id == id).cloned() else {
+            return div().into_any_element();
+        };
+
+        let viewport = window.viewport_size();
+        let left = position.x.min((viewport.width - px(236.0)).max(px(0.0)));
+        let top = position.y.min((viewport.height - px(280.0)).max(px(0.0)));
+
+        let ctx_id = item.id.clone();
+        let ctx_url = item.url.clone();
+
+        let mut menu = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w(px(228.0))
+            .p_1()
+            .rounded_md()
+            .border_1()
+            .border_color(palette.border)
+            .bg(palette.background)
+            .shadow_lg();
+
+        let mut item_row = |menu: Div,
+                            label: &'static str,
+                            icon: AssetIcon,
+                            danger: bool,
+                            cx: &mut Context<Self>,
+                            handler: &'static str| {
+            let ctx_id = ctx_id.clone();
+            let ctx_url = ctx_url.clone();
+            let color = if danger {
+                palette.danger
+            } else {
+                palette.text
+            };
+            menu.child(
+                div()
+                    .id(SharedString::from(format!("ctx-{label}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .h(px(30.0))
+                    .px_2()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(palette.hover))
+                    .child(icon_element(
+                        icon,
+                        if danger { palette.danger } else { palette.faint },
+                        px(15.0),
+                    ))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(color)
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, window, cx| {
+                        cx.stop_propagation();
+                        this.context_menu = None;
+                        let id = ctx_id.clone();
+                        match handler {
+                            "pause" => this.send(Command::Pause(vec![id])),
+                            "resume" => this.send(Command::Start(vec![id])),
+                            "cancel" => this.send(Command::Cancel(vec![id])),
+                            "open-file" => this.send(Command::OpenFile(id)),
+                            "open-folder" => this.send(Command::Reveal(id)),
+                            "copy-url" => {
+                                window.write_to_clipboard(ClipboardItem::new_string(
+                                    ctx_url.clone(),
+                                ));
+                                this.push_notice(
+                                    NoticeKind::Success,
+                                    "URL copied to clipboard",
+                                );
+                            }
+                            "details" => {
+                                this.focused_id = Some(id);
+                                this.show_details = true;
+                            }
+                            "remove" => {
+                                this.selection = vec![id];
+                                this.request_remove(cx);
+                                return;
+                            }
+                            _ => {}
+                        }
+                        cx.notify();
+                    })),
+            )
+        };
+
+        if format::is_active(&item.status) {
+            menu = item_row(menu, "Pause", AssetIcon::Pause, false, cx, "pause");
+        } else if format::can_resume(&item.status) {
+            menu = item_row(menu, "Resume", AssetIcon::Play, false, cx, "resume");
+        }
+        if format::is_active(&item.status) || item.status == "queued" || item.queued {
+            menu = item_row(menu, "Cancel", AssetIcon::Square, false, cx, "cancel");
+        }
+        menu = item_row(menu, "Open file", AssetIcon::ExternalLink, false, cx, "open-file");
+        menu = item_row(menu, "Open folder", AssetIcon::FolderOpen, false, cx, "open-folder");
+        menu = item_row(menu, "Copy URL", AssetIcon::Copy, false, cx, "copy-url");
+        menu = item_row(menu, "Details", AssetIcon::Info, false, cx, "details");
+        menu = menu.child(div().h(px(1.0)).my_1().bg(palette.border));
+        menu = item_row(menu, "Remove", AssetIcon::Trash, true, cx, "remove");
+
+        div()
+            .id("context-menu-overlay")
+            .absolute()
+            .inset_0()
+            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                this.context_menu = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .left(left)
+                    .top(top)
+                    .child(menu)
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.stop_propagation();
+                    })),
+            )
+            .into_any_element()
     }
 
     fn render_notices(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
