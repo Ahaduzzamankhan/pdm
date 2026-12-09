@@ -306,11 +306,12 @@ async fn handle(session: &session::AppSession, cmd: Command, ui_tx: &Sender<UiEv
         },
         Command::PickDirectory { target, default } => {
             let picked = tokio::task::spawn_blocking(move || {
-                let mut dialog = rfd::FileDialog::new().set_title("Choose a folder");
+                let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose a folder");
                 if let Some(path) = default.filter(|value| !value.trim().is_empty()) {
                     dialog = dialog.set_directory(path);
                 }
-                dialog.pick_folder()
+                futures_util::future::block_on(dialog.pick_folder())
+                    .map(|handle| handle.path().to_path_buf())
             })
             .await
             .unwrap_or(None);
