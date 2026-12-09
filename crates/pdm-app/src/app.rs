@@ -19,6 +19,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     theme::ThemeMode,
 };
+use gpui_kit::gpui_base::InteractiveElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
