@@ -632,11 +632,11 @@ impl PdmApp {
     fn prune_selection(&mut self) {
         let ids: HashSet<&str> = self.downloads.iter().map(|d| d.id.as_str()).collect();
         self.selection.retain(|id| ids.contains(id.as_str()));
-        if let Some(focused) = &self.focused_id {
-            if !ids.contains(focused.as_str()) {
-                self.focused_id = None;
-                self.show_details = false;
-            }
+        if let Some(focused) = &self.focused_id
+            && !ids.contains(focused.as_str())
+        {
+            self.focused_id = None;
+            self.show_details = false;
         }
         if self.focused_id.is_none() {
             self.focused_id = self.selection.first().cloned();
@@ -1202,24 +1202,21 @@ impl Render for PdmApp {
             )
             .child(self.render_status_bar(&palette));
 
-        let root = root
-            .when(self.show_add, |this| {
-                this.child(self.render_add_dialog(&palette, cx))
-            })
-            .when(self.show_settings, |this| {
-                this.child(self.render_settings_dialog(&palette, cx))
-            })
-            .when(self.show_history, |this| {
-                this.child(self.render_history_dialog(&palette, cx))
-            })
-            .when(self.show_confirm_delete, |this| {
-                this.child(self.render_confirm_delete(&palette, cx))
-            })
-            .when(!self.notices.is_empty(), |this| {
-                this.child(self.render_notices(&palette, cx))
-            });
-
-        root
+        root.when(self.show_add, |this| {
+            this.child(self.render_add_dialog(&palette, cx))
+        })
+        .when(self.show_settings, |this| {
+            this.child(self.render_settings_dialog(&palette, cx))
+        })
+        .when(self.show_history, |this| {
+            this.child(self.render_history_dialog(&palette, cx))
+        })
+        .when(self.show_confirm_delete, |this| {
+            this.child(self.render_confirm_delete(&palette, cx))
+        })
+        .when(!self.notices.is_empty(), |this| {
+            this.child(self.render_notices(&palette, cx))
+        })
     }
 }
 
@@ -1409,6 +1406,7 @@ impl PdmApp {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn nav_item(
         &self,
         palette: &Palette,
@@ -2224,7 +2222,7 @@ impl PdmApp {
         let limit = self
             .queue
             .global_speed_limit
-            .map(|v| format::format_speed(v))
+            .map(format::format_speed)
             .unwrap_or_else(|| "unlimited".to_string());
         let selected = self.effective_selection().len();
         let left = format!(
@@ -2398,31 +2396,31 @@ impl PdmApp {
                     )),
             );
 
-        if item.status == "failed" {
-            if let Some(error) = &item.error {
-                panel = panel.child(
-                    div()
-                        .flex_col()
-                        .gap_1()
-                        .p_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(palette.danger)
-                        .bg(palette.danger.opacity(0.08))
-                        .child(text_element(
-                            "Error",
-                            palette.danger,
-                            px(12.0),
-                            FontWeight::SEMIBOLD,
-                        ))
-                        .child(text_element(
-                            error.clone(),
-                            palette.text,
-                            px(12.0),
-                            FontWeight::NORMAL,
-                        )),
-                );
-            }
+        if item.status == "failed"
+            && let Some(error) = &item.error
+        {
+            panel = panel.child(
+                div()
+                    .flex_col()
+                    .gap_1()
+                    .p_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(palette.danger)
+                    .bg(palette.danger.opacity(0.08))
+                    .child(text_element(
+                        "Error",
+                        palette.danger,
+                        px(12.0),
+                        FontWeight::SEMIBOLD,
+                    ))
+                    .child(text_element(
+                        error.clone(),
+                        palette.text,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    )),
+            );
         }
 
         panel = panel

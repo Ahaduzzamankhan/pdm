@@ -40,11 +40,7 @@ fn install_panic_hook(log_dir: PathBuf) {
             .append(true)
             .open(log_dir.join("panic.log"))
         {
-            let _ = writeln!(
-                file,
-                "PANIC at {location}: {payload}\n{}",
-                info.to_string()
-            );
+            let _ = writeln!(file, "PANIC at {location}: {payload}\n{info}");
         }
         default_hook(info);
     }));

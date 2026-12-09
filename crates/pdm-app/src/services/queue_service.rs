@@ -50,12 +50,12 @@ pub async fn create(
     if parsed.host_str().map(str::is_empty).unwrap_or(true) {
         return Err(AppError::Invalid("The URL is missing a host".to_string()));
     }
-    if let Some(scheduled) = request.scheduled_at.as_deref() {
-        if chrono::DateTime::parse_from_rfc3339(scheduled).is_err() {
-            return Err(AppError::Invalid(
-                "The schedule time could not be understood".to_string(),
-            ));
-        }
+    if let Some(scheduled) = request.scheduled_at.as_deref()
+        && chrono::DateTime::parse_from_rfc3339(scheduled).is_err()
+    {
+        return Err(AppError::Invalid(
+            "The schedule time could not be understood".to_string(),
+        ));
     }
 
     let settings = session.settings_snapshot().await;
@@ -67,12 +67,11 @@ pub async fn create(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
-    if directory.is_none() {
-        if let Some(category_id) = request.category_id {
-            if let Some(category) = categories::get(&session.db, category_id).await? {
-                directory = category.directory.map(PathBuf::from);
-            }
-        }
+    if directory.is_none()
+        && let Some(category_id) = request.category_id
+        && let Some(category) = categories::get(&session.db, category_id).await?
+    {
+        directory = category.directory.map(PathBuf::from);
     }
     let directory = directory.unwrap_or_else(|| PathBuf::from(&settings.download_directory));
     if !directory.is_absolute() {
@@ -261,15 +260,14 @@ pub async fn pump(session: &AppSession) -> Result<(), AppError> {
 }
 
 pub async fn pause(session: &AppSession, id: &str) -> Result<(), AppError> {
-    if session.engine.contains(id) {
-        if let Some(snapshot) = session.engine.snapshot(id) {
-            if snapshot.status.is_active() {
-                match session.engine.pause(id).await {
-                    Ok(_) => {}
-                    Err(download_engine::EngineError::InvalidTransition { .. }) => {}
-                    Err(err) => return Err(AppError::Engine(err)),
-                }
-            }
+    if session.engine.contains(id)
+        && let Some(snapshot) = session.engine.snapshot(id)
+        && snapshot.status.is_active()
+    {
+        match session.engine.pause(id).await {
+            Ok(_) => {}
+            Err(download_engine::EngineError::InvalidTransition { .. }) => {}
+            Err(err) => return Err(AppError::Engine(err)),
         }
     }
     queue_repo::remove(&session.db, id).await?;
@@ -311,10 +309,10 @@ pub async fn resume(session: &AppSession, id: &str) -> Result<(), AppError> {
         ));
     }
     if session.engine.contains(id) {
-        if let Some(snapshot) = session.engine.snapshot(id) {
-            if snapshot.status.is_active() {
-                return Ok(());
-            }
+        if let Some(snapshot) = session.engine.snapshot(id)
+            && snapshot.status.is_active()
+        {
+            return Ok(());
         }
         session.engine.release(id);
     }
@@ -324,12 +322,11 @@ pub async fn resume(session: &AppSession, id: &str) -> Result<(), AppError> {
 }
 
 pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
-    if session.engine.contains(id) {
-        if let Some(snapshot) = session.engine.snapshot(id) {
-            if snapshot.status.is_active() {
-                let _ = session.engine.cancel(id).await;
-            }
-        }
+    if session.engine.contains(id)
+        && let Some(snapshot) = session.engine.snapshot(id)
+        && snapshot.status.is_active()
+    {
+        let _ = session.engine.cancel(id).await;
     }
     queue_repo::remove(&session.db, id).await?;
     repo::set_status(&session.db, id, "canceled", None).await?;
@@ -339,10 +336,10 @@ pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
 
 pub async fn remove(session: &AppSession, id: &str, delete_files: bool) -> Result<(), AppError> {
     if session.engine.contains(id) {
-        if let Some(snapshot) = session.engine.snapshot(id) {
-            if snapshot.status.is_active() {
-                let _ = session.engine.cancel(id).await;
-            }
+        if let Some(snapshot) = session.engine.snapshot(id)
+            && snapshot.status.is_active()
+        {
+            let _ = session.engine.cancel(id).await;
         }
         session.engine.release(id);
     }

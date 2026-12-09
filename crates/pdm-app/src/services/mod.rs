@@ -251,10 +251,10 @@ async fn handle(session: &session::AppSession, cmd: Command, ui_tx: &Sender<UiEv
         Command::Start(ids) => {
             let mut first_error = None;
             for id in &ids {
-                if let Err(err) = queue_service::resume(session, id).await {
-                    if first_error.is_none() {
-                        first_error = Some(err);
-                    }
+                if let Err(err) = queue_service::resume(session, id).await
+                    && first_error.is_none()
+                {
+                    first_error = Some(err);
                 }
             }
             if let Some(err) = first_error {
