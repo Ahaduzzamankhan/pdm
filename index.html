@@ -121,6 +121,16 @@
   }
   .dl-others a:hover { color: var(--primary); border-bottom-color: var(--primary); }
   .dl-note { color: var(--muted); font-size: 13px; }
+  .warn-box {
+    display: flex; gap: 12px; max-width: 640px; margin: 22px auto 0;
+    text-align: left; border: 1px solid var(--warning); border-radius: 10px;
+    background: color-mix(in srgb, var(--warning) 11%, transparent);
+    padding: 14px 16px; font-size: 13px;
+  }
+  .warn-box svg { flex-shrink: 0; color: var(--warning); margin-top: 1px; }
+  .warn-box strong { display: block; margin-bottom: 4px; font-size: 13.5px; }
+  .warn-box p { margin: 0; color: var(--muted); }
+  .warn-box p + p { margin-top: 6px; }
   .dl-note .mono { font-size: 12.5px; }
 
   /* ---------- app preview mock ---------- */
@@ -275,6 +285,14 @@
       <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest" target="_blank" rel="noopener">all releases</a> ·
       <span class="mono" id="os-hint"></span>
     </p>
+    <div class="warn-box" role="note">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <div>
+        <strong>Unsigned builds — first-launch warnings are expected.</strong>
+        <p>PDM is not yet code-signed, so Windows SmartScreen may show <em>“Windows protected your PC”</em> — click <strong>More info → Run anyway</strong>. On macOS, Gatekeeper may block the app — <strong>right-click the app → Open</strong>, or use <em>System Settings → Privacy &amp; Security → Open Anyway</em>.</p>
+        <p>Only download PDM from this page or the official GitHub releases. Every release ships a <span class="mono">checksums.txt</span> with SHA-256 hashes so you can verify your download.</p>
+      </div>
+    </div>
   </div>
 
   <div class="preview" aria-hidden="true">

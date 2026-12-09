@@ -155,7 +155,7 @@ fn install_deb(staged: &StagedUpdate) -> Result<()> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(not(windows), not(target_os = "linux")))]
 fn install_deb(staged: &StagedUpdate) -> Result<()> {
     Err(UpdateError::Install(format!(
         "install the .deb manually: sudo dpkg -i {}",
@@ -248,7 +248,7 @@ fn copy_dir_all(src: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn install_dmg(staged: &StagedUpdate) -> Result<()> {
     Err(UpdateError::Install(format!(
         "install the disk image manually: {}",
