@@ -53,9 +53,9 @@ channel-based command/event bridge: the view sends commands, the service
 replies with snapshots, and engine progress events are coalesced into
 repaints by a 120 ms timer drain before reaching the UI thread.
 
-The legacy Tauri/Svelte shell under `src/` and `src-tauri/` is excluded
-from the workspace (`[workspace] exclude`) and kept for reference only; it
-is no longer built.
+The window uses a custom-drawn GPUI title bar (dragging, double-click zoom,
+and platform window controls) with the application icon from
+`crates/pdm-app/assets/icons/`.
 
 ## Requirements
 

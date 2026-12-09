@@ -12,20 +12,16 @@ merge.
 
 ## Development setup
 
-1. Install Rust (MSVC toolchain), Visual Studio Build Tools with the C++
-   workload, WebView2 and Bun.
-2. Run `bun install`.
-3. Run `bun run tauri dev` for the full app, or `bun run dev` for the interface
-   with the mock backend.
+1. Install Rust 1.100.1 or newer (MSVC toolchain on Windows) and, on Linux,
+   the GPUI system dependencies listed in the README.
+2. Run `cargo run -p pdm-app`.
 
 ## Code style
 
 - Rust: `cargo fmt` and `cargo clippy --workspace --all-targets`. Keep the
-  engine crate free of Tauri types.
-- TypeScript and Svelte: `bun run check` must pass with no errors and no
-  warnings.
-- Use the existing design tokens in `src/styles/tokens.css`. Do not add colors,
-  radii or shadows outside the token set.
+  engine crate free of GPUI/UI types.
+- Use the semantic theme palette (`Palette` in `crates/pdm-app/src/app.rs`)
+  rather than ad-hoc colors, so light and dark modes stay consistent.
 - Keep comments for decisions and constraints, not for restating code.
 
 ## Tests
@@ -37,8 +33,7 @@ merge.
 ```bash
 cargo test --workspace
 cargo check --workspace --all-targets
-bun run check
-bun run build
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 ## Commits
