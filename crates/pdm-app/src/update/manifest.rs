@@ -1,0 +1,243 @@
+//! Release manifest parsing, validation, asset selection, and version rules.
+//!
+//! The release workflow publishes `update-manifest.json` next to the assets:
+//!
+//! ```json
+//! {
+//!   "version": "0.2.0",
+//!   "tag": "v0.2.0",
+//!   "prerelease": false,
+//!   "notes": "…",
+//!   "assets": [
+//!     { "name": "pdm-0.2.0-windows-x86_64-setup.exe", "sha256": "…", "size": 123, "download_url": "https://…" }
+//!   ],
+//!   "signature": "optional hex Ed25519 signature over signing_payload"
+//! }
+//! ```
+
+use serde::Deserialize;
+
+use super::{Result, UpdateError};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReleaseManifest {
+    pub version: String,
+    pub tag: String,
+    #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub notes: Option<String>,
+    pub assets: Vec<ManifestAsset>,
+    #[serde(default)]
+    pub signature: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestAsset {
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+    pub download_url: String,
+}
+
+pub fn parse(bytes: &[u8]) -> Result<ReleaseManifest> {
+    let manifest: ReleaseManifest = serde_json::from_slice(bytes)
+        .map_err(|err| UpdateError::InvalidManifest(err.to_string()))?;
+    manifest.validate()?;
+    Ok(manifest)
+}
+
+impl ReleaseManifest {
+    pub fn validate(&self) -> Result<()> {
+        parse_version(&self.version)?;
+        if self.assets.is_empty() {
+            return Err(UpdateError::InvalidManifest(
+                "manifest contains no assets".to_string(),
+            ));
+        }
+        for asset in &self.assets {
+            if asset.name.trim().is_empty() {
+                return Err(UpdateError::InvalidManifest(
+                    "manifest contains an asset with an empty name".to_string(),
+                ));
+            }
+            if asset.sha256.len() != 64
+                || !asset.sha256.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                return Err(UpdateError::InvalidManifest(format!(
+                    "asset {} has an invalid SHA-256 checksum",
+                    asset.name
+                )));
+            }
+            if !asset.download_url.starts_with("https://") {
+                return Err(UpdateError::InvalidManifest(format!(
+                    "asset {} does not use an HTTPS download URL",
+                    asset.name
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Parse a semver, tolerating a leading `v` (`v1.2.3` and `1.2.3`).
+pub fn parse_version(value: &str) -> Result<semver::Version> {
+    let trimmed = value.trim().trim_start_matches('v');
+    semver::Version::parse(trimmed)
+        .map_err(|err| UpdateError::InvalidManifest(format!("invalid version {value:?}: {err}")))
+}
+
+/// True when `latest` is a newer stable-or-prerelease semver than `current`.
+/// Standard semver ordering applies (`1.0.0-beta.1 < 1.0.0`).
+pub fn is_newer(current: &str, latest: &str) -> Result<bool> {
+    Ok(parse_version(latest)? > parse_version(current)?)
+}
+
+/// Select the release asset for a platform. Prefers the Inno Setup installer
+/// on Windows, then bare binaries matching OS and architecture.
+pub fn select_asset<'a>(
+    manifest: &'a ReleaseManifest,
+    os: &str,
+    arch: &str,
+) -> Result<&'a ManifestAsset> {
+    fn score(name: &str, os: &str, arch: &str) -> Option<i32> {
+        let lower = name.to_ascii_lowercase();
+        let os_token = match os {
+            "windows" => "windows",
+            "linux" => "linux",
+            "macos" => "macos",
+            other => other,
+        };
+        if !lower.contains(os_token) {
+            return None;
+        }
+        let mut score = 50;
+        if lower.contains(arch) {
+            score += 40;
+        }
+        if os == "windows" && lower.contains("setup") && lower.ends_with(".exe") {
+            score += 10;
+        }
+        Some(score)
+    }
+
+    manifest
+        .assets
+        .iter()
+        .filter_map(|asset| score(&asset.name, os, arch).map(|s| (s, asset)))
+        .max_by_key(|(s, _)| *s)
+        .map(|(_, asset)| asset)
+        .ok_or_else(|| UpdateError::NoAsset {
+            os: os.to_string(),
+            arch: arch.to_string(),
+        })
+}
+
+/// Canonical payload covered by the optional Ed25519 signature: one
+/// `{name} {sha256} {size}` line per asset, sorted by name. The release
+/// workflow signs exactly this string; the verifier rebuilds it from the
+/// parsed manifest, so metadata tampering breaks the signature.
+pub fn signing_payload(manifest: &ReleaseManifest) -> String {
+    let mut assets: Vec<&ManifestAsset> = manifest.assets.iter().collect();
+    assets.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut payload = String::new();
+    for asset in assets {
+        payload.push_str(&format!(
+            "{} {} {}\n",
+            asset.name,
+            asset.sha256.to_ascii_lowercase(),
+            asset.size
+        ));
+    }
+    payload
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_manifest() -> ReleaseManifest {
+        parse(
+            br#"{
+                "version": "0.2.0",
+                "tag": "v0.2.0",
+                "prerelease": false,
+                "notes": "Bug fixes.",
+                "assets": [
+                    { "name": "pdm-0.2.0-windows-x86_64.exe", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "download_url": "https://example.invalid/a.exe" },
+                    { "name": "pdm-0.2.0-windows-x86_64-setup.exe", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "size": 11, "download_url": "https://example.invalid/setup.exe" },
+                    { "name": "pdm-0.2.0-linux-x86_64", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "size": 12, "download_url": "https://example.invalid/linux" },
+                    { "name": "pdm-0.2.0-macos-aarch64", "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "size": 13, "download_url": "https://example.invalid/mac-arm" },
+                    { "name": "pdm-0.2.0-macos-x86_64", "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "size": 14, "download_url": "https://example.invalid/mac-intel" }
+                ]
+            }"#,
+        )
+        .expect("sample manifest parses")
+    }
+
+    #[test]
+    fn version_comparison_is_semver() {
+        assert!(is_newer("0.1.0", "0.2.0").unwrap());
+        assert!(is_newer("v0.1.0", "v0.1.1").unwrap());
+        assert!(is_newer("1.0.0-beta.1", "1.0.0").unwrap());
+        assert!(!is_newer("0.2.0", "0.2.0").unwrap());
+        assert!(!is_newer("0.3.0", "0.2.9").unwrap());
+        assert!(is_newer("0.1.0", "0.2.0-rc.1").unwrap());
+    }
+
+    #[test]
+    fn invalid_versions_are_rejected() {
+        assert!(parse_version("not-a-version").is_err());
+        assert!(is_newer("0.1.0", "banana").is_err());
+    }
+
+    #[test]
+    fn selects_platform_assets() {
+        let manifest = sample_manifest();
+        let win = select_asset(&manifest, "windows", "x86_64").unwrap();
+        assert!(win.name.ends_with("-setup.exe"), "prefers the installer: {}", win.name);
+        assert_eq!(
+            select_asset(&manifest, "linux", "x86_64").unwrap().name,
+            "pdm-0.2.0-linux-x86_64"
+        );
+        assert_eq!(
+            select_asset(&manifest, "macos", "aarch64").unwrap().name,
+            "pdm-0.2.0-macos-aarch64"
+        );
+        assert_eq!(
+            select_asset(&manifest, "macos", "x86_64").unwrap().name,
+            "pdm-0.2.0-macos-x86_64"
+        );
+        assert!(matches!(
+            select_asset(&manifest, "freebsd", "x86_64"),
+            Err(UpdateError::NoAsset { .. })
+        ));
+    }
+
+    #[test]
+    fn manifest_validation_rejects_bad_metadata() {
+        // Bad checksum length.
+        let bad_sha = br#"{"version":"0.2.0","tag":"v0.2.0","assets":[{"name":"a.exe","sha256":"xyz","size":1,"download_url":"https://example.invalid/a"}]}"#;
+        assert!(parse(bad_sha).is_err());
+        // Non-HTTPS download URL.
+        let http = br#"{"version":"0.2.0","tag":"v0.2.0","assets":[{"name":"a.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1,"download_url":"http://example.invalid/a"}]}"#;
+        assert!(parse(http).is_err());
+        // Not JSON at all.
+        assert!(parse(b"nope").is_err());
+        // No assets.
+        let empty = br#"{"version":"0.2.0","tag":"v0.2.0","assets":[]}"#;
+        assert!(parse(empty).is_err());
+    }
+
+    #[test]
+    fn signing_payload_is_sorted_and_canonical() {
+        let manifest = sample_manifest();
+        let payload = signing_payload(&manifest);
+        let lines: Vec<&str> = payload.lines().collect();
+        assert_eq!(lines.len(), 5);
+        let mut sorted = lines.to_vec();
+        sorted.sort();
+        assert_eq!(lines, sorted);
+        assert!(lines[0].starts_with("pdm-0.2.0-linux-x86_64 cccc"));
+    }
+}

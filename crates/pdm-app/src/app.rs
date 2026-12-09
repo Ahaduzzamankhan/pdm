@@ -28,7 +28,7 @@ use crate::format;
 use crate::models::{
     AppInfo, AppSettings, CategoryDto, DownloadDto, HistoryDto, ProbeDto, QueueInfo,
 };
-use crate::services::{AddRequest, Command, NoticeKind, PickTarget, UiEvent};
+use crate::services::{AddRequest, Command, NoticeKind, PickTarget, UiEvent, UpdateUiEvent};
 
 gpui_kit::actions!(
     pdm,
@@ -134,6 +134,19 @@ struct Notice {
     at: Instant,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateUiState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available,
+    Downloading,
+    Verifying,
+    Ready,
+    Installing,
+    Failed,
+}
+
 pub struct PdmApp {
     cmd_tx: Sender<Command>,
     events_rx: Receiver<UiEvent>,
@@ -188,6 +201,17 @@ pub struct PdmApp {
     settings_theme: String,
     settings_auto_start: bool,
     settings_notifications: bool,
+    settings_auto_check: bool,
+    update_state: UpdateUiState,
+    update_latest_version: String,
+    update_notes: String,
+    update_asset_name: String,
+    update_size: u64,
+    update_downloaded: u64,
+    update_total: u64,
+    update_speed: i64,
+    update_last_progress: Option<(u64, Instant)>,
+    update_error: String,
     settings_error: Option<String>,
     saving_settings: bool,
 
@@ -387,6 +411,17 @@ impl PdmApp {
             settings_theme: "system".to_string(),
             settings_auto_start: true,
             settings_notifications: true,
+            settings_auto_check: true,
+            update_state: UpdateUiState::Idle,
+            update_latest_version: String::new(),
+            update_notes: String::new(),
+            update_asset_name: String::new(),
+            update_size: 0,
+            update_downloaded: 0,
+            update_total: 0,
+            update_speed: 0,
+            update_last_progress: None,
+            update_error: String::new(),
             settings_error: None,
             saving_settings: false,
             show_history: false,
@@ -576,6 +611,73 @@ impl PdmApp {
                 UiEvent::Notice(notice) => {
                     self.push_notice(notice.kind, notice.message);
                 }
+                UiEvent::Update(event) => match event {
+                    UpdateUiEvent::Checking => {
+                        self.update_state = UpdateUiState::Checking;
+                    }
+                    UpdateUiEvent::UpToDate { latest } => {
+                        self.update_latest_version = latest;
+                        self.update_state = UpdateUiState::UpToDate;
+                    }
+                    UpdateUiEvent::Available {
+                        version,
+                        notes,
+                        asset_name,
+                        size,
+                    } => {
+                        self.update_latest_version = version;
+                        self.update_notes = notes.chars().take(600).collect();
+                        self.update_asset_name = asset_name;
+                        self.update_size = size;
+                        self.update_downloaded = 0;
+                        self.update_total = size;
+                        self.update_speed = 0;
+                        self.update_last_progress = None;
+                        self.update_error.clear();
+                        self.update_state = UpdateUiState::Available;
+                    }
+                    UpdateUiEvent::Progress { downloaded, total } => {
+                        if let Some((previous, at)) = self.update_last_progress {
+                            let elapsed_ms = at.elapsed().as_millis() as i64;
+                            if elapsed_ms >= 100 && downloaded >= previous {
+                                self.update_speed =
+                                    (downloaded - previous) as i64 * 1000 / elapsed_ms;
+                            }
+                        }
+                        self.update_last_progress = Some((downloaded, Instant::now()));
+                        self.update_downloaded = downloaded;
+                        if total > 0 {
+                            self.update_total = total;
+                        }
+                        self.update_state = UpdateUiState::Downloading;
+                    }
+                    UpdateUiEvent::Verifying => {
+                        self.update_state = UpdateUiState::Verifying;
+                    }
+                    UpdateUiEvent::ReadyToInstall {
+                        version,
+                        asset_name,
+                    } => {
+                        self.update_latest_version = version;
+                        self.update_asset_name = asset_name;
+                        self.update_state = UpdateUiState::Ready;
+                    }
+                    UpdateUiEvent::DownloadCancelled => {
+                        self.update_speed = 0;
+                        self.update_last_progress = None;
+                        self.update_downloaded = 0;
+                        self.update_state = UpdateUiState::Available;
+                    }
+                    UpdateUiEvent::RestartRequired => {
+                        self.update_state = UpdateUiState::Installing;
+                        cx.quit();
+                    }
+                    UpdateUiEvent::Failed { message } => {
+                        self.update_error = message;
+                        self.update_speed = 0;
+                        self.update_state = UpdateUiState::Failed;
+                    }
+                },
                 UiEvent::ShowWindow => {
                     window.activate_window();
                 }
@@ -961,6 +1063,7 @@ impl PdmApp {
         self.settings_theme = s.theme.clone();
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
+        self.settings_auto_check = s.auto_check_updates;
     }
 
     fn close_top(&mut self, cx: &mut Context<Self>) {
@@ -1099,6 +1202,7 @@ impl PdmApp {
         next.theme = self.settings_theme.clone();
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
+        next.auto_check_updates = self.settings_auto_check;
         if next.download_directory.is_empty() {
             self.settings_error = Some("Choose a download folder".to_string());
             cx.notify();
@@ -3618,6 +3722,265 @@ impl PdmApp {
                 .child(field_row(palette, "Database", &info.database_path))
                 .child(field_row(palette, "Logs", &info.log_directory));
         }
+        // Updates section (About).
+        body = body.child(Self::section_label(palette, "UPDATES"));
+        let current_version = self
+            .info
+            .as_ref()
+            .map(|info| info.version.clone())
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        body = body.child(field_row(
+            palette,
+            "Current version",
+            &current_version,
+        ));
+        if !self.update_latest_version.is_empty() {
+            body = body.child(field_row(
+                palette,
+                "Latest version",
+                &self.update_latest_version.clone(),
+            ));
+        }
+        match self.update_state {
+            UpdateUiState::Idle => {
+                body = body.child(
+                    div().pt_1().child(
+                        Button::new("update-check")
+                            .secondary()
+                            .small()
+                            .icon(AssetIcon::RefreshCw)
+                            .label("Check for updates")
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.update_state = UpdateUiState::Checking;
+                                this.send(Command::CheckUpdate);
+                                cx.notify();
+                            })),
+                    ),
+                );
+            }
+            UpdateUiState::Checking => {
+                body = body.child(
+                    div().pt_1().child(
+                        Button::new("update-checking")
+                            .secondary()
+                            .small()
+                            .loading(true)
+                            .label("Checking for updates…"),
+                    ),
+                );
+            }
+            UpdateUiState::UpToDate => {
+                body = body
+                    .child(text_element(
+                        format!(
+                            "You're using the latest version ({}).",
+                            self.update_latest_version
+                        ),
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ))
+                    .child(
+                        div().pt_1().child(
+                            Button::new("update-check-again")
+                                .ghost()
+                                .small()
+                                .label("Check again")
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    this.update_state = UpdateUiState::Checking;
+                                    this.send(Command::CheckUpdate);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+            }
+            UpdateUiState::Available => {
+                let fraction = if self.update_size > 0 {
+                    self.update_downloaded as f64 / self.update_size as f64
+                } else {
+                    0.0
+                };
+                body = body
+                    .child(text_element(
+                        format!("Version {} is available.", self.update_latest_version),
+                        palette.text,
+                        px(13.0),
+                        FontWeight::SEMIBOLD,
+                    ))
+                    .child(mono_element(
+                        self.update_asset_name.clone(),
+                        palette.faint,
+                        px(11.0),
+                        FontWeight::NORMAL,
+                    ));
+                if !self.update_notes.is_empty() {
+                    body = body.child(
+                        div()
+                            .max_h(px(96.0))
+                            .overflow_hidden()
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child(self.update_notes.clone()),
+                    );
+                }
+                if self.update_downloaded > 0 {
+                    body = body
+                        .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
+                        .child(mono_element(
+                            format!(
+                                "{}% · {} / {} · {}",
+                                (fraction * 100.0) as i64,
+                                format::format_bytes(Some(self.update_downloaded)),
+                                format::format_bytes(Some(self.update_total)),
+                                format::format_speed(self.update_speed)
+                            ),
+                            palette.faint,
+                            px(11.0),
+                            FontWeight::NORMAL,
+                        ));
+                }
+                body = body.child(
+                    div().pt_1().flex().flex_row().gap_2().child(
+                        Button::new("update-download")
+                            .primary()
+                            .small()
+                            .icon(AssetIcon::Download)
+                            .label("Download update")
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.update_state = UpdateUiState::Downloading;
+                                this.send(Command::DownloadUpdate);
+                                cx.notify();
+                            })),
+                    ),
+                );
+            }
+            UpdateUiState::Downloading => {
+                let fraction = if self.update_total > 0 {
+                    self.update_downloaded as f64 / self.update_total as f64
+                } else {
+                    0.0
+                };
+                body = body
+                    .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
+                    .child(mono_element(
+                        format!(
+                            "{}% · {} / {} · {}",
+                            (fraction * 100.0) as i64,
+                            format::format_bytes(Some(self.update_downloaded)),
+                            format::format_bytes(Some(self.update_total)),
+                            format::format_speed(self.update_speed)
+                        ),
+                        palette.faint,
+                        px(11.0),
+                        FontWeight::NORMAL,
+                    ))
+                    .child(
+                        div().pt_1().child(
+                            Button::new("update-cancel")
+                                .ghost()
+                                .small()
+                                .label("Cancel download")
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    this.send(Command::CancelUpdate);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+            }
+            UpdateUiState::Verifying => {
+                body = body.child(text_element(
+                    "Verifying download…",
+                    palette.faint,
+                    px(12.0),
+                    FontWeight::NORMAL,
+                ));
+            }
+            UpdateUiState::Ready => {
+                body = body
+                    .child(text_element(
+                        "Update downloaded and verified.",
+                        palette.text,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ))
+                    .child(
+                        div().pt_1().child(
+                            Button::new("update-install")
+                                .primary()
+                                .small()
+                                .icon(AssetIcon::RefreshCw)
+                                .label("Install and restart")
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    this.update_state = UpdateUiState::Installing;
+                                    this.send(Command::InstallUpdate);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+            }
+            UpdateUiState::Installing => {
+                body = body.child(text_element(
+                    "Installing update…",
+                    palette.faint,
+                    px(12.0),
+                    FontWeight::NORMAL,
+                ));
+            }
+            UpdateUiState::Failed => {
+                body = body
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(palette.danger)
+                            .child(self.update_error.clone()),
+                    )
+                    .child(
+                        div().pt_1().child(
+                            Button::new("update-retry")
+                                .secondary()
+                                .small()
+                                .label("Retry")
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    this.update_state = UpdateUiState::Checking;
+                                    this.send(Command::CheckUpdate);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+            }
+        }
+        body = body.child(
+            div()
+                .id("set-autoupdate-toggle")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                    this.settings_auto_check = !this.settings_auto_check;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(text_element(
+                            "Check for updates automatically",
+                            palette.text,
+                            px(13.0),
+                            FontWeight::MEDIUM,
+                        ))
+                        .child(text_element(
+                            "Checked shortly after startup, at most once a day. Updates never install without confirmation.",
+                            palette.faint,
+                            px(12.0),
+                            FontWeight::NORMAL,
+                        )),
+                )
+                .child(checkbox_visual(palette, self.settings_auto_check)),
+        );
         let _ = theme_choice;
 
         body = body.child(

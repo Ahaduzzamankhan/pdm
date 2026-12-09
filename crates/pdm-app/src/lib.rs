@@ -9,6 +9,7 @@ pub mod error;
 pub mod format;
 pub mod models;
 pub mod services;
+pub mod update;
 
 use std::borrow::Cow;
 use std::io::Write;
@@ -96,6 +97,7 @@ pub fn run() {
         install_panic_hook(paths.log_dir.clone());
         services::logging::init(&paths.log_dir);
     }
+    update::installer::cleanup_stale_backups();
     tracing::info!("starting PDM (GPUI)");
 
     let (cmd_tx, cmd_rx) = mpsc::channel();

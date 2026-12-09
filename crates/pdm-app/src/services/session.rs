@@ -141,6 +141,15 @@ impl AppSession {
         Ok(next)
     }
 
+    /// Record a successful update check without touching other settings.
+    pub async fn touch_update_check(&self) -> Result<(), AppError> {
+        let mut settings = self.settings_snapshot().await;
+        settings.last_update_check = Some(now_iso());
+        database::settings::save(&self.db, &settings).await?;
+        *self.settings.write().await = settings;
+        Ok(())
+    }
+
     pub async fn app_info(&self) -> AppInfo {
         let settings = self.settings_snapshot().await;
         AppInfo {

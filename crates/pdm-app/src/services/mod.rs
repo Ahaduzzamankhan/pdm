@@ -13,7 +13,9 @@ pub mod system;
 pub mod tray;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use download_engine::EngineEvent;
 use tracing::warn;
@@ -23,6 +25,9 @@ use crate::error::AppError;
 use crate::models::{
     AppInfo, AppSettings, CategoryDto, DownloadDto, HistoryDto, ProbeDto, QueueInfo,
 };
+use crate::update::checker::{CheckOutcome, Checker};
+use crate::update::manifest::ReleaseManifest;
+use crate::update::{StagedUpdate, UpdateInfo, downloader, installer, verifier};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickTarget {
@@ -63,6 +68,36 @@ pub enum Command {
     RevealDirectory(String),
     PauseAll,
     ResumeAll,
+    CheckUpdate,
+    DownloadUpdate,
+    CancelUpdate,
+    InstallUpdate,
+}
+
+/// Updater state machine reported to the view.
+#[derive(Debug, Clone)]
+pub enum UpdateUiEvent {
+    Checking,
+    UpToDate { latest: String },
+    Available {
+        version: String,
+        notes: String,
+        asset_name: String,
+        size: u64,
+    },
+    Progress { downloaded: u64, total: u64 },
+    Verifying,
+    ReadyToInstall { version: String, asset_name: String },
+    DownloadCancelled,
+    RestartRequired,
+    Failed { message: String },
+}
+
+#[derive(Debug, Clone)]
+struct PendingUpdate {
+    manifest: ReleaseManifest,
+    info: UpdateInfo,
+    staged: Option<StagedUpdate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +153,7 @@ pub enum UiEvent {
         path: Option<String>,
     },
     Notice(NoticeMsg),
+    Update(UpdateUiEvent),
     /// Bring the main window to the front (tray icon/menu).
     ShowWindow,
     /// Quit the application (tray menu).
@@ -181,8 +217,26 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     }
     send_loaded(&session, &ui_tx).await;
 
+    let pending_update: Arc<StdMutex<Option<PendingUpdate>>> = Arc::new(StdMutex::new(None));
+    let update_cancel = Arc::new(AtomicBool::new(false));
+
+    // Automatic update check: shortly after startup, at most once a day,
+    // and only when the user has not disabled it. Never auto-installs.
+    {
+        let settings = session.settings_snapshot().await;
+        if settings.auto_check_updates && update_check_due(settings.last_update_check.as_deref()) {
+            let session = session.clone();
+            let ui_tx = ui_tx.clone();
+            let pending = pending_update.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                perform_check(&session, &ui_tx, &pending).await;
+            });
+        }
+    }
+
     while let Some(cmd) = async_rx.recv().await {
-        handle(&session, cmd, &ui_tx).await;
+        handle(&session, cmd, &ui_tx, &pending_update, &update_cancel).await;
     }
 
     let _ = bridge.await;
@@ -215,7 +269,64 @@ async fn send_loaded(session: &session::AppSession, ui_tx: &Sender<UiEvent>) {
     }
 }
 
-async fn handle(session: &session::AppSession, cmd: Command, ui_tx: &Sender<UiEvent>) {
+fn update_check_due(last: Option<&str>) -> bool {
+    let Some(last) = last else {
+        return true;
+    };
+    match chrono::DateTime::parse_from_rfc3339(last) {
+        Ok(parsed) => {
+            chrono::Utc::now().signed_duration_since(parsed.with_timezone(&chrono::Utc))
+                > chrono::Duration::hours(24)
+        }
+        Err(_) => true,
+    }
+}
+
+async fn perform_check(
+    session: &session::AppSession,
+    ui_tx: &Sender<UiEvent>,
+    pending: &Arc<StdMutex<Option<PendingUpdate>>>,
+) {
+    let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Checking));
+    match Checker::new().check().await {
+        Ok(CheckOutcome::UpToDate { latest }) => {
+            if let Err(err) = session.touch_update_check().await {
+                warn!(error = %err, "failed to record update check time");
+            }
+            let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::UpToDate { latest }));
+        }
+        Ok(CheckOutcome::Available { manifest, info }) => {
+            if let Err(err) = session.touch_update_check().await {
+                warn!(error = %err, "failed to record update check time");
+            }
+            let event = UpdateUiEvent::Available {
+                version: info.version.clone(),
+                notes: info.notes.clone(),
+                asset_name: info.asset.name.clone(),
+                size: info.asset.size,
+            };
+            *pending.lock().expect("pending update mutex poisoned") = Some(PendingUpdate {
+                manifest,
+                info,
+                staged: None,
+            });
+            let _ = ui_tx.send(UiEvent::Update(event));
+        }
+        Err(err) => {
+            let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Failed {
+                message: err.to_string(),
+            }));
+        }
+    }
+}
+
+async fn handle(
+    session: &session::AppSession,
+    cmd: Command,
+    ui_tx: &Sender<UiEvent>,
+    pending: &Arc<StdMutex<Option<PendingUpdate>>>,
+    update_cancel: &Arc<AtomicBool>,
+) {
     match cmd {
         Command::Load => send_loaded(session, ui_tx).await,
         Command::Probe(url) => {
@@ -345,6 +456,142 @@ async fn handle(session: &session::AppSession, cmd: Command, ui_tx: &Sender<UiEv
                 )));
             }
             send_loaded(session, ui_tx).await;
+        }
+        Command::CheckUpdate => {
+            perform_check(session, ui_tx, pending).await;
+        }
+        Command::DownloadUpdate => {
+            let pending_clone = pending.lock().expect("pending update mutex poisoned").clone();
+            match pending_clone {
+                Some(update) if update.staged.is_some() => {
+                    let staged = update.staged.expect("checked above");
+                    let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::ReadyToInstall {
+                        version: staged.version,
+                        asset_name: staged.asset_name,
+                    }));
+                }
+                Some(update) => {
+                    let dest_dir = crate::update::staging_dir().join(update.info.version.clone());
+                    if let Err(err) =
+                        installer::check_disk_space(&dest_dir, update.info.asset.size)
+                    {
+                        let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Failed {
+                            message: err.to_string(),
+                        }));
+                    } else {
+                        update_cancel.store(false, Ordering::Relaxed);
+                        let cancel = update_cancel.clone();
+                        let pending_slot = pending.clone();
+                        let ui = ui_tx.clone();
+                        tokio::spawn(async move {
+                            let dest = dest_dir.join(&update.info.asset.name);
+                            let last_sent = Arc::new(StdMutex::new(0u64));
+                            let progress_ui = ui.clone();
+                            let progress_last = last_sent.clone();
+                            let result = downloader::download(
+                                &update.info.asset.download_url,
+                                &dest,
+                                &cancel,
+                                move |downloaded, total| {
+                                    let mut guard = progress_last
+                                        .lock()
+                                        .expect("progress mutex poisoned");
+                                    if downloaded.saturating_sub(*guard) >= 256 * 1024
+                                        || downloaded == total
+                                    {
+                                        *guard = downloaded;
+                                        let _ = progress_ui.send(UiEvent::Update(
+                                            UpdateUiEvent::Progress { downloaded, total },
+                                        ));
+                                    }
+                                },
+                            )
+                            .await;
+                            match result {
+                                Ok(path) => {
+                                    let _ = ui.send(UiEvent::Update(UpdateUiEvent::Verifying));
+                                    let verify = verifier::verify_sha256(
+                                        &path,
+                                        &update.info.asset.sha256,
+                                    )
+                                    .and_then(|()| verifier::verify_signature(&update.manifest));
+                                    match verify {
+                                        Ok(()) => {
+                                            let staged = StagedUpdate {
+                                                version: update.info.version.clone(),
+                                                asset_name: update.info.asset.name.clone(),
+                                                path,
+                                            };
+                                            if let Some(slot) = pending_slot
+                                                .lock()
+                                                .expect("pending update mutex poisoned")
+                                                .as_mut()
+                                            {
+                                                slot.staged = Some(staged.clone());
+                                            }
+                                            let _ = ui.send(UiEvent::Update(
+                                                UpdateUiEvent::ReadyToInstall {
+                                                    version: staged.version,
+                                                    asset_name: staged.asset_name,
+                                                },
+                                            ));
+                                        }
+                                        Err(err) => {
+                                            let _ = ui.send(UiEvent::Update(
+                                                UpdateUiEvent::Failed {
+                                                    message: err.to_string(),
+                                                },
+                                            ));
+                                        }
+                                    }
+                                }
+                                Err(crate::update::UpdateError::Cancelled) => {
+                                    let _ = ui.send(UiEvent::Update(
+                                        UpdateUiEvent::DownloadCancelled,
+                                    ));
+                                }
+                                Err(err) => {
+                                    let _ = ui.send(UiEvent::Update(UpdateUiEvent::Failed {
+                                        message: err.to_string(),
+                                    }));
+                                }
+                            }
+                        });
+                    }
+                }
+                None => {
+                    let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Failed {
+                        message: "Check for updates first".to_string(),
+                    }));
+                }
+            }
+        }
+        Command::CancelUpdate => {
+            update_cancel.store(true, Ordering::Relaxed);
+        }
+        Command::InstallUpdate => {
+            let staged = pending
+                .lock()
+                .expect("pending update mutex poisoned")
+                .as_ref()
+                .and_then(|update| update.staged.clone());
+            match staged {
+                Some(staged) => match installer::install(&staged) {
+                    Ok(()) => {
+                        let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::RestartRequired));
+                    }
+                    Err(err) => {
+                        let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Failed {
+                            message: err.to_string(),
+                        }));
+                    }
+                },
+                None => {
+                    let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Failed {
+                        message: "No verified update is staged".to_string(),
+                    }));
+                }
+            }
         }
         Command::SaveSettings(settings) => {
             let result = session
