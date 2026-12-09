@@ -4268,11 +4268,11 @@ impl PdmApp {
             .shadow_lg();
 
         let item_row = |menu: Div,
-                            label: &'static str,
-                            icon: AssetIcon,
-                            danger: bool,
-                            cx: &mut Context<Self>,
-                            handler: &'static str| {
+                        label: &'static str,
+                        icon: AssetIcon,
+                        danger: bool,
+                        cx: &mut Context<Self>,
+                        handler: &'static str| {
             let ctx_id = ctx_id.clone();
             let ctx_url = ctx_url.clone();
             let color = if danger { palette.danger } else { palette.text };

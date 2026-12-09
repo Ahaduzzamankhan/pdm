@@ -74,7 +74,7 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
         Ok(tray) => {
             // Left click brings the window back; the menu opens on right
             // click (platform default for the icon itself).
-            let _ = tray.set_show_menu_on_left_click(false);
+            tray.set_show_menu_on_left_click(false);
             // TrayIcon is !Send and must live on this (main) thread for the
             // process lifetime; forgetting it keeps the icon registered
             // until exit instead of removing it on drop.
@@ -114,15 +114,13 @@ pub fn spawn_event_forwarder(cmd_tx: Sender<Command>, ui_tx: Sender<UiEvent>) {
                         let _ = ui_tx.send(UiEvent::QuitApp);
                     }
                 }
-                if let Ok(event) = tray_receiver.try_recv() {
-                    if let TrayIconEvent::Click {
-                        button: tray_icon::MouseButton::Left,
-                        button_state: tray_icon::MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let _ = ui_tx.send(UiEvent::ShowWindow);
-                    }
+                if let Ok(TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    button_state: tray_icon::MouseButtonState::Up,
+                    ..
+                }) = tray_receiver.try_recv()
+                {
+                    let _ = ui_tx.send(UiEvent::ShowWindow);
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }

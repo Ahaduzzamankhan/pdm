@@ -305,7 +305,9 @@ async fn perform_check(
             }
             let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::UpToDate { latest }));
         }
-        Ok(CheckOutcome::Available { manifest, info }) => {
+        Ok(CheckOutcome::Available(available)) => {
+            let manifest = available.manifest.clone();
+            let info = available.info.clone();
             if let Err(err) = session.touch_update_check().await {
                 warn!(error = %err, "failed to record update check time");
             }

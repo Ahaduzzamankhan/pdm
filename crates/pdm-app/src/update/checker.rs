@@ -26,16 +26,21 @@ struct GhAsset {
     size: u64,
 }
 
+/// Payload of an available update (boxed in the enum to keep variants
+/// similar in size).
+#[derive(Debug, Clone)]
+pub struct AvailableUpdate {
+    pub manifest: ReleaseManifest,
+    pub info: UpdateInfo,
+}
+
 /// Outcome of a version check.
 #[derive(Debug, Clone)]
 pub enum CheckOutcome {
     UpToDate {
         latest: String,
     },
-    Available {
-        manifest: ReleaseManifest,
-        info: UpdateInfo,
-    },
+    Available(Box<AvailableUpdate>),
 }
 
 pub struct Checker {
@@ -72,7 +77,7 @@ impl Checker {
         }
         let (os, arch) = current_os_arch();
         let asset = manifest::select_asset(&manifest, os, arch)?.clone();
-        Ok(CheckOutcome::Available {
+        Ok(CheckOutcome::Available(Box::new(AvailableUpdate {
             info: UpdateInfo {
                 version: manifest.version.clone(),
                 tag: manifest.tag.clone(),
@@ -80,7 +85,7 @@ impl Checker {
                 asset,
             },
             manifest,
-        })
+        })))
     }
 
     async fn fetch_manifest(&self) -> Result<ReleaseManifest> {

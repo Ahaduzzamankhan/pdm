@@ -100,12 +100,7 @@ pub fn select_asset<'a>(
 ) -> Result<&'a ManifestAsset> {
     fn score(name: &str, os: &str, arch: &str) -> Option<i32> {
         let lower = name.to_ascii_lowercase();
-        let os_token = match os {
-            "windows" => "windows",
-            "linux" => "linux",
-            "macos" => "macos",
-            other => other,
-        };
+        let os_token = os;
         if !lower.contains(os_token) {
             return None;
         }
