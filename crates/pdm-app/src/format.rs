@@ -52,7 +52,7 @@ pub fn format_eta(seconds: Option<i64>) -> String {
     }
     let hours = minutes / 60;
     let remaining_minutes = minutes % 60;
-    format!("{hours}h {remaining_minutes:02}m")
+    format!("{hours}h {remaining_minutes}m")
 }
 
 pub fn format_date(iso: &str) -> String {
