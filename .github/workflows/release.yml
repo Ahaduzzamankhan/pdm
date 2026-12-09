@@ -167,6 +167,9 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
+          # The .iss expects the conventional target/release layout.
+          New-Item -ItemType Directory -Force -Path target\release | Out-Null
+          Copy-Item target\${{ matrix.target }}\release\pdm.exe target\release\pdm.exe -Force
           New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
           ISCC.exe /DAppVersion=${{ steps.version.outputs.version }} /Odist-installer installer\pdm.iss
           $setup = Get-ChildItem dist-installer\*.exe | Select-Object -First 1
