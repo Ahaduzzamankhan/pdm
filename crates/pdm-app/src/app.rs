@@ -1136,16 +1136,6 @@ impl PdmApp {
         cx.notify();
     }
 
-    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        let mut next = self.settings.clone();
-        next.theme = if self.theme_dark {
-            "light".to_string()
-        } else {
-            "dark".to_string()
-        };
-        self.send(Command::SaveSettings(next));
-        cx.notify();
-    }
 
     fn pause_selection(&mut self, cx: &mut Context<Self>) {
         let ids = self.effective_selection();
@@ -1552,16 +1542,6 @@ impl PdmApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme_icon = if self.theme_dark {
-            AssetIcon::Sun
-        } else {
-            AssetIcon::Moon
-        };
-        let theme_label = if self.theme_dark {
-            "Switch to light mode"
-        } else {
-            "Switch to dark mode"
-        };
         let maximized = window.is_maximized();
 
         let drag_zone = |id: &'static str, this: Div| {
@@ -1673,67 +1653,6 @@ impl PdmApp {
                     ),
             ))
             .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
-            .child(
-                div().px_1().child(
-                    Button::new("tb-add")
-                        .rounded(px(6.0))
-                        .primary()
-                        .small()
-                        .icon(AssetIcon::Plus)
-                        .label("Add download")
-                        .tooltip("Add download (Ctrl+N)")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_add(window, cx);
-                        })),
-                ),
-            )
-            .child(
-                Button::new("tb-refresh")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .small()
-                    .icon(AssetIcon::RefreshCw)
-                    .tooltip("Refresh (F5)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(Command::Load);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("tb-details")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .small()
-                    .selected(self.show_details)
-                    .icon(AssetIcon::Info)
-                    .tooltip("Toggle details (Ctrl+I)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_details = !this.show_details;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("tb-settings")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .small()
-                    .icon(AssetIcon::Settings)
-                    .tooltip("Settings (Ctrl+,)")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_settings(window, cx);
-                    })),
-            )
-            .child(
-                Button::new("tb-theme")
-                    .rounded(px(6.0))
-                    .ghost()
-                    .small()
-                    .icon(theme_icon)
-                    .tooltip(theme_label)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_theme(cx);
-                    })),
-            )
             .when(!cfg!(target_os = "macos"), |this| {
                 this.child(
                     div()
@@ -1816,6 +1735,45 @@ impl PdmApp {
             .border_color(palette.border)
             .bg(palette.background)
             .child(search)
+            .child(
+                div().px_1().child(
+                    Button::new("tb-add")
+                        .rounded(px(6.0))
+                        .primary()
+                        .small()
+                        .icon(AssetIcon::Plus)
+                        .label("Add download")
+                        .tooltip("Add download (Ctrl+N)")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_add(window, cx);
+                        })),
+                ),
+            )
+            .child(
+                Button::new("act-refresh")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .icon(AssetIcon::RefreshCw)
+                    .tooltip("Refresh (F5)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(Command::Load);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("act-details")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .selected(self.show_details)
+                    .icon(AssetIcon::Info)
+                    .tooltip("Toggle details (Ctrl+I)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_details = !this.show_details;
+                        cx.notify();
+                    })),
+            )
             .child(div().flex_1())
             .child(action(
                 "act-pause",
