@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PDM
+Comment=Public Download Manager
+Exec=pdm
+Icon=pdm
+Terminal=false
+Categories=Network;FileTransfer;

@@ -761,6 +761,18 @@ impl PdmApp {
                 c.muted_foreground = hex_color(0xa79b8d);
                 c.primary = hex_color(0x6ea8d8);
                 c.primary_foreground = hex_color(0x10151c);
+                c.button_primary = hex_color(0x6ea8d8);
+                c.button_primary_hover = hex_color(0x82bce2);
+                c.button_primary_active = hex_color(0x5b97c6);
+                c.button_primary_foreground = hex_color(0x10151c);
+                c.button_secondary = hex_color(0x3a363a);
+                c.button_secondary_hover = hex_color(0x454043);
+                c.button_secondary_active = hex_color(0x302d30);
+                c.button_secondary_foreground = hex_color(0xece5d8);
+                c.button_danger = hex_color(0xd96a57);
+                c.button_danger_hover = hex_color(0xe07d6b);
+                c.button_danger_active = hex_color(0xc45845);
+                c.button_danger_foreground = hex_color(0xf5ece8);
                 c.accent = hex_color(0x31465c);
                 c.accent_foreground = hex_color(0xece5d8);
                 c.secondary = hex_color(0x3a363a);
@@ -783,6 +795,18 @@ impl PdmApp {
                 c.muted_foreground = hex_color(0x6f6552);
                 c.primary = hex_color(0x2f6db3);
                 c.primary_foreground = hex_color(0xffffff);
+                c.button_primary = hex_color(0x2f6db3);
+                c.button_primary_hover = hex_color(0x3a7cc4);
+                c.button_primary_active = hex_color(0x28609e);
+                c.button_primary_foreground = hex_color(0xffffff);
+                c.button_secondary = hex_color(0xdcd1b4);
+                c.button_secondary_hover = hex_color(0xd2c5a4);
+                c.button_secondary_active = hex_color(0xc9bb96);
+                c.button_secondary_foreground = hex_color(0x2e2a23);
+                c.button_danger = hex_color(0xb3402e);
+                c.button_danger_hover = hex_color(0xc04a38);
+                c.button_danger_active = hex_color(0x9c3727);
+                c.button_danger_foreground = hex_color(0xf5efe0);
                 c.accent = hex_color(0xc3d3e2);
                 c.accent_foreground = hex_color(0x2e2a23);
                 c.secondary = hex_color(0xdcd1b4);
@@ -3653,6 +3677,11 @@ impl PdmApp {
                             .flex()
                             .flex_row()
                             .gap_1()
+                            .border_1()
+                            .border_color(palette.border)
+                            .rounded_md()
+                            .p_1()
+                            .bg(palette.surface)
                             .child(theme_button("theme-system", "System", "system", cx, self))
                             .child(theme_button("theme-light", "Light", "light", cx, self))
                             .child(theme_button("theme-dark", "Dark", "dark", cx, self)),
@@ -3933,26 +3962,43 @@ impl PdmApp {
                 ));
             }
             UpdateUiState::Failed => {
-                body = body
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(palette.danger)
-                            .child(self.update_error.clone()),
-                    )
-                    .child(
-                        div().pt_1().child(
-                            Button::new("update-retry")
-                                .secondary()
-                                .small()
-                                .label("Retry")
-                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                    this.update_state = UpdateUiState::Checking;
-                                    this.send(Command::CheckUpdate);
-                                    cx.notify();
-                                })),
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(palette.danger)
+                        .bg(palette.danger.opacity(0.08))
+                        .child(text_element(
+                            "Something went wrong",
+                            palette.danger,
+                            px(12.0),
+                            FontWeight::SEMIBOLD,
+                        ))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(palette.text)
+                                .child(self.update_error.clone()),
+                        )
+                        .child(
+                            div().child(
+                                Button::new("update-retry")
+                                    .secondary()
+                                    .small()
+                                    .icon(AssetIcon::RefreshCw)
+                                    .label("Retry")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.update_state = UpdateUiState::Checking;
+                                        this.send(Command::CheckUpdate);
+                                        cx.notify();
+                                    })),
+                            ),
                         ),
-                    );
+                );
             }
         }
         body = body.child(
@@ -3998,7 +4044,7 @@ impl PdmApp {
                 .pt_1()
                 .child(
                     Button::new("set-cancel")
-                        .ghost()
+                        .secondary()
                         .small()
                         .label("Cancel")
                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {

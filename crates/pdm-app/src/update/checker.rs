@@ -37,9 +37,7 @@ pub struct AvailableUpdate {
 /// Outcome of a version check.
 #[derive(Debug, Clone)]
 pub enum CheckOutcome {
-    UpToDate {
-        latest: String,
-    },
+    UpToDate { latest: String },
     Available(Box<AvailableUpdate>),
 }
 
@@ -70,7 +68,10 @@ impl Checker {
     /// that flag themselves).
     pub async fn check(&self) -> Result<CheckOutcome> {
         let manifest = self.fetch_manifest().await?;
-        if manifest.prerelease || !manifest::is_newer(current_version(), &manifest.version)? {
+        if manifest.assets.is_empty()
+            || manifest.prerelease
+            || !manifest::is_newer(current_version(), &manifest.version)?
+        {
             return Ok(CheckOutcome::UpToDate {
                 latest: manifest.version.clone(),
             });
@@ -142,9 +143,17 @@ impl Checker {
             return Ok(manifest);
         }
 
-        Err(UpdateError::InvalidManifest(
-            "latest release has no update-manifest.json or checksums.txt asset".to_string(),
-        ))
+        // Pre-updater releases carry neither asset. Report the tag with an
+        // empty asset list; `check` treats that as up to date rather than
+        // alarming the user with a metadata error.
+        Ok(ReleaseManifest {
+            version: release.tag_name.trim_start_matches('v').to_string(),
+            tag: release.tag_name.clone(),
+            prerelease: release.prerelease,
+            notes: release.body.clone(),
+            assets: Vec::new(),
+            signature: None,
+        })
     }
 
     async fn fetch_release(&self, url: &str) -> Result<GhRelease> {

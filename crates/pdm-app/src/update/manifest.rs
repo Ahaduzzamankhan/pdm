@@ -111,6 +111,10 @@ pub fn select_asset<'a>(
         if os == "windows" && lower.contains("setup") && lower.ends_with(".exe") {
             score += 10;
         }
+        if lower.ends_with(".deb") || lower.ends_with(".dmg") {
+            // Packaged installers win over bare binaries on Linux/macOS.
+            score += 20;
+        }
         Some(score)
     }
 
@@ -161,7 +165,9 @@ mod tests {
                     { "name": "pdm-0.2.0-windows-x86_64-setup.exe", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "size": 11, "download_url": "https://example.invalid/setup.exe" },
                     { "name": "pdm-0.2.0-linux-x86_64", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "size": 12, "download_url": "https://example.invalid/linux" },
                     { "name": "pdm-0.2.0-macos-aarch64", "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "size": 13, "download_url": "https://example.invalid/mac-arm" },
-                    { "name": "pdm-0.2.0-macos-x86_64", "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "size": 14, "download_url": "https://example.invalid/mac-intel" }
+                    { "name": "pdm-0.2.0-macos-x86_64", "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "size": 14, "download_url": "https://example.invalid/mac-intel" },
+                    { "name": "pdm-0.2.0-linux-x86_64.deb", "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "size": 15, "download_url": "https://example.invalid/linux-deb" },
+                    { "name": "pdm-0.2.0-macos-aarch64.dmg", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "size": 16, "download_url": "https://example.invalid/mac-dmg" }
                 ]
             }"#,
         )
@@ -195,11 +201,11 @@ mod tests {
         );
         assert_eq!(
             select_asset(&manifest, "linux", "x86_64").unwrap().name,
-            "pdm-0.2.0-linux-x86_64"
+            "pdm-0.2.0-linux-x86_64.deb"
         );
         assert_eq!(
             select_asset(&manifest, "macos", "aarch64").unwrap().name,
-            "pdm-0.2.0-macos-aarch64"
+            "pdm-0.2.0-macos-aarch64.dmg"
         );
         assert_eq!(
             select_asset(&manifest, "macos", "x86_64").unwrap().name,
@@ -231,7 +237,7 @@ mod tests {
         let manifest = sample_manifest();
         let payload = signing_payload(&manifest);
         let lines: Vec<&str> = payload.lines().collect();
-        assert_eq!(lines.len(), 5);
+        assert_eq!(lines.len(), 7);
         let mut sorted = lines.to_vec();
         sorted.sort();
         assert_eq!(lines, sorted);

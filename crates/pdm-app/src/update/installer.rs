@@ -109,7 +109,13 @@ fn install_windows(staged: &StagedUpdate) -> Result<()> {
 #[cfg(not(windows))]
 fn install_unix(staged: &StagedUpdate) -> Result<()> {
     let lower = staged.asset_name.to_ascii_lowercase();
-    if lower.ends_with(".dmg") || lower.ends_with(".pkg") || lower.ends_with(".deb") {
+    if lower.ends_with(".deb") {
+        return install_deb(staged);
+    }
+    if lower.ends_with(".dmg") {
+        return install_dmg(staged);
+    }
+    if lower.ends_with(".pkg") {
         return Err(UpdateError::Install(
             "this asset type needs manual installation; download it from the releases page"
                 .to_string(),
@@ -129,6 +135,125 @@ fn install_unix(staged: &StagedUpdate) -> Result<()> {
             Err(err)
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn install_deb(staged: &StagedUpdate) -> Result<()> {
+    let status = std::process::Command::new("pkexec")
+        .args(["dpkg", "-i"])
+        .arg(&staged.path)
+        .status();
+    match status {
+        Ok(status) if status.success() => spawn_executable(Path::new("/usr/bin/pdm")),
+        Ok(_) => Err(UpdateError::Install(
+            "dpkg failed; install manually with: sudo dpkg -i <file>".to_string(),
+        )),
+        Err(err) => Err(UpdateError::Install(format!(
+            "could not run pkexec ({err}); install manually with: sudo dpkg -i {}",
+            staged.path.display()
+        ))),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn install_deb(staged: &StagedUpdate) -> Result<()> {
+    Err(UpdateError::Install(format!(
+        "install the .deb manually: sudo dpkg -i {}",
+        staged.path.display()
+    )))
+}
+
+#[cfg(target_os = "macos")]
+fn install_dmg(staged: &StagedUpdate) -> Result<()> {
+    let mount = mount_dmg(&staged.path)?;
+    let result = install_mounted_app(&mount);
+    let _ = std::process::Command::new("hdiutil")
+        .args(["detach"])
+        .arg(&mount)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    result
+}
+
+#[cfg(target_os = "macos")]
+fn mount_dmg(path: &Path) -> Result<PathBuf> {
+    let output = std::process::Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-plist"])
+        .arg(path)
+        .output()
+        .map_err(UpdateError::Io)?;
+    if !output.status.success() {
+        return Err(UpdateError::Install(
+            "could not mount the disk image".to_string(),
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(inner) = trimmed
+            .strip_prefix("<string>")
+            .and_then(|value| value.strip_suffix("</string>"))
+            && inner.starts_with("/Volumes/")
+            && Path::new(inner).exists()
+        {
+            return Ok(PathBuf::from(inner));
+        }
+    }
+    Err(UpdateError::Install(
+        "could not find the mounted volume".to_string(),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+fn install_mounted_app(mount: &Path) -> Result<()> {
+    let app_src = std::fs::read_dir(mount)
+        .map_err(UpdateError::Io)?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.extension().is_some_and(|ext| ext == "app") && path.is_dir()
+        })
+        .ok_or_else(|| UpdateError::Install("no .app bundle found in disk image".to_string()))?;
+    let app_name = app_src
+        .file_name()
+        .ok_or_else(|| UpdateError::Install("invalid app bundle name".to_string()))?;
+    let dest = Path::new("/Applications").join(app_name);
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest).map_err(UpdateError::Io)?;
+    }
+    copy_dir_all(&app_src, &dest)?;
+    spawn_executable(&dest.join("Contents/MacOS/pdm"))
+}
+
+#[cfg(target_os = "macos")]
+fn copy_dir_all(src: &Path, dest: &Path) -> Result<()> {
+    std::fs::create_dir_all(dest)?;
+    for entry in std::fs::read_dir(src).map_err(UpdateError::Io)? {
+        let entry = entry.map_err(UpdateError::Io)?;
+        let target = dest.join(entry.file_name());
+        let file_type = entry.file_type().map_err(UpdateError::Io)?;
+        if file_type.is_dir() {
+            copy_dir_all(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target).map_err(UpdateError::Io)?;
+        }
+        #[cfg(unix)]
+        {
+            if let Ok(metadata) = entry.metadata() {
+                let _ = std::fs::set_permissions(&target, metadata.permissions());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_dmg(staged: &StagedUpdate) -> Result<()> {
+    Err(UpdateError::Install(format!(
+        "install the disk image manually: {}",
+        staged.path.display()
+    )))
 }
 
 /// Remove `pdm-old-*.exe` backups left beside the executable by a previous

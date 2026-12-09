@@ -96,6 +96,71 @@ jobs:
             cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
             chmod +x "dist-assets/pdm-$version-$suffix"
           fi
+      - name: Package Debian installer
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          root="pkgroot"
+          mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" \
+            "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/pdm"
+          cp "target/${{ matrix.target }}/release/pdm" "$root/usr/bin/pdm"
+          chmod 755 "$root/usr/bin/pdm"
+          cp installer/pdm.desktop "$root/usr/share/applications/pdm.desktop"
+          cp crates/pdm-app/assets/icons/icon.png "$root/usr/share/icons/hicolor/256x256/apps/pdm.png"
+          cp LICENSE "$root/usr/share/doc/pdm/copyright"
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: pdm
+          Version: $version
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: PDM Contributors
+          Homepage: https://github.com/Ahaduzzamankhan/pdm
+          Description: PDM - Public Download Manager
+           A fast native desktop download manager with multi-connection
+           downloads, resume, queues and automatic updates.
+          EOF
+          dpkg-deb --root-owner-group --build "$root" "dist-assets/pdm-$version-linux-x86_64.deb"
+      - name: Package macOS DMG installer
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          suffix="${{ matrix.asset_suffix }}"
+          stage="dmg-stage"
+          app="$stage/PDM.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp "target/${{ matrix.target }}/release/pdm" "$app/Contents/MacOS/pdm"
+          chmod +x "$app/Contents/MacOS/pdm"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>PDM</string>
+            <key>CFBundleDisplayName</key><string>PDM</string>
+            <key>CFBundleIdentifier</key><string>app.pdm.desktop</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleExecutable</key><string>pdm</string>
+            <key>CFBundleIconFile</key><string>icon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>15.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          mkdir -p icon.iconset
+          for size in 16 32 64 128 256 512; do
+            sips -z $size $size crates/pdm-app/assets/icons/icon.png --out "icon.iconset/icon_${size}x${size}.png" >/dev/null
+          done
+          for size in 16 32 64 128 256; do
+            sips -z $((size * 2)) $((size * 2)) crates/pdm-app/assets/icons/icon.png --out "icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "PDM" -srcfolder "$stage" -ov -format UDZO "dist-assets/pdm-$version-$suffix.dmg"
       - name: Build Inno Setup installer
         if: runner.os == 'Windows'
         shell: pwsh

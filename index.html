@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDM — Public Download Manager</title>
+<meta name="description" content="PDM is a fast, native desktop download manager for Windows, Linux and macOS. Multi-connection downloads, resume, queues, speed limits and automatic updates.">
+<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAASG0lEQVR42u3dvW4b2RmAYV6CLkGNegK5AV7BgheggoAqFwHYqWXhSg0BwfVSnauAUK2CVQo1ZheoIxC4k2BJWEuIFTgTnsVsQi9kiqKG5Mz5ng94gE1246yHP+c1Oeeo1TK1mIOj6725zlx3blAazU0W3M4VADV1+6f3rNHC+1m3fI/b845voi707ble+YJIL5CpNw0goGn5Hjgo3xPbVgiT42I/tNADrBwGQ1Fgmrjg9+fGPq4HqOxrhXH53ioITK2+t++W33PNvFABNm5Wvud23U9gdrHo98oi9WIE2K1x+Z4sBszGFn6LPkADYsCKZar6Tn/k+3yAxt03MHLPgFn3I3537QPksavAVwRm6cK/X2498ad9gDw/FUjv8ftWPPPnj/m9QABi8PVA8IW/U55C5cUAEFNaAzpWRAs/AELAZPodv218ACzbRugegczu6h96YgOwoqFdA81f/Pvu6gdgzV0DfStpM7/nt48fgCrOEXB/gI/7AfC1gKnb4t/1cT8AG/5aoGvFrdef+t3dD8A2dwv4NKAG3/XPPBkB2LKZewN2t/j7rh+And8bYEXe7oE+7vAHoE47BRwg5EY/ANwgaKpc/AeeYADU3MCK7S5/AOwSML7vB8B9AWaVxb/t+34AGn5fQNuK7mY/ANwcaJYs/j1PGAAy07PCW/wBEAFmYfHve3IAkLm+Ff/HxX/kSQFAECMrv8UfABHgY38A8HWAG/4AwI2BFn8AEAFNP+THAw4A/9d1vC8AHDk2OLcf7GPxB4CfR8B+jj/S10/1A4CjF3+K4F5OATD2oALASsa5LP4DDyYAvMrAHf8AYGeAm/4AwE2B9Q4AN/0BwBtvCmza4j/0oAFAJYZNWfw7HiwAqFSnCfv9Zx4oAKjUrNbnA9jvDwDBzgew5Q8Agm0NLD/6t+UPADa/NXDPXf8AYFeAu/4BwK4AB/4AQOGAoM0s/n0PAgDsRN+NfwDghkA3/gGAGwI395P+XHgA2L19J/4BwJETAm37AwDbAisLgIkLDQC1MvGnfwDwKYA//QOATwHetvi3XVwAqLX2JgJg5MICQK2N7PsHAOcCOPUPAA6cDujMfwA48DMClgZAz8UEgEbpVREAUxcSABplausfANgSaOsfANgS+HIAuPkPABp6M6Cb/wDAzYArB8DYhQOARhuvs/ffhQOA5tvz8T8A+BrAx/8A4GsAH/8DQNyvAeb/UNeFAoCsdB3+AwBHDgV6LgBmLhQAZGXm7H8AOPKzAf4cAH0XCACy1Lf9DwBsB/TDfwDgIOoPB/L9PwAEvA/gwPG/AFCEOxZ4/l8OXRgAyNrwuQCYujAAkLXpcwHgwgBA5twACADRbwR0AyAABLwRcP4fBi4IAIQwWAyAiQsCACFM7AAAgMg7AVwMAAi2E2D+F3suBgCEspcCoONCAEAonRQAXRcCAELp2gIIABG3AgoAqLfT84dG8thB/QNg5EJAfTV1PHZQayOHAIEAEABwFPAwIAEAAkAAgAAABIAAgCABcOtCgAAQABDKrWOAQQAIAAhIAIAAEAAgAAABIABAAAACQACAAAAEgAAAAQAIAAEAAgAQAAIABAAgAAABAAgAQAAAAgAQAIAAAAQAIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIAEAAgAAQAIABAAAgAQACAABAAIAAAASAAQAAAAkAAgAAABIAAAAEACAABAAIAEAACAAQAIAA8diAAAAEACABAAAACABAAgAAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIABAAgAAQACABAAAgAEACAABAAIAAAASAAQAAAAkAAgAAABIDHDgQAIAAAAQAIAEAAAAIAEACAAAAEACAAAAEAAkAAAAIABIAAAAQACAABAAgAEAACABAAIAAEACAAQAAIABAAgAAQACAAAAEgAEAAAAJAAIAAAASAAAABAAgAAQACABAAAgAEACAAAAEACABAAAACABAAgAAABAAgAAABAAJAAAACAASAAAAEAAgAAQAIABAAAgAQACAABAAgAEAACAAQAC4CCAABAAIAEAACAAQAIAAEAAgAQAAIABAAgAAQACAAAAEgAEAAAAIAEACAAAAEACAAAAEACABAAAACABAAIAAEACAAQAAIAEAAgAAQAIAAAAEgAAABAAJAAAACAASAAAAEAAgAAQACABAAAgAEACAABAAIAEAACAAQAIAAEAAgAAABIABAAAACABAAgAAABAAgAAABAAgAQAAAAgAQACAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEAAgAQAAIABAAgAAQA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">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root, [data-theme="dark"] {
+    --bg: #262426;
+    --surface: #2e2a2e;
+    --sidebar: #2b282b;
+    --border: #403c40;
+    --text: #ece5d8;
+    --muted: #a79b8d;
+    --primary: #6ea8d8;
+    --primary-fg: #10151c;
+    --accent: #31465c;
+    --success: #8fae7c;
+    --warning: #d9a441;
+    --danger: #d96a57;
+    --shadow: rgba(0, 0, 0, .45);
+  }
+  [data-theme="light"] {
+    --bg: #e3dbc5;
+    --surface: #f0e8d2;
+    --sidebar: #dbd0b2;
+    --border: #c4b694;
+    --text: #2e2a23;
+    --muted: #6f6552;
+    --primary: #2f6db3;
+    --primary-fg: #ffffff;
+    --accent: #c3d3e2;
+    --success: #4e7a3a;
+    --warning: #a96e14;
+    --danger: #b3402e;
+    --shadow: rgba(60, 48, 20, .25);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 14.5px;
+    line-height: 1.6;
+    transition: background .18s ease, color .18s ease;
+  }
+  a { color: var(--primary); }
+  .mono { font-family: "Space Mono", ui-monospace, monospace; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---------- top bar (mirrors the app titlebar) ---------- */
+  header.topbar {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-in {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+  .brand img { width: 26px; height: 26px; border-radius: 6px; }
+  .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .02em; }
+  .brand .sub { color: var(--muted); font-size: 12.5px; }
+  .version-chip {
+    font-family: "Space Mono", monospace; font-size: 12px;
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 2px 10px; color: var(--muted); background: var(--surface);
+  }
+  .spacer { flex: 1; }
+  nav.links { display: flex; gap: 20px; font-size: 13.5px; }
+  nav.links a { color: var(--muted); text-decoration: none; }
+  nav.links a:hover { color: var(--text); }
+  .theme-btn {
+    width: 34px; height: 34px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); cursor: pointer; display: grid; place-items: center;
+  }
+  .theme-btn:hover { border-color: var(--primary); }
+  .theme-btn:focus-visible, a:focus-visible, button:focus-visible {
+    outline: 2px solid var(--primary); outline-offset: 2px;
+  }
+
+  /* ---------- hero ---------- */
+  .hero { text-align: center; padding: 72px 0 8px; }
+  .hero img.logo { width: 84px; height: 84px; border-radius: 18px; box-shadow: 0 12px 32px var(--shadow); }
+  h1 { font-size: 42px; margin: 22px 0 10px; letter-spacing: -.01em; }
+  .lede { color: var(--muted); max-width: 620px; margin: 0 auto; font-size: 16.5px; }
+  .downloads {
+    display: flex; flex-wrap: wrap; gap: 12px; justify-content: center;
+    margin: 34px 0 10px;
+  }
+  .dl-btn {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 12px 20px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    text-decoration: none; font-weight: 600; font-size: 14.5px;
+    transition: transform .12s ease, border-color .12s ease, background .12s ease;
+  }
+  .dl-btn:hover { border-color: var(--primary); transform: translateY(-1px); }
+  .dl-btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  .dl-btn.primary:hover { filter: brightness(1.07); }
+  .dl-btn .os { display: block; font-size: 11.5px; font-weight: 400; opacity: .8; font-family: "Space Mono", monospace; }
+  .dl-btn.recommended { box-shadow: 0 0 0 2px var(--primary) inset; }
+  .dl-btn.big { padding: 16px 30px; font-size: 16.5px; border-radius: 12px; }
+  .dl-other-label {
+    text-align: center; color: var(--muted); font-size: 11px;
+    letter-spacing: .14em; text-transform: uppercase; margin: 18px 0 6px;
+  }
+  .dl-others { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: center; }
+  .dl-others a {
+    color: var(--muted); font-size: 12.5px; text-decoration: none;
+    border-bottom: 1px dotted var(--border); padding-bottom: 1px;
+  }
+  .dl-others a:hover { color: var(--primary); border-bottom-color: var(--primary); }
+  .dl-note { color: var(--muted); font-size: 13px; }
+  .dl-note .mono { font-size: 12.5px; }
+
+  /* ---------- app preview mock ---------- */
+  .preview { margin: 44px auto 0; max-width: 920px; }
+  .window {
+    border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    background: var(--bg); box-shadow: 0 24px 64px var(--shadow);
+    text-align: left;
+  }
+  .win-titlebar {
+    display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 14px;
+    background: var(--sidebar); border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .win-titlebar img { width: 18px; height: 18px; border-radius: 4px; }
+  .win-titlebar .t { font-weight: 700; }
+  .win-titlebar .s { color: var(--muted); font-size: 11.5px; }
+  .win-controls { display: flex; margin-left: auto; height: 100%; }
+  .win-controls span { width: 44px; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+  .win-controls span.close:hover { background: var(--danger); color: #fff; }
+  .win-body { display: flex; min-height: 300px; }
+  .win-side {
+    width: 190px; flex-shrink: 0; background: var(--sidebar);
+    border-right: 1px solid var(--border); padding: 10px 8px;
+    font-size: 13px;
+  }
+  .win-side .sec { color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; padding: 8px 8px 4px; }
+  .win-side .item { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; color: var(--text); }
+  .win-side .item.active { background: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--primary); }
+  .win-side .count {
+    margin-left: auto; font-family: "Space Mono", monospace; font-size: 11px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 999px; padding: 0 7px; color: var(--muted);
+  }
+  .win-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .win-toolbar {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+    border-bottom: 1px solid var(--border); font-size: 12.5px; color: var(--muted);
+  }
+  .win-toolbar .search {
+    border: 1px solid var(--border); background: var(--surface); border-radius: 6px;
+    padding: 4px 10px; width: 190px; color: var(--muted);
+  }
+  .win-toolbar .add {
+    margin-left: auto; background: var(--primary); color: var(--primary-fg);
+    border-radius: 6px; padding: 5px 12px; font-weight: 700; font-size: 12.5px;
+  }
+  .row {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+    border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  .row.selected { background: var(--accent); }
+  .row .fname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .fmeta { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .grow { flex: 1; min-width: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .bar { width: 150px; height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; flex-shrink: 0; }
+  .bar i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+  .bar i.done { background: var(--success); }
+  .bar i.warn { background: var(--warning); }
+  .num { font-family: "Space Mono", monospace; font-size: 12px; text-align: right; white-space: nowrap; }
+  .num small { display: block; color: var(--muted); font-size: 10.5px; }
+  .win-statusbar {
+    display: flex; gap: 14px; align-items: center; padding: 7px 14px;
+    border-top: 1px solid var(--border); background: var(--sidebar);
+    font-family: "Space Mono", monospace; font-size: 11.5px; color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    .win-side { display: none; }
+    .bar { display: none; }
+    h1 { font-size: 32px; }
+    nav.links { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
+
+  /* ---------- sections ---------- */
+  section { padding: 64px 0 0; }
+  h2 { font-size: 24px; margin: 0 0 8px; }
+  .section-sub { color: var(--muted); margin: 0 0 26px; max-width: 640px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px;
+  }
+  .card .icon {
+    width: 36px; height: 36px; border-radius: 9px; background: var(--accent);
+    display: grid; place-items: center; color: var(--primary); margin-bottom: 12px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  kbd {
+    font-family: "Space Mono", monospace; font-size: 12px;
+    border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px;
+    background: var(--surface); padding: 1px 7px;
+  }
+  table.keys { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  table.keys td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  table.keys td:first-child { width: 220px; color: var(--muted); }
+  .reqs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .reqs .card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+  footer {
+    margin-top: 80px; border-top: 1px solid var(--border);
+    padding: 26px 0 40px; color: var(--muted); font-size: 13px;
+  }
+  .foot-in { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#top">
+      <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAASG0lEQVR42u3dvW4b2RmAYV6CLkGNegK5AV7BgheggoAqFwHYqWXhSg0BwfVSnauAUK2CVQo1ZheoIxC4k2BJWEuIFTgTnsVsQi9kiqKG5Mz5ng94gE1246yHP+c1Oeeo1TK1mIOj6725zlx3blAazU0W3M4VADV1+6f3rNHC+1m3fI/b845voi707ble+YJIL5CpNw0goGn5Hjgo3xPbVgiT42I/tNADrBwGQ1Fgmrjg9+fGPq4HqOxrhXH53ioITK2+t++W33PNvFABNm5Wvud23U9gdrHo98oi9WIE2K1x+Z4sBszGFn6LPkADYsCKZar6Tn/k+3yAxt03MHLPgFn3I3537QPksavAVwRm6cK/X2498ad9gDw/FUjv8ftWPPPnj/m9QABi8PVA8IW/U55C5cUAEFNaAzpWRAs/AELAZPodv218ACzbRugegczu6h96YgOwoqFdA81f/Pvu6gdgzV0DfStpM7/nt48fgCrOEXB/gI/7AfC1gKnb4t/1cT8AG/5aoGvFrdef+t3dD8A2dwv4NKAG3/XPPBkB2LKZewN2t/j7rh+And8bYEXe7oE+7vAHoE47BRwg5EY/ANwgaKpc/AeeYADU3MCK7S5/AOwSML7vB8B9AWaVxb/t+34AGn5fQNuK7mY/ANwcaJYs/j1PGAAy07PCW/wBEAFmYfHve3IAkLm+Ff/HxX/kSQFAECMrv8UfABHgY38A8HWAG/4AwI2BFn8AEAFNP+THAw4A/9d1vC8AHDk2OLcf7GPxB4CfR8B+jj/S10/1A4CjF3+K4F5OATD2oALASsa5LP4DDyYAvMrAHf8AYGeAm/4AwE2B9Q4AN/0BwBtvCmza4j/0oAFAJYZNWfw7HiwAqFSnCfv9Zx4oAKjUrNbnA9jvDwDBzgew5Q8Agm0NLD/6t+UPADa/NXDPXf8AYFeAu/4BwK4AB/4AQOGAoM0s/n0PAgDsRN+NfwDghkA3/gGAGwI395P+XHgA2L19J/4BwJETAm37AwDbAisLgIkLDQC1MvGnfwDwKYA//QOATwHetvi3XVwAqLX2JgJg5MICQK2N7PsHAOcCOPUPAA6cDujMfwA48DMClgZAz8UEgEbpVREAUxcSABplausfANgSaOsfANgS+HIAuPkPABp6M6Cb/wDAzYArB8DYhQOARhuvs/ffhQOA5tvz8T8A+BrAx/8A4GsAH/8DQNyvAeb/UNeFAoCsdB3+AwBHDgV6LgBmLhQAZGXm7H8AOPKzAf4cAH0XCACy1Lf9DwBsB/TDfwDgIOoPB/L9PwAEvA/gwPG/AFCEOxZ4/l8OXRgAyNrwuQCYujAAkLXpcwHgwgBA5twACADRbwR0AyAABLwRcP4fBi4IAIQwWAyAiQsCACFM7AAAgMg7AVwMAAi2E2D+F3suBgCEspcCoONCAEAonRQAXRcCAELp2gIIABG3AgoAqLfT84dG8thB/QNg5EJAfTV1PHZQayOHAIEAEABwFPAwIAEAAkAAgAAABIAAgCABcOtCgAAQABDKrWOAQQAIAAhIAIAAEAAgAAABIABAAAACQACAAAAEgAAAAQAIAAEAAgAQAAIABAAgAAABAAgAQAAAAgAQAIAAAAQAIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIAEAAgAAQAIABAAAgAQACAABAAIAAAASAAQAAAAkAAgAAABIAAAAEACAABAAIAEAACAAQAIAA8diAAAAEACABAAAACABAAgAAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIABAAgAAQACABAAAgAEACAABAAIAAAASAAQAAAAkAAgAAABIDHDgQAIAAAAQAIAEAAAAIAEACAAAAEACAAAAEAAkAAAAIABIAAAAQACAABAAgAEAACABAAIAAEACAAQAAIABAAgAAQACAAAAEgAEAAAAJAAIAAAASAAAABAAgAAQACABAAAgAEACAAAAEACABAAAACABAAgAAABAAgAAABAAJAAAACAASAAAAEAAgAAQAIABAAAgAQACAABAAgAEAACAAQAC4CCAABAAIAEAACAAQAIAAEAAgAQAAIABAAgAAQACAAAAEgAEAAAAIAEACAAAAEACAAAAEACABAAAACABAAIAAEACAAQAAIAEAAgAAQAIAAAAEgAAABAAJAAAACAASAAAAEAAgAAQACABAAAgAEACAABAAIAEAACAAQAIAAEAAgAAABIABAAAACABAAgAAABAAgAAABAAgAQAAAAgAQACAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEAAgAQAAIABAAgAAQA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" alt="PDM icon">
+      <span class="name">PDM</span>
+      <span class="sub">Public Download Manager</span>
+    </a>
+    <span class="version-chip" id="version-chip">v—</span>
+    <div class="spacer"></div>
+    <nav class="links" aria-label="Page">
+      <a href="#features">Features</a>
+      <a href="#shortcuts">Shortcuts</a>
+      <a href="#requirements">Requirements</a>
+      <a href="https://github.com/Ahaduzzamankhan/pdm" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <button class="theme-btn" id="theme-toggle" aria-label="Toggle light or dark theme" title="Toggle theme">
+      <svg id="theme-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      <svg id="theme-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="wrap" id="top">
+  <div class="hero">
+    <img class="logo" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAASG0lEQVR42u3dvW4b2RmAYV6CLkGNegK5AV7BgheggoAqFwHYqWXhSg0BwfVSnauAUK2CVQo1ZheoIxC4k2BJWEuIFTgTnsVsQi9kiqKG5Mz5ng94gE1246yHP+c1Oeeo1TK1mIOj6725zlx3blAazU0W3M4VADV1+6f3rNHC+1m3fI/b845voi707ble+YJIL5CpNw0goGn5Hjgo3xPbVgiT42I/tNADrBwGQ1Fgmrjg9+fGPq4HqOxrhXH53ioITK2+t++W33PNvFABNm5Wvud23U9gdrHo98oi9WIE2K1x+Z4sBszGFn6LPkADYsCKZar6Tn/k+3yAxt03MHLPgFn3I3537QPksavAVwRm6cK/X2498ad9gDw/FUjv8ftWPPPnj/m9QABi8PVA8IW/U55C5cUAEFNaAzpWRAs/AELAZPodv218ACzbRugegczu6h96YgOwoqFdA81f/Pvu6gdgzV0DfStpM7/nt48fgCrOEXB/gI/7AfC1gKnb4t/1cT8AG/5aoGvFrdef+t3dD8A2dwv4NKAG3/XPPBkB2LKZewN2t/j7rh+And8bYEXe7oE+7vAHoE47BRwg5EY/ANwgaKpc/AeeYADU3MCK7S5/AOwSML7vB8B9AWaVxb/t+34AGn5fQNuK7mY/ANwcaJYs/j1PGAAy07PCW/wBEAFmYfHve3IAkLm+Ff/HxX/kSQFAECMrv8UfABHgY38A8HWAG/4AwI2BFn8AEAFNP+THAw4A/9d1vC8AHDk2OLcf7GPxB4CfR8B+jj/S10/1A4CjF3+K4F5OATD2oALASsa5LP4DDyYAvMrAHf8AYGeAm/4AwE2B9Q4AN/0BwBtvCmza4j/0oAFAJYZNWfw7HiwAqFSnCfv9Zx4oAKjUrNbnA9jvDwDBzgew5Q8Agm0NLD/6t+UPADa/NXDPXf8AYFeAu/4BwK4AB/4AQOGAoM0s/n0PAgDsRN+NfwDghkA3/gGAGwI395P+XHgA2L19J/4BwJETAm37AwDbAisLgIkLDQC1MvGnfwDwKYA//QOATwHetvi3XVwAqLX2JgJg5MICQK2N7PsHAOcCOPUPAA6cDujMfwA48DMClgZAz8UEgEbpVREAUxcSABplausfANgSaOsfANgS+HIAuPkPABp6M6Cb/wDAzYArB8DYhQOARhuvs/ffhQOA5tvz8T8A+BrAx/8A4GsAH/8DQNyvAeb/UNeFAoCsdB3+AwBHDgV6LgBmLhQAZGXm7H8AOPKzAf4cAH0XCACy1Lf9DwBsB/TDfwDgIOoPB/L9PwAEvA/gwPG/AFCEOxZ4/l8OXRgAyNrwuQCYujAAkLXpcwHgwgBA5twACADRbwR0AyAABLwRcP4fBi4IAIQwWAyAiQsCACFM7AAAgMg7AVwMAAi2E2D+F3suBgCEspcCoONCAEAonRQAXRcCAELp2gIIABG3AgoAqLfT84dG8thB/QNg5EJAfTV1PHZQayOHAIEAEABwFPAwIAEAAkAAgAAABIAAgCABcOtCgAAQABDKrWOAQQAIAAhIAIAAEAAgAAABIABAAAACQACAAAAEgAAAAQAIAAEAAgAQAAIABAAgAAABAAgAQAAAAgAQAIAAAAQAIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIAEAAgAAQAIABAAAgAQACAABAAIAAAASAAQAAAAkAAgAAABIAAAAEACAABAAIAEAACAAQAIAA8diAAAAEACABAAAACABAAgAAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIABAAgAAQACABAAAgAEACAABAAIAAAASAAQAAAAkAAgAAABIDHDgQAIAAAAQAIAEAAAAIAEACAAAAEACAAAAEAAkAAAAIABIAAAAQACAABAAgAEAACABAAIAAEACAAQAAIABAAgAAQACAAAAEgAEAAAAJAAIAAAASAAAABAAgAAQACABAAAgAEACAAAAEACABAAAACABAAgAAABAAgAAABAAJAAAACAASAAAAEAAgAAQAIABAAAgAQACAABAAgAEAACAAQAC4CCAABAAIAEAACAAQAIAAEAAgAQAAIABAAgAAQACAAAAEgAEAAAAIAEACAAAAEACAAAAEACABAAAACABAAIAAEACAAQAAIAEAAgAAQAIAAAAEgAAABAAJAAAACAASAAAAEAAgAAQACABAAAgAEACAABAAIAEAACAAQAIAAEAAgAAABIABAAAACABAAgAAABAAgAAABAAgAQAAAAgAQACAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEAAgAQAAIABAAgAAQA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" alt="PDM app icon">
+    <h1>Downloads, handled properly.</h1>
+    <p class="lede">
+      PDM is a fast native desktop download manager. It splits files across multiple
+      connections, resumes exactly where it stopped, and keeps your queue, history
+      and settings in one compact window — on Windows, Linux and macOS.
+    </p>
+    <div class="downloads" role="group" aria-label="Download PDM">
+      <a class="dl-btn primary big" id="dl-primary" href="https://github.com/Ahaduzzamankhan/pdm/releases/latest">
+        <span><span id="dl-primary-label">Download PDM</span><span class="os" id="dl-primary-sub">Windows · Linux · macOS</span></span>
+      </a>
+    </div>
+    <p class="dl-other-label" id="dl-other-label" hidden>Other platforms</p>
+    <div class="dl-others" id="dl-others"></div>
+    <p class="dl-note">
+      <span id="release-note">Latest release on GitHub</span> ·
+      <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest" target="_blank" rel="noopener">all releases</a> ·
+      <span class="mono" id="os-hint"></span>
+    </p>
+  </div>
+
+  <div class="preview" aria-hidden="true">
+    <div class="window">
+      <div class="win-titlebar">
+        <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAASG0lEQVR42u3dvW4b2RmAYV6CLkGNegK5AV7BgheggoAqFwHYqWXhSg0BwfVSnauAUK2CVQo1ZheoIxC4k2BJWEuIFTgTnsVsQi9kiqKG5Mz5ng94gE1246yHP+c1Oeeo1TK1mIOj6725zlx3blAazU0W3M4VADV1+6f3rNHC+1m3fI/b845voi707ble+YJIL5CpNw0goGn5Hjgo3xPbVgiT42I/tNADrBwGQ1Fgmrjg9+fGPq4HqOxrhXH53ioITK2+t++W33PNvFABNm5Wvud23U9gdrHo98oi9WIE2K1x+Z4sBszGFn6LPkADYsCKZar6Tn/k+3yAxt03MHLPgFn3I3537QPksavAVwRm6cK/X2498ad9gDw/FUjv8ftWPPPnj/m9QABi8PVA8IW/U55C5cUAEFNaAzpWRAs/AELAZPodv218ACzbRugegczu6h96YgOwoqFdA81f/Pvu6gdgzV0DfStpM7/nt48fgCrOEXB/gI/7AfC1gKnb4t/1cT8AG/5aoGvFrdef+t3dD8A2dwv4NKAG3/XPPBkB2LKZewN2t/j7rh+And8bYEXe7oE+7vAHoE47BRwg5EY/ANwgaKpc/AeeYADU3MCK7S5/AOwSML7vB8B9AWaVxb/t+34AGn5fQNuK7mY/ANwcaJYs/j1PGAAy07PCW/wBEAFmYfHve3IAkLm+Ff/HxX/kSQFAECMrv8UfABHgY38A8HWAG/4AwI2BFn8AEAFNP+THAw4A/9d1vC8AHDk2OLcf7GPxB4CfR8B+jj/S10/1A4CjF3+K4F5OATD2oALASsa5LP4DDyYAvMrAHf8AYGeAm/4AwE2B9Q4AN/0BwBtvCmza4j/0oAFAJYZNWfw7HiwAqFSnCfv9Zx4oAKjUrNbnA9jvDwDBzgew5Q8Agm0NLD/6t+UPADa/NXDPXf8AYFeAu/4BwK4AB/4AQOGAoM0s/n0PAgDsRN+NfwDghkA3/gGAGwI395P+XHgA2L19J/4BwJETAm37AwDbAisLgIkLDQC1MvGnfwDwKYA//QOATwHetvi3XVwAqLX2JgJg5MICQK2N7PsHAOcCOPUPAA6cDujMfwA48DMClgZAz8UEgEbpVREAUxcSABplausfANgSaOsfANgS+HIAuPkPABp6M6Cb/wDAzYArB8DYhQOARhuvs/ffhQOA5tvz8T8A+BrAx/8A4GsAH/8DQNyvAeb/UNeFAoCsdB3+AwBHDgV6LgBmLhQAZGXm7H8AOPKzAf4cAH0XCACy1Lf9DwBsB/TDfwDgIOoPB/L9PwAEvA/gwPG/AFCEOxZ4/l8OXRgAyNrwuQCYujAAkLXpcwHgwgBA5twACADRbwR0AyAABLwRcP4fBi4IAIQwWAyAiQsCACFM7AAAgMg7AVwMAAi2E2D+F3suBgCEspcCoONCAEAonRQAXRcCAELp2gIIABG3AgoAqLfT84dG8thB/QNg5EJAfTV1PHZQayOHAIEAEABwFPAwIAEAAkAAgAAABIAAgCABcOtCgAAQABDKrWOAQQAIAAhIAIAAEAAgAAABIABAAAACQACAAAAEgAAAAQAIAAEAAgAQAAIABAAgAAABAAgAQAAAAgAQAIAAAAQAIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIAEAAgAAQAIABAAAgAQACAABAAIAAAASAAQAAAAkAAgAAABIAAAAEACAABAAIAEAACAAQAIAA8diAAAAEACABAAAACABAAgAAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEACAAQAAIABAAgAAQACABAAAgAEACAABAAIAAAASAAQAAAAkAAgAAABIDHDgQAIAAAAQAIAEAAAAIAEACAAAAEACAAAAEAAkAAAAIABIAAAAQACAABAAgAEAACABAAIAAEACAAQAAIABAAgAAQACAAAAEgAEAAAAJAAIAAAASAAAABAAgAAQACABAAAgAEACAAAAEACABAAAACABAAgAAABAAgAAABAAJAAAACAASAAAAEAAgAAQAIABAAAgAQACAABAAgAEAACAAQAC4CCAABAAIAEAACAAQAIAAEAAgAQAAIABAAgAAQACAAAAEgAEAAAAIAEACAAAAEACAAAAEACABAAAACABAAIAAEACAAQAAIAEAAgAAQAIAAAAEgAAABAAJAAAACAASAAAAEAAgAAQACABAAAgAEACAABAAIAEAACAAQAIAAEAAgAAABIABAAAACABAAgAAABAAgAAABAAgAQAAAAgAQACAABAAgAEAACABAAIAAEACAAAABIAAAAQACQAAAAgAEgAAABAAIAAEAAgAQAAIABAAgAAQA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" alt="">
+        <span class="t">PDM</span><span class="s">Public Download Manager</span>
+        <div class="win-controls"><span>—</span><span>▢</span><span class="close">✕</span></div>
+      </div>
+      <div class="win-body">
+        <div class="win-side">
+          <div class="sec">LIBRARY</div>
+          <div class="item active">⇩ All Downloads <span class="count">4</span></div>
+          <div class="item">⇩ Downloading <span class="count">1</span></div>
+          <div class="item">≣ Queues <span class="count">1</span></div>
+          <div class="item">❚❚ Paused <span class="count">1</span></div>
+          <div class="item">✓ Completed <span class="count">1</span></div>
+          <div class="sec">CATEGORIES</div>
+          <div class="item">◆ Video <span class="count">2</span></div>
+          <div class="item">◆ Compressed <span class="count">1</span></div>
+          <div class="item">◆ Programs <span class="count">1</span></div>
+          <div class="sec"></div>
+          <div class="item">◷ History</div>
+          <div class="item">⚙ Settings</div>
+        </div>
+        <div class="win-main">
+          <div class="win-toolbar">
+            <span class="search">Search downloads…</span>
+            <span>❚❚ Pause</span><span>▷ Resume</span><span>■ Cancel</span>
+            <span class="add">+ Add download</span>
+          </div>
+          <div class="row selected">
+            <span class="grow"><span class="fname">ubuntu-24.04-live-server.iso</span><br><span class="fmeta">/home/user/Downloads/PDM</span></span>
+            <span class="dot" style="background:var(--primary)"></span><span>Downloading</span>
+            <span class="bar"><i style="width:64%"></i></span>
+            <span class="num">64%<small>2.9 GB / 4.5 GB</small></span>
+            <span class="num">18.4 MB/s<small>1m 48s left</small></span>
+          </div>
+          <div class="row">
+            <span class="grow"><span class="fname">design-system-assets.zip</span><br><span class="fmeta">Waiting in queue</span></span>
+            <span class="dot" style="background:var(--muted)"></span><span>Queued</span>
+            <span class="bar"><i style="width:0%"></i></span>
+            <span class="num">0%<small>0 B / 212 MB</small></span>
+            <span class="num">—<small>—</small></span>
+          </div>
+          <div class="row">
+            <span class="grow"><span class="fname">rust-1.100-x86_64-pc-windows-msvc.msi</span><br><span class="fmeta">Paused at 41%</span></span>
+            <span class="dot" style="background:var(--warning)"></span><span>Paused</span>
+            <span class="bar"><i class="warn" style="width:41%"></i></span>
+            <span class="num">41%<small>402 MB / 980 MB</small></span>
+            <span class="num">—<small>—</small></span>
+          </div>
+          <div class="row">
+            <span class="grow"><span class="fname">spec-sheet.pdf</span><br><span class="fmeta">Completed</span></span>
+            <span class="dot" style="background:var(--success)"></span><span>Completed</span>
+            <span class="bar"><i class="done" style="width:100%"></i></span>
+            <span class="num">100%<small>8.2 MB / 8.2 MB</small></span>
+            <span class="num">—<small>done</small></span>
+          </div>
+          <div class="win-statusbar">
+            <span>● 1 active · 18.4 MB/s · queue 1 pending / 1 running (max 3) · limit unlimited</span>
+            <span style="margin-left:auto">1 selected</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <h2>Built for real downloads</h2>
+    <p class="section-sub">Everything runs locally in a native Rust engine — no browser frame, no tracking, no account.</p>
+    <div class="grid">
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></div>
+        <h3>Multi-connection engine</h3>
+        <p>Files are split across parallel ranged connections with dynamic segment claiming, so uneven servers still saturate your link. Servers without ranges get a single safe stream.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></div>
+        <h3>Resume after anything</h3>
+        <p>Progress is checkpointed to SQLite with a full segment map. Pause, crash, or reboot — resume picks up byte-exactly where it left off, and partial data never masquerades as a finished file.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></div>
+        <h3>Queue, schedule, budget</h3>
+        <p>A concurrency-limited queue with scheduled start times and a shared connection budget, so parallel downloads never oversubscribe your network.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m12 6 3 4.5 2 1.5-1 2-4-2-4 2-1-2 2-1.5Z"/><path d="M12 12 12 14"/></svg></div>
+        <h3>Speed limit &amp; retries</h3>
+        <p>Optional global speed limit with a shared token bucket, exponential backoff with jitter for transient errors, and Retry-After handling for HTTP 429/503.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Verified &amp; safe files</h3>
+        <p>Strict range validation, content-length checks before finishing, and PDM never overwrites an existing file silently — a free name is chosen instead.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v-8"/><path d="m8 9 4-4 4 4"/><path d="M3 17v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2"/></svg></div>
+        <h3>Tray resident</h3>
+        <p>Close the window and PDM stays in the system tray with live stats and pause/resume controls in its menu — downloads keep running while you work.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Automatic updates</h3>
+        <p>PDM checks GitHub Releases on startup (daily cache, never auto-installs). Updates are SHA-256 verified — and signature-verified when the release is signed — before anything is installed.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7.2 7.2 0 0 1 9.5 7h5A7.2 7.2 0 0 1 20 14.9"/><path d="m8.5 16 4 2.5 4-2.5"/><path d="M12 18.5v-14"/></svg></div>
+        <h3>Keyboard-first</h3>
+        <p>Add, search, pause, remove and inspect without touching the mouse. Search, filters, sorting and multi-select with range selection are built in.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="shortcuts">
+    <h2>Keyboard shortcuts</h2>
+    <p class="section-sub">Use <kbd>Ctrl</kbd> on Windows/Linux and <kbd>⌘</kbd> on macOS where shown.</p>
+    <table class="keys">
+      <tr><td><kbd>Ctrl+N</kbd></td><td>Add download</td></tr>
+      <tr><td><kbd>Ctrl+F</kbd></td><td>Search downloads</td></tr>
+      <tr><td><kbd>Ctrl+P</kbd></td><td>Pause selected</td></tr>
+      <tr><td><kbd>Delete</kbd></td><td>Remove selected (asks about deleting files)</td></tr>
+      <tr><td><kbd>Ctrl+A</kbd></td><td>Select all visible</td></tr>
+      <tr><td><kbd>Ctrl+I</kbd></td><td>Toggle details panel</td></tr>
+      <tr><td><kbd>Ctrl+,</kbd></td><td>Settings</td></tr>
+      <tr><td><kbd>F5</kbd></td><td>Refresh</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Close dialog / panel</td></tr>
+    </table>
+  </section>
+
+  <section id="requirements">
+    <h2>Requirements</h2>
+    <p class="section-sub">Native GPUI binaries — no runtime to install.</p>
+    <div class="reqs">
+      <div class="card">
+        <h3>Windows</h3>
+        <ul>
+          <li>Windows 10 or 11, 64-bit (x86_64)</li>
+          <li>Installer (<span class="mono">PDM-Setup-*.exe</span>) or portable <span class="mono">pdm-*.exe</span></li>
+          <li>Per-user install, no admin rights required</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Linux</h3>
+        <ul>
+          <li>x86_64, Wayland or X11 desktop</li>
+          <li>Single static binary — <span class="mono">chmod +x</span> and run</li>
+          <li>Tray needs a StatusNotifier/AppIndicator host</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>macOS</h3>
+        <ul>
+          <li>macOS 15 or newer</li>
+          <li>Apple silicon (aarch64) or Intel (x86_64) builds</li>
+          <li>Unsigned build — right-click → Open on first launch if needed</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-in">
+    <span>PDM — Public Download Manager</span>
+    <span class="mono" id="foot-version"></span>
+    <span class="spacer"></span>
+    <a href="https://github.com/Ahaduzzamankhan/pdm" target="_blank" rel="noopener">Source on GitHub</a>
+    <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest" target="_blank" rel="noopener">Releases</a>
+    <span>MIT License</span>
+  </div>
+</footer>
+
+<script>
+  // Theme: stored choice wins, otherwise follow the OS.
+  (function () {
+    var root = document.documentElement;
+    var stored = null;
+    try { stored = localStorage.getItem("pdm-theme"); } catch (e) {}
+    var initial = stored || (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    function apply(theme) {
+      root.setAttribute("data-theme", theme);
+      document.getElementById("theme-icon-moon").style.display = theme === "dark" ? "" : "none";
+      document.getElementById("theme-icon-sun").style.display = theme === "dark" ? "none" : "";
+    }
+    apply(initial);
+    document.getElementById("theme-toggle").addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      try { localStorage.setItem("pdm-theme", next); } catch (e) {}
+      apply(next);
+    });
+  })();
+
+  // Detect the visitor's OS/arch, show only that platform's download as the
+  // primary button (direct asset URL — the file downloads in-page), and list
+  // the remaining platforms as small links underneath.
+  (function () {
+    var repo = "Ahaduzzamankhan/pdm";
+    var RELEASES = "https://github.com/" + repo + "/releases/latest";
+    var releaseData = null;
+    var arch = null;
+
+    function detectOs() {
+      var ua = navigator.userAgent || "";
+      var platform = (navigator.platform || "").toLowerCase();
+      if (/win/i.test(platform) || /windows/i.test(ua)) return "windows";
+      if (/mac/i.test(platform) || /macintosh|mac os x/i.test(ua)) return "macos";
+      if (/linux/i.test(platform) || /linux/i.test(ua)) return "linux";
+      return null;
+    }
+    var os = detectOs();
+
+    function fmtSize(bytes) {
+      if (!bytes) return "";
+      var units = ["B", "KB", "MB", "GB"];
+      var value = bytes, i = 0;
+      while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+      return " · " + value.toFixed(value >= 100 || i === 0 ? 0 : 1) + " " + units[i];
+    }
+
+    function render() {
+      var assets = (releaseData && releaseData.assets) || [];
+      var find = function (t) { return assets.find(t) || null; };
+      var byKey = {
+        windowsSetup: find(function (a) { return /windows/i.test(a.name) && /setup/i.test(a.name); }),
+        windowsPortable: find(function (a) { return /windows/i.test(a.name) && /x86_64/i.test(a.name) && /\.exe$/i.test(a.name) && !/setup/i.test(a.name); }),
+        linux: find(function (a) { return /linux/i.test(a.name) && /\.deb$/i.test(a.name); }) ||
+          find(function (a) { return /linux/i.test(a.name) && /x86_64/i.test(a.name); }),
+        macosArm: find(function (a) { return /macos/i.test(a.name) && /aarch64/i.test(a.name) && /\.dmg$/i.test(a.name); }) ||
+          find(function (a) { return /macos/i.test(a.name) && /aarch64/i.test(a.name); }),
+        macosIntel: find(function (a) { return /macos/i.test(a.name) && /x86_64/i.test(a.name); })
+      };
+      var primary = document.getElementById("dl-primary");
+      var primaryLabel = document.getElementById("dl-primary-label");
+      var primarySub = document.getElementById("dl-primary-sub");
+      var others = document.getElementById("dl-others");
+      var othersLabel = document.getElementById("dl-other-label");
+      others.textContent = "";
+
+      var primaryAsset = null;
+      var primaryText = "Download PDM";
+      var primaryDetail = "Windows · Linux · macOS";
+      var otherLinks = [];
+      function addOther(label, asset) { otherLinks.push({ label: label, asset: asset }); }
+
+      if (os === "linux") {
+        primaryAsset = byKey.linux;
+        primaryText = "Download for Linux";
+        primaryDetail = (primaryAsset && /\.deb$/i.test(primaryAsset.name) ? "Debian package · x86_64" : "Binary · x86_64 · chmod +x") + (primaryAsset ? fmtSize(primaryAsset.size) : "");
+        addOther("Windows installer", byKey.windowsSetup);
+        addOther("Windows portable", byKey.windowsPortable);
+        addOther("macOS (Apple silicon)", byKey.macosArm);
+        addOther("macOS (Intel)", byKey.macosIntel);
+      } else if (os === "macos") {
+        var intel = arch === "x86_64";
+        primaryAsset = intel ? (byKey.macosIntel || byKey.macosArm) : (byKey.macosArm || byKey.macosIntel);
+        primaryText = "Download for macOS";
+        primaryDetail = (intel ? "Intel · x86_64" : "Apple silicon · ARM64") + (primaryAsset ? fmtSize(primaryAsset.size) : "");
+        addOther(intel ? "macOS (Apple silicon)" : "macOS (Intel)", intel ? byKey.macosArm : byKey.macosIntel);
+        addOther("Windows installer", byKey.windowsSetup);
+        addOther("Linux", byKey.linux);
+      } else {
+        // Windows, and the safe default for unknown platforms.
+        primaryAsset = byKey.windowsSetup || byKey.windowsPortable;
+        primaryText = "Download for Windows";
+        primaryDetail = "Setup installer · x86_64" + (primaryAsset ? fmtSize(primaryAsset.size) : "");
+        if (byKey.windowsPortable && byKey.windowsPortable !== primaryAsset) {
+          addOther("Windows portable", byKey.windowsPortable);
+        }
+        addOther("Linux", byKey.linux);
+        addOther("macOS (Apple silicon)", byKey.macosArm);
+        addOther("macOS (Intel)", byKey.macosIntel);
+      }
+
+      // Direct asset URL: clicking downloads the file in this page.
+      primary.href = primaryAsset ? primaryAsset.browser_download_url : RELEASES;
+      primaryLabel.textContent = primaryText;
+      primarySub.textContent = primaryDetail;
+
+      var hint = document.getElementById("os-hint");
+      if (hint && os) hint.textContent = "detected: " + os + (arch ? " / " + arch : "");
+
+      var visible = otherLinks.filter(function (entry) {
+        return entry.asset && entry.asset !== primaryAsset;
+      });
+      if (visible.length) {
+        othersLabel.hidden = false;
+        visible.forEach(function (entry) {
+          var a = document.createElement("a");
+          a.href = entry.asset.browser_download_url;
+          a.textContent = entry.label + fmtSize(entry.asset.size);
+          others.appendChild(a);
+        });
+      } else {
+        othersLabel.hidden = true;
+      }
+    }
+
+    render();
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (data) {
+        arch = data.architecture === "x86" ? "x86_64" : data.architecture === "arm" ? "aarch64" : null;
+        render();
+      }).catch(function () {});
+    }
+    fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+      headers: { "Accept": "application/vnd.github+json" }
+    }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function (release) {
+      releaseData = release;
+      var tag = release.tag_name || "";
+      if (tag) {
+        document.getElementById("version-chip").textContent = tag;
+        document.getElementById("foot-version").textContent = tag;
+        document.getElementById("release-note").textContent = "Latest: " + tag;
+      }
+      render();
+    }).catch(function () { /* keep fallback links to the releases page */ });
+  })();
+</script>
+</body>
+</html>
