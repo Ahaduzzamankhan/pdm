@@ -177,6 +177,12 @@ pub struct HttpClient {
 impl HttpClient {
     pub fn new(config: &HttpClientConfig) -> Result<Self> {
         let client = Client::builder()
+            // Segmented downloads need one TCP connection per range request.
+            // HTTP/2 would multiplex them onto a single connection, putting
+            // every stream behind the same per-connection server throttle —
+            // exactly the browser's speed. HTTP/1.1 keeps ranges parallel
+            // on separate connections (the IDM model).
+            .http1_only()
             .user_agent(config.user_agent.clone())
             .connect_timeout(config.connect_timeout)
             .read_timeout(config.read_timeout)
