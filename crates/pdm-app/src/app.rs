@@ -4267,7 +4267,7 @@ impl PdmApp {
             .bg(palette.background)
             .shadow_lg();
 
-        let mut item_row = |menu: Div,
+        let item_row = |menu: Div,
                             label: &'static str,
                             icon: AssetIcon,
                             danger: bool,
