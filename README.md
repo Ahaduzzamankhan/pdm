@@ -1,27 +1,21 @@
 # PDM — Public Download Manager
 
-PDM is a Windows-first desktop download manager. It splits a file across several
-HTTP connections, keeps partial data safe on disk, and resumes after a pause or
-a crash. The interface is a dense, native-looking desktop window, not a web page
-in a frame.
-
-Built with Rust, Tauri 2 and Svelte 5.
+PDM is a cross-platform desktop download manager. It splits a file across
+several HTTP connections, keeps partial data safe on disk, and resumes after
+a pause or a crash. The interface is a dense, native desktop window built
+with GPUI (Rust), not a web page in a frame.
 
 > Status: early development (0.1.0). The core download path works, but expect
-> changes to the database schema and the IPC surface.
+> changes to the database schema and the service surface.
 
 ## Features
 
 - Multi-connection downloads over HTTP/HTTPS, using `Range` requests when the
   server supports them and exactly one stream when it does not.
-- Adaptive connection control exists in the engine, but it is off by default:
-  every measured run tied a fixed count at best (see Performance).
 - A total connection budget across all running downloads, so three parallel
   downloads cannot open three times the per-file maximum.
-- Closing the window while a download runs keeps PDM in the system tray and
-  the transfer going. The tray menu shows the window again or quits.
-- Pause, resume and cancel. Partial data lives in a `<file>.pdm-part` file, so a
-  pause never loses bytes.
+- Pause, resume and cancel. Partial data lives in a `<file>.pdm-part` file,
+  so a pause never loses bytes.
 - Crash recovery: downloads that were active when the app closed come back as
   paused and can be resumed.
 - Retry with exponential backoff and jitter for temporary network and server
@@ -35,169 +29,90 @@ Built with Rust, Tauri 2 and Svelte 5.
 - Never overwrites an existing file silently.
 - SQLite storage for downloads, segments, queue, history, settings and
   categories.
-- Search, filters, sorting, multi-select, resizable columns and a details panel
-  with per-partition progress.
-- Light and dark themes.
+- Search, filters, sorting, multi-select with range selection, a details
+  panel with per-partition progress, and an Add URL dialog with server probe.
+- Light and dark themes (system, light, or dark).
+- Keyboard shortcuts: `Ctrl/Cmd+N` add download, `Ctrl/Cmd+F` search,
+  `Ctrl/Cmd+,` settings, `Ctrl+P` pause, `Delete` remove, `Ctrl+A` select
+  visible, `Ctrl+I` details, `F5` refresh, `Esc` close dialog.
 
-## Tech stack
+## Architecture
 
-| Layer      | Choice                                  |
-| ---------- | --------------------------------------- |
-| Shell      | Tauri 2 (WebView2 on Windows)           |
-| Backend    | Rust, Tokio, Reqwest, SQLx, Serde       |
-| Frontend   | Svelte 5, TypeScript, Vite              |
-| Icons      | Lucide                                  |
-| Storage    | SQLite (WAL)                            |
+| Layer        | Choice                                                        |
+| ------------ | ------------------------------------------------------------- |
+| Shell        | GPUI via [`gpui-kit`](https://crates.io/crates/gpui-kit) 0.13 |
+| Backend      | Rust, Tokio, Reqwest, SQLx, Serde                             |
+| Icons        | Lucide (bundled by GPUI Kit assets)                           |
+| Storage      | SQLite (WAL)                                                  |
 
-The download engine is a separate crate (`crates/download-engine`) with no Tauri
-dependency, so it can be tested and reused on its own.
+The download engine is a separate crate (`crates/download-engine`) with no
+UI dependency, so it can be tested and reused on its own. The GPUI
+application (`crates/pdm-app`) owns the window, a background service thread
+(Tokio runtime owning the database, queue scheduler and engine), and a
+channel-based command/event bridge: the view sends commands, the service
+replies with snapshots, and engine progress events are coalesced into
+repaints by a 120 ms timer drain before reaching the UI thread.
+
+The legacy Tauri/Svelte shell under `src/` and `src-tauri/` is excluded
+from the workspace (`[workspace] exclude`) and kept for reference only; it
+is no longer built.
 
 ## Requirements
 
-- Windows 10 or 11 with the WebView2 runtime (installed by default on Windows 11)
-- Rust 1.80 or newer with the MSVC toolchain
-- Visual Studio Build Tools with the C++ workload
-- [Bun](https://bun.sh) 1.2 or newer
+- Windows 10 or 11 (x86_64, MSVC toolchain), macOS 15+ (ARM64), or Linux
+  (x86_64, Wayland or X11)
+- Rust 1.100.1 or newer (GPUI Kit 0.13 requires it)
+- On Linux, GPUI's build needs system development packages, for example on
+  Ubuntu 24.04:
+
+  ```bash
+  sudo apt-get install gcc g++ clang pkg-config libfontconfig-dev \
+    libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev \
+    libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev \
+    vulkan-validationlayers libvulkan1
+  ```
 
 ## Getting started
 
 ```bash
-bun install
-bun run tauri dev
+cargo run -p pdm-app
 ```
 
-To work on the interface alone, run the Vite dev server:
-
-```bash
-bun run dev
-```
-
-In a plain browser PDM uses a small mock backend (`src/services/mock.ts`) with
-fake downloads, so layout work needs no Rust build. The real app always talks to
-Rust.
+Downloads default to your system's Downloads folder (`~/Downloads/PDM`)
+and can be changed in Settings. Application data (SQLite database and
+logs) lives in the platform data directory under `app.pdm.desktop`, the
+same location used by earlier builds, so existing data is picked up.
 
 ## Build
 
 ```bash
-bun run tauri build
+cargo build --release -p pdm-app
 ```
 
-Installers are written to:
-
-- `target/release/bundle/nsis/PDM_<version>_x64-setup.exe`
-- `target/release/bundle/msi/PDM_<version>_x64_en-US.msi`
+The binary is written to `target/release/pdm` (`pdm.exe` on Windows).
+GitHub Actions builds release artifacts for Windows x86_64, Linux x86_64
+and macOS ARM64 on every push; see the workflow artifacts of a CI run.
 
 ## Tests and checks
 
+All checks run in CI (`.github/workflows/ci.yml`):
+
 ```bash
-cargo test --workspace     # engine and app unit tests
+cargo fmt --all -- --check
 cargo check --workspace --all-targets
-bun run check              # svelte-check
-bun run build              # production frontend build
+cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo build --release -p pdm-app
 ```
 
 ## Performance
 
 `cargo run --release -p download-engine --bin bench` starts a local HTTP/1.1
-server, downloads a 64 MiB file with 1, 2, 4, 8 and 16 connections, and checks
-every byte. Measured on one Windows x64 machine over loopback:
-
-```
-Unthrottled loopback (fixed connections)
-conns   time (s)   avg (MB/s)  peak (MB/s)  segments       ok
-   1       1.04         61.3         62.3         1      yes
-   2       1.06         60.1         61.3         2      yes
-   4       1.05         61.1         62.3         4      yes
-   8       1.06         60.3         61.4         8      yes
-  16       1.29         49.8         63.2        16      yes
-
-Per-connection cap ~14 MB/s (a link one socket cannot fill)
-conns   time (s)   avg (MB/s)  peak (MB/s)  segments       ok
-   1       5.16         12.4         15.9         1      yes
-   2       2.06         31.1         32.2         2      yes
-   4       1.03         61.9         63.0         4      yes
-   8       1.07         60.0         61.0         8      yes
-  16       1.30         49.3         63.1        16      yes
-```
-
-What the numbers say:
-
-- On a fast loopback link the server, not the engine, is the limit: extra
-  connections do not help, and 16 is slower than 4.
-- When one socket cannot fill the link, going from 1 to 4 connections takes the
-  transfer from 12.4 to 61.9 MB/s (about 5x). Above 4 there is nothing left.
-- Buffering writes in 256 KiB blocks moved a single connection from 49.8 to
-  61.3 MB/s and removed a false 248 MB/s speed spike.
-
-### Adaptive connection control
-
-`./target/release/bench compare` runs adaptive against fixed counts three times
-each. The run uses 256 MiB (long enough for a few one-second control windows)
-and a server that caps one socket near 14 MB/s:
-
-```
-mode          conns   cap      runs        min     median        max  workers
-fixed             2     2         3       30.7       31.5       31.6        2
-fixed             4     4         3       62.1       62.7       62.9        4
-fixed             8     8         3      122.9      124.3      124.4        8
-fixed            16    16         3      114.6      124.3      246.5       16
-adaptive          8     8         3      111.6      124.4      124.4        8
-adaptive          8    16         3       61.1      124.4      125.0        9
-```
-
-Every run verified byte for byte.
-
-- Adaptive starting at 8 with no headroom (`cap 8`, what the app can ask for)
-  is equal to fixed 8 in the median and never better: the controller has no
-  spare worker to add, so it has nothing to decide.
-- Adaptive with room to grow (`cap 16`) needed about three seconds per added
-  worker, so it reached 9 workers, not 16, before the file was done. Its median
-  is a tie and its worst run is half speed, because a probe that looks good for
-  one second can cost more than it gains.
-- Fixed 8 and fixed 16 have the same median, but 16 is far less predictable
-  (114 to 246 MB/s). More connections do not make a link faster than it is.
-
-Conclusion: the controller is off by default (`adaptive_connections: false` in
-`src-tauri/src/services/session.rs`). It no longer has the old failure where
-one retirement caused the next, but it has not shown a gain on this machine, so
-it does not get to touch a user's download. The engine setting stays so a long
-fast-link transfer can be measured again later.
-
-These are local numbers. They do not measure the internet, and they are not a
-comparison against another product.
-
-## Project layout
-
-```
-crates/download-engine/   HTTP client, segment planning, resume, scheduler, workers
-src-tauri/                Tauri app: commands, services, database, events
-  src/commands/           IPC surface
-  src/services/           session, queue, paths, logging
-  src/database/           SQLx queries and schema
-src/                      Svelte 5 interface
-  components/             title bar, toolbar, sidebar, status bar, dialogs
-  features/downloads/     table, details panel, column model
-  stores/                 downloads, settings, UI state
-  services/               typed API, events, formatting, mock backend
-scripts/                  icon generation
-crates/download-engine/tests/transfer.rs   server-backed transfer tests
-```
-
-## Data locations
-
-- Database: `%APPDATA%\app.pdm.desktop\pdm.db`
-- Logs: `%LOCALAPPDATA%\app.pdm.desktop\logs`
-- Default download folder: `%USERPROFILE%\Downloads\PDM`
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. This
-project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
-
-## Security
-
-Please report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+server, downloads a 64 MiB file with 1, 2, 4, 8 and 16 connections, and
+checks every byte. (See the engine crate for details; adaptive connection
+control exists but is off by default because measured runs tied a fixed
+count at best.)
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT

@@ -1,11 +1,17 @@
 [workspace]
-members = ["src-tauri", "crates/download-engine"]
+members = ["crates/download-engine", "crates/pdm-app"]
+exclude = ["src-tauri"]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+redundant_clone = "deny"
 
 [profile.release]
 codegen-units = 1

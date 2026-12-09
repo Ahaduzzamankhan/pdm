@@ -1,0 +1,156 @@
+//! Display formatting, mirroring the former Svelte `format.ts` behavior.
+
+use chrono::{DateTime, Datelike, Local};
+
+const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+
+pub fn format_bytes(bytes: Option<i64>) -> String {
+    let Some(mut value) = bytes else {
+        return "—".to_string();
+    };
+    if value <= 0 {
+        return "0 B".to_string();
+    }
+    let mut unit = 0usize;
+    while value >= 1024 && unit < UNITS.len() - 1 {
+        value /= 1024;
+        unit += 1;
+    }
+    let v = value as f64;
+    // Recompute with the floating value for the sub-unit digits.
+    let raw = bytes.unwrap() as f64;
+    let scaled = raw / 1024f64.powi(unit as i32);
+    let _ = v;
+    let digits = if scaled >= 100.0 || unit == 0 { 0 } else if scaled >= 10.0 { 1 } else { 2 };
+    format!("{scaled:.digits$} {}", UNITS[unit], digits = digits)
+}
+
+pub fn format_speed(bytes_per_second: i64) -> String {
+    if bytes_per_second <= 0 {
+        return "—".to_string();
+    }
+    format!("{}/s", format_bytes(Some(bytes_per_second)))
+}
+
+pub fn format_eta(seconds: Option<i64>) -> String {
+    let Some(seconds) = seconds.filter(|value| *value >= 0) else {
+        return "—".to_string();
+    };
+    if seconds < 60 {
+        return format!("{seconds}s");
+    }
+    let minutes = seconds / 60;
+    let rest = seconds % 60;
+    if minutes < 60 {
+        return format!("{minutes}m {rest:02}s");
+    }
+    let hours = minutes / 60;
+    let remaining_minutes = minutes % 60;
+    format!("{hours}h {remaining_minutes:02}m")
+}
+
+pub fn format_date(iso: &str) -> String {
+    let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
+        return iso.to_string();
+    };
+    let local: DateTime<Local> = DateTime::from(parsed);
+    let now = Local::now();
+    if local.year() == now.year() {
+        local.format("%b %-d, %I:%M %p").to_string()
+    } else {
+        local.format("%b %-d, %Y, %I:%M %p").to_string()
+    }
+}
+
+pub fn format_clock(iso: &str) -> String {
+    let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
+        return iso.to_string();
+    };
+    let local: DateTime<Local> = DateTime::from(parsed);
+    local.format("%I:%M %p").to_string()
+}
+
+pub fn progress_of(downloaded: i64, total: Option<i64>) -> f64 {
+    match total {
+        Some(total) if total > 0 => (downloaded as f64 / total as f64).clamp(0.0, 1.0),
+        _ => 0.0,
+    }
+}
+
+pub fn progress_label(status: &str, downloaded: i64, total: Option<i64>) -> String {
+    if status == "completed" {
+        return "100%".to_string();
+    }
+    match total {
+        Some(total) if total > 0 => {
+            format!("{}%", (progress_of(downloaded, total) * 100.0).floor() as i64)
+        }
+        _ => {
+            if downloaded > 0 {
+                format_bytes(Some(downloaded))
+            } else {
+                "—".to_string()
+            }
+        }
+    }
+}
+
+pub fn status_label(status: &str) -> &'static str {
+    match status {
+        "queued" => "Queued",
+        "connecting" => "Connecting",
+        "downloading" => "Downloading",
+        "paused" => "Paused",
+        "completed" => "Completed",
+        "failed" => "Failed",
+        "canceled" => "Canceled",
+        _ => "Unknown",
+    }
+}
+
+pub fn is_active(status: &str) -> bool {
+    matches!(status, "downloading" | "connecting")
+}
+
+pub fn can_resume(status: &str) -> bool {
+    matches!(status, "paused" | "failed" | "canceled")
+}
+
+pub fn short_path(path: &str, max_length: usize) -> String {
+    if path.chars().count() <= max_length {
+        return path.to_string();
+    }
+    let chars: Vec<char> = path.chars().collect();
+    let head_len = max_length / 2 - 2;
+    let tail_len = max_length / 2 + 1;
+    let head: String = chars.iter().take(head_len).collect();
+    let tail: String = chars[chars.len() - tail_len..].iter().collect();
+    format!("{head}…{tail}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_bytes_and_speed() {
+        assert_eq!(format_bytes(None), "—");
+        assert_eq!(format_bytes(Some(0)), "0 B");
+        assert_eq!(format_bytes(Some(512)), "512 B");
+        assert_eq!(format_bytes(Some(2048)), "2.00 KB");
+        assert_eq!(format_speed(1024), "1.00 KB/s");
+        assert_eq!(format_speed(0), "—");
+    }
+
+    #[test]
+    fn formats_eta_and_progress() {
+        assert_eq!(format_eta(Some(5)), "5s");
+        assert_eq!(format_eta(Some(125)), "2m 05s");
+        assert_eq!(format_eta(Some(3725)), "1h 2m");
+        assert_eq!(progress_label("completed", 0, None), "100%");
+        assert_eq!(progress_label("downloading", 50, Some(100)), "50%");
+        assert!(is_active("downloading"));
+        assert!(can_resume("paused"));
+        assert!(!can_resume("completed"));
+    }
+}
