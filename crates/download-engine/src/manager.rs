@@ -1059,7 +1059,7 @@ impl Engine {
         file.seek(SeekFrom::Start(position)).await?;
         // One buffered writer per request turns thousands of small blocking
         // writes into a few large ones. Every seek happens before this point.
-        let mut file = tokio::io::BufWriter::with_capacity(256 * 1024, file);
+        let mut file = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
 
         // Finite ranges are only requested when the server proved support.
         let ranged = runtime.supports_ranges && length.is_some();

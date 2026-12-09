@@ -96,13 +96,21 @@ pub fn split(total: u64, parts: usize) -> Vec<SegmentRange> {
 
 /// Decide how to fetch a resource. Parallel downloads are only used when the
 /// server advertised range support and the resource is large enough.
+///
+/// The file is split into roughly four times as many segments as there are
+/// connections (segment size at least ~1 MiB). Workers claim segments
+/// dynamically, so a fast worker picks up more ranges while a slow range
+/// only holds back its own small slice instead of capping the whole
+/// transfer at one connection's speed for a quarter of the file.
 pub fn plan(total: Option<u64>, connections: u32) -> Vec<SegmentRange> {
     let connections = connections.clamp(1, MAX_CONNECTIONS) as usize;
     match total {
         Some(0) => Vec::new(),
         Some(total) if total >= MIN_PARALLEL_BYTES && connections > 1 => {
             let usable = (total / MIN_PARALLEL_BYTES) as usize;
-            split(total, connections.min(usable).max(1))
+            let by_size = ((total / (1024 * 1024)) as usize).max(connections);
+            let parts = (connections * 4).min(by_size).min(usable).max(1);
+            split(total, parts)
         }
         Some(total) => vec![SegmentRange {
             start: 0,
@@ -411,9 +419,22 @@ mod tests {
     }
 
     #[test]
-    fn parallel_plan_respects_connection_count() {
+    fn parallel_plan_subdivides_for_load_balancing() {
+        // 8 MiB at ~1 MiB per segment: more segments than connections so
+        // workers can claim additional ranges as fast ones finish.
         let ranges = plan(Some(8 * 1024 * 1024), 6);
-        assert_eq!(ranges.len(), 6);
+        assert_eq!(ranges.len(), 8);
+        // Ranges still cover the file exactly.
+        let mut expected_start = 0;
+        for range in &ranges {
+            assert_eq!(range.start, expected_start);
+            expected_start = range.end + 1;
+        }
+        assert_eq!(expected_start, 8 * 1024 * 1024);
+
+        // Large files subdivide to about 4x the connection count.
+        let ranges = plan(Some(256 * 1024 * 1024), 8);
+        assert_eq!(ranges.len(), 32);
     }
 
     #[test]
