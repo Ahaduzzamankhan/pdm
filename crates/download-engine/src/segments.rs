@@ -192,6 +192,19 @@ impl SegmentSlot {
     fn is_complete(&self) -> bool {
         self.end != u64::MAX && self.contiguous() >= self.len()
     }
+
+    /// Bytes physically on disk for this slot (owner + stolen tail),
+    /// regardless of contiguity. Used for progress totals; completion
+    /// still requires the contiguous prefix to reach the end.
+    fn physical(&self) -> u64 {
+        let len = self.len();
+        let downloaded = self.downloaded.load(Ordering::Relaxed);
+        if len == 0 {
+            return downloaded;
+        }
+        let limit = self.limit.load(Ordering::Relaxed).min(len);
+        downloaded.min(limit) + self.stolen_downloaded.load(Ordering::Relaxed)
+    }
 }
 
 /// A stolen tail range: `[start, end]` inclusive, owned by the stealer.
@@ -341,7 +354,7 @@ impl SegmentTable {
     }
 
     pub fn downloaded(&self) -> u64 {
-        self.slots.iter().map(|slot| slot.contiguous()).sum()
+        self.slots.iter().map(|slot| slot.physical()).sum()
     }
 
     pub fn mark_stream_finished(&self) {

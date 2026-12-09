@@ -119,7 +119,6 @@ pub fn run() {
             }
             gpui_kit::component::theme::Theme::update(cx, |theme| {
                 theme.mono_font_family = "Space Mono".into();
-                theme.font_size = px(13.0);
             });
             bind_keys(cx);
             let (tray_stats_item, tray_ok) = services::tray::init_tray(tray_icon_rgba());

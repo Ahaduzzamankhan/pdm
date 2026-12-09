@@ -137,7 +137,17 @@ pub fn verify_resume_with(
         return ResumeVerdict::Restart("remote size changed");
     }
     if let (Some(recorded), Some(remote)) = (record.etag.as_deref(), remote_etag) {
-        if recorded != remote {
+        // Compare weak/strong forms and quoting-insensitive: CDNs flip
+        // between `W/"x"` and `"x"` across edges, which must not look
+        // like changed content and discard resumable progress.
+        let normalize = |value: &str| {
+            value
+                .trim()
+                .trim_start_matches("W/")
+                .trim_matches('"')
+                .to_string()
+        };
+        if normalize(recorded) != normalize(remote) {
             return ResumeVerdict::Restart("remote content changed");
         }
     }

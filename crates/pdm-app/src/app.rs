@@ -438,13 +438,22 @@ impl PdmApp {
             context_menu: None,
         };
 
-        // Closing the window (X button, Alt+F4) minimizes it to the tray
-        // instead of quitting; the tray menu's Quit exits the app. Without
-        // a tray, default close behavior is kept.
+        // Closing the window while downloads are active minimizes it to
+        // the tray instead of quitting (the tray menu can pause or quit).
+        // With nothing running, X closes the app normally. Without a
+        // tray, default close behavior is always kept.
         if close_to_tray {
-            window.on_window_should_close(cx, |window, _cx| {
-                window.minimize_window();
-                false
+            let weak = cx.entity().downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                let active = weak
+                    .upgrade(cx)
+                    .is_some_and(|entity| entity.read(cx).has_active_downloads());
+                if active {
+                    window.minimize_window();
+                    false
+                } else {
+                    true
+                }
             });
         }
 
@@ -751,7 +760,6 @@ impl PdmApp {
             theme.radius_lg = px(8.0);
             theme.shadow = true;
             theme.mono_font_family = "Space Mono".into();
-            theme.font_size = px(13.0);
             let c = &mut theme.colors;
             if dark {
                 c.background = hex_color(0x262426);
@@ -1011,6 +1019,14 @@ impl PdmApp {
         } else {
             Vec::new()
         }
+    }
+
+    fn has_active_downloads(&self) -> bool {
+        self.queue.active > 0
+            || self
+                .downloads
+                .iter()
+                .any(|item| format::is_active(&item.status))
     }
 
     fn selection_can_pause(&self) -> bool {
@@ -1602,7 +1618,7 @@ impl PdmApp {
                             "win-min" => window.minimize_window(),
                             "win-max" => window.zoom_window(),
                             "win-close" => {
-                                if this.close_to_tray {
+                                if this.close_to_tray && this.has_active_downloads() {
                                     window.minimize_window();
                                 } else {
                                     window.remove_window();
