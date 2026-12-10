@@ -53,6 +53,10 @@ pub struct DownloadSpec {
     /// start and kept only if size/etag match the primary; segment
     /// requests then rotate across all mirrors.
     pub urls: Vec<String>,
+    /// Extra request headers (e.g. Cookie/Referer from a browser capture).
+    /// Applied to probes and segment requests; `Cookie` is only sent to
+    /// the primary URL, never to mirrors.
+    pub headers: Vec<(String, String)>,
     /// Final path. The engine refuses to start if it already exists.
     pub destination: std::path::PathBuf,
     /// Requested connections; the engine clamps and lowers this as needed.
@@ -195,6 +199,7 @@ struct Runtime {
     final_url: String,
     /// Final URLs of every verified mirror (primary first).
     mirrors: Vec<String>,
+    headers: Vec<(String, String)>,
     /// In-flight requests per mirror, for least-loaded selection.
     mirrors_active: Vec<AtomicUsize>,
     file_name: String,
@@ -436,7 +441,10 @@ impl Engine {
             ));
         }
 
-        let probe = self.http.probe(&spec.url).await?;
+        let probe = self
+            .http
+            .probe_with_headers(&spec.url, &spec.headers)
+            .await?;
         // Verify mirrors against the primary before trusting them: same
         // size and (when both sides advertise one) same etag, ranges on.
         let mut mirrors = vec![probe.final_url.clone()];
@@ -446,7 +454,13 @@ impl Engine {
                 if extra.is_empty() || extra == spec.url {
                     continue;
                 }
-                match self.http.probe(extra).await {
+                let mirror_headers: Vec<(String, String)> = spec
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| !name.eq_ignore_ascii_case("cookie"))
+                    .cloned()
+                    .collect();
+                match self.http.probe_with_headers(extra, &mirror_headers).await {
                     Ok(mirror)
                         if mirror.supports_ranges
                             && mirror.total_bytes == probe.total_bytes
@@ -518,6 +532,7 @@ impl Engine {
             url: spec.url.clone(),
             mirrors_active: mirrors.iter().map(|_| AtomicUsize::new(0)).collect(),
             mirrors,
+            headers: spec.headers.clone(),
             final_url: probe.final_url.clone(),
             file_name: file_name_of(&spec.destination),
             destination: spec.destination.clone(),
@@ -1219,6 +1234,12 @@ impl Engine {
             .http
             .get(&request_url)
             .header(ACCEPT_ENCODING, "identity");
+        for (name, value) in &runtime.headers {
+            if name.eq_ignore_ascii_case("cookie") && mirror.index != 0 {
+                continue;
+            }
+            request = request.header(name.as_str(), value.as_str());
+        }
         if ranged {
             request = request.header(RANGE, format!("bytes={position}-{end}"));
         } else if position > 0 {

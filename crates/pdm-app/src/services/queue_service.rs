@@ -34,6 +34,9 @@ pub struct AddDownloadRequest {
     pub start_immediately: Option<bool>,
     /// Additional mirror URLs serving the same file.
     pub mirrors: Option<Vec<String>>,
+    /// Extra request headers (Cookie/Referer captured by the browser
+    /// extension), applied to probes and segment requests.
+    pub headers: Option<Vec<(String, String)>>,
 }
 
 /// Validate, probe and persist a new download, then hand it to the queue.
@@ -117,6 +120,9 @@ pub async fn create(
         .filter(|value| !value.is_empty() && *value != url)
         .collect();
     let mirrors_json = serde_json::to_string(&mirrors).unwrap_or_else(|_| "[]".to_string());
+    let headers_json =
+        serde_json::to_string(&request.headers.clone().unwrap_or_default())
+            .unwrap_or_else(|_| "[]".to_string());
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_iso();
     let status = if start_now { "queued" } else { "paused" };
@@ -138,6 +144,7 @@ pub async fn create(
             status,
             created_at: &created_at,
             mirrors: &mirrors_json,
+            headers: &headers_json,
         },
     )
     .await?;
@@ -205,6 +212,7 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
         id: id.to_string(),
         url: row.url.clone(),
         urls: serde_json::from_str(&row.mirrors).unwrap_or_default(),
+        headers: serde_json::from_str(&row.headers).unwrap_or_default(),
         destination: PathBuf::from(&row.destination),
         connections,
         max_retries: 5,

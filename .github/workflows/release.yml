@@ -200,6 +200,29 @@ jobs:
         shell: bash
         run: |
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Package browser extension
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          out = Path("release-assets") / f"pdm-{version}-browser-extension.zip"
+          manifest = json.loads(Path("extension/manifest.json").read_text())
+          manifest["version"] = version
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(Path("extension").rglob("*")):
+                  if not path.is_file():
+                      continue
+                  arc = path.relative_to("extension")
+                  if str(arc) == "manifest.json":
+                      z.writestr(str(arc), json.dumps(manifest, indent=2))
+                  else:
+                      z.write(path, arc)
+          print(out)
+          PY
       - name: Generate checksums and update manifest
         shell: bash
         env:

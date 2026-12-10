@@ -91,6 +91,12 @@ fn install_panic_hook(log_dir: PathBuf) {
 
 /// Run the application. Blocks until every window closes.
 pub fn run() {
+    // Browser native-messaging host mode: stdio is the protocol channel,
+    // so this must happen before any logging or output setup.
+    if std::env::args().any(|arg| arg == "--native-host") {
+        std::process::exit(services::native_host::run_native_host());
+    }
+    services::native_host::write_pid_file();
     // Logging first: the service thread writes here from the start.
     if let Ok(paths) = services::paths::AppPaths::resolve() {
         let _ = std::fs::create_dir_all(&paths.log_dir);

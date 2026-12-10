@@ -248,6 +248,7 @@ async fn run_case(
         id: id.clone(),
         url: url.to_string(),
         urls: Vec::new(),
+        headers: Vec::new(),
         destination: destination.clone(),
         connections,
         max_retries: 3,

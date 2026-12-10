@@ -6,6 +6,7 @@
 //! which the view drains on a timer so the UI thread never blocks.
 
 pub mod logging;
+pub mod native_host;
 pub mod paths;
 pub mod queue_service;
 pub mod session;
@@ -45,6 +46,7 @@ pub struct AddRequest {
     pub scheduled_at: Option<String>,
     pub start_immediately: Option<bool>,
     pub mirrors: Option<Vec<String>>,
+    pub headers: Option<Vec<(String, String)>>,
 }
 
 pub enum Command {
@@ -71,6 +73,7 @@ pub enum Command {
     ResumeAll,
     CheckUpdate,
     DownloadUpdate,
+    InstallNativeHost,
     CancelUpdate,
     InstallUpdate,
 }
@@ -165,6 +168,7 @@ pub enum UiEvent {
     },
     Notice(NoticeMsg),
     Update(UpdateUiEvent),
+    NativeHostResult(Result<String, String>),
     /// Bring the main window to the front (tray icon/menu).
     ShowWindow,
     /// Quit the application (tray menu).
@@ -244,6 +248,87 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                 perform_check(&session, &ui_tx, &pending).await;
             });
         }
+    }
+
+    // Browser-extension capture inbox: native-host requests land as JSON
+    // files; import each exactly once as a download.
+    if let Some(inbox) = native_host::inbox_dir() {
+        let session = session.clone();
+        let ui_tx = ui_tx.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                let Ok(mut entries) = tokio::fs::read_dir(&inbox).await else {
+                    continue;
+                };
+                while let Ok(Some(entry)) = entries.next_entry().await {
+                    let path = entry.path();
+                    if path.extension().is_none_or(|ext| ext != "json") {
+                        continue;
+                    }
+                    let Ok(text) = tokio::fs::read_to_string(&path).await else {
+                        continue;
+                    };
+                    // Remove first so a failed import never loops.
+                    let _ = tokio::fs::remove_file(&path).await;
+                    let Ok(request) =
+                        serde_json::from_str::<native_host::CaptureRequest>(&text)
+                    else {
+                        warn!(file = %path.display(), "ignoring malformed capture request");
+                        continue;
+                    };
+                    if request.url.is_empty() {
+                        continue;
+                    }
+                    let mut headers: Vec<(String, String)> = Vec::new();
+                    if let Some(cookies) = request
+                        .cookies
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                    {
+                        headers.push(("Cookie".to_string(), cookies.to_string()));
+                    }
+                    if let Some(referer) = request
+                        .referer
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                    {
+                        headers.push(("Referer".to_string(), referer.to_string()));
+                    }
+                    let result = queue_service::create(
+                        &session,
+                        queue_service::AddDownloadRequest {
+                            url: request.url,
+                            file_name: request.filename,
+                            directory: None,
+                            category_id: None,
+                            connections: None,
+                            scheduled_at: None,
+                            start_immediately: Some(true),
+                            mirrors: None,
+                            headers: (!headers.is_empty()).then_some(headers),
+                        },
+                    )
+                    .await;
+                    match result {
+                        Ok(dto) => {
+                            let _ = ui_tx.send(NoticeKind::success(format!(
+                                "Captured: {}",
+                                dto.file_name
+                            )));
+                            send_loaded(&session, &ui_tx).await;
+                        }
+                        Err(err) => {
+                            let _ = ui_tx.send(NoticeKind::error(format!(
+                                "Browser capture failed: {err}"
+                            )));
+                        }
+                    }
+                }
+            }
+        });
     }
 
     while let Some(cmd) = async_rx.recv().await {
@@ -370,6 +455,7 @@ async fn handle(
                     scheduled_at: request.scheduled_at,
                     start_immediately: request.start_immediately,
                     mirrors: request.mirrors,
+                    headers: request.headers,
                 },
             )
             .await
@@ -470,6 +556,12 @@ async fn handle(
                 )));
             }
             send_loaded(session, ui_tx).await;
+        }
+        Command::InstallNativeHost => {
+            let result = tokio::task::spawn_blocking(native_host::install_native_host)
+                .await
+                .unwrap_or_else(|err| Err(format!("native host install task failed: {err}")));
+            let _ = ui_tx.send(UiEvent::NativeHostResult(result));
         }
         Command::CheckUpdate => {
             perform_check(session, ui_tx, pending).await;

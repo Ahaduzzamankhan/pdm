@@ -201,6 +201,16 @@ impl HttpClient {
 
     /// Inspect a URL with a one-byte range request. The body is never consumed.
     pub async fn probe(&self, raw_url: &str) -> Result<RemoteProbe> {
+        self.probe_with_headers(raw_url, &[]).await
+    }
+
+    /// Probe with extra request headers (e.g. Cookie/Referer captured by a
+    /// browser extension for signed-in download links).
+    pub async fn probe_with_headers(
+        &self,
+        raw_url: &str,
+        extra_headers: &[(String, String)],
+    ) -> Result<RemoteProbe> {
         let parsed = Url::parse(raw_url).map_err(|_| EngineError::Url(raw_url.to_string()))?;
         match parsed.scheme() {
             "http" | "https" => {}
@@ -210,14 +220,16 @@ impl HttpClient {
             return Err(EngineError::Url(raw_url.to_string()));
         }
 
-        let response = self
+        let mut builder = self
             .client
             .get(parsed.clone())
             .header(RANGE, "bytes=0-0")
             .header(ACCEPT_ENCODING, "identity")
-            .header(reqwest::header::ACCEPT, "*/*")
-            .send()
-            .await?;
+            .header(reqwest::header::ACCEPT, "*/*");
+        for (name, value) in extra_headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        let response = builder.send().await?;
 
         let status = response.status();
         let final_url = response.url().to_string();

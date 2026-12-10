@@ -23,6 +23,7 @@ pub(crate) const SCHEMA: &[&str] = &[
         url TEXT NOT NULL,
         final_url TEXT,
         mirrors TEXT NOT NULL DEFAULT '[]',
+        headers TEXT NOT NULL DEFAULT '[]',
         file_name TEXT NOT NULL,
         destination TEXT NOT NULL,
         category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
@@ -115,6 +116,11 @@ async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             .await?;
     if !columns.iter().any(|name| name == "mirrors") {
         sqlx::query("ALTER TABLE downloads ADD COLUMN mirrors TEXT NOT NULL DEFAULT '[]'")
+            .execute(pool)
+            .await?;
+    }
+    if !columns.iter().any(|name| name == "headers") {
+        sqlx::query("ALTER TABLE downloads ADD COLUMN headers TEXT NOT NULL DEFAULT '[]'")
             .execute(pool)
             .await?;
     }

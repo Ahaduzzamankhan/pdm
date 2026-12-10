@@ -691,6 +691,10 @@ impl PdmApp {
                         self.update_state = UpdateUiState::Failed;
                     }
                 },
+                UiEvent::NativeHostResult(result) => match result {
+                    Ok(message) => self.push_notice(NoticeKind::Success, message),
+                    Err(message) => self.push_notice(NoticeKind::Error, message),
+                },
                 UiEvent::ShowWindow => {
                     window.activate_window();
                 }
@@ -925,12 +929,7 @@ impl PdmApp {
                     .map(|id| item.category_id == Some(id))
                     .unwrap_or(true)
             })
-            .filter(|item| {
-                needle.is_empty()
-                    || item.file_name.to_lowercase().contains(&needle)
-                    || item.url.to_lowercase().contains(&needle)
-                    || item.destination.to_lowercase().contains(&needle)
-            })
+            .filter(|item| matches_search(item, &needle))
             .cloned()
             .collect();
 
@@ -1291,6 +1290,15 @@ impl PdmApp {
         self.show_details = true;
         cx.notify();
     }
+}
+
+/// Search predicate: case-insensitive substring over filename, URL, and
+/// destination. `needle` must already be trimmed and lowercased.
+fn matches_search(item: &DownloadDto, needle: &str) -> bool {
+    needle.is_empty()
+        || item.file_name.to_lowercase().contains(needle)
+        || item.url.to_lowercase().contains(needle)
+        || item.destination.to_lowercase().contains(needle)
 }
 
 fn status_rank(status: &str) -> i32 {
@@ -1688,11 +1696,16 @@ impl PdmApp {
             .max_w(px(420.0))
             .child(icon_element(AssetIcon::Search, palette.faint, px(15.0)))
             .child(
-                Input::new(&self.search_input.clone())
-                    .appearance(false)
-                    .bordered(true)
-                    .cleanable(true)
-                    .h(px(28.0)),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        Input::new(&self.search_input.clone())
+                            .appearance(false)
+                            .bordered(true)
+                            .cleanable(true)
+                            .h(px(28.0)),
+                    ),
             );
 
         let action = |id: &'static str,
@@ -3537,18 +3550,39 @@ impl PdmApp {
 
     fn render_settings_dialog(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let theme_choice = self.settings_theme.clone();
-        let theme_button = |id: &'static str,
-                            label: &'static str,
-                            value: &'static str,
-                            cx: &mut Context<Self>,
-                            this: &Self| {
-            Button::new(id)
-                .rounded(px(6.0))
-                .small()
-                .selected(this.settings_theme == value)
-                .when(this.settings_theme == value, |b| b.secondary())
-                .when(this.settings_theme != value, |b| b.ghost())
-                .label(label)
+        // Segmented control with an unmistakable selected state: filled
+        // primary + primary foreground vs. plain muted text.
+        let theme_segment = |label: &'static str,
+                             value: &'static str,
+                             cx: &mut Context<Self>,
+                             this: &Self| {
+            let selected = this.settings_theme == value;
+            div()
+                .id(SharedString::from(format!("theme-{value}")))
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(26.0))
+                .px_3()
+                .rounded(px(4.0))
+                .cursor_pointer()
+                .when(selected, |el| el.bg(palette.primary))
+                .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if selected {
+                            palette.primary_fg
+                        } else {
+                            palette.muted
+                        })
+                        .child(label),
+                )
                 .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                     this.settings_theme = value.to_string();
                     cx.notify();
@@ -3700,9 +3734,9 @@ impl PdmApp {
                             .rounded_md()
                             .p_1()
                             .bg(palette.surface)
-                            .child(theme_button("theme-system", "System", "system", cx, self))
-                            .child(theme_button("theme-light", "Light", "light", cx, self))
-                            .child(theme_button("theme-dark", "Dark", "dark", cx, self)),
+                            .child(theme_segment("System", "system", cx, self))
+                            .child(theme_segment("Light", "light", cx, self))
+                            .child(theme_segment("Dark", "dark", cx, self)),
                     ),
             )
             .child(Self::section_label(palette, "NOTIFICATIONS"))
@@ -3737,6 +3771,33 @@ impl PdmApp {
                             )),
                     )
                     .child(checkbox_visual(palette, self.settings_notifications)),
+            )
+            .child(Self::section_label(palette, "BROWSER"))
+            .child(text_element(
+                "Browser extension",
+                palette.text,
+                px(13.0),
+                FontWeight::MEDIUM,
+            ))
+            .child(text_element(
+                "Capture downloads from Chrome, Edge or Firefox straight into PDM. Install the extension from the release download (pdm-browser-extension.zip), load it unpacked, then connect it here.",
+                palette.faint,
+                px(12.0),
+                FontWeight::NORMAL,
+            ))
+            .child(
+                div().child(
+                    Button::new("set-native-host")
+                        .rounded(px(6.0))
+                        .secondary()
+                        .small()
+                        .icon(AssetIcon::Puzzle)
+                        .label("Install browser host")
+                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                            this.send(Command::InstallNativeHost);
+                            cx.notify();
+                        })),
+                ),
             );
 
         if let Some(error) = &self.settings_error.clone() {
@@ -4545,4 +4606,50 @@ fn checkbox_visual(palette: &Palette, checked: bool) -> AnyElement {
             this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(13.0)))
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_download() -> DownloadDto {
+        DownloadDto {
+            id: "1".to_string(),
+            url: "https://example.com/releases/Ubuntu-24.04.iso".to_string(),
+            final_url: None,
+            file_name: "Ubuntu-24.04.iso".to_string(),
+            destination: "/home/user/Downloads/PDM/Ubuntu-24.04.iso".to_string(),
+            directory: "/home/user/Downloads/PDM".to_string(),
+            category_id: None,
+            category: None,
+            total_bytes: Some(1024),
+            downloaded_bytes: 10,
+            status: "paused".to_string(),
+            error: None,
+            supports_ranges: true,
+            connections: 8,
+            active_connections: 0,
+            speed: 0,
+            eta_secs: None,
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            started_at: None,
+            completed_at: None,
+            scheduled_at: None,
+            queued: false,
+            segments: Vec::new(),
+            mirrors: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn search_matches_filename_url_and_destination_case_insensitively() {
+        let item = sample_download();
+        assert!(matches_search(&item, ""));
+        assert!(matches_search(&item, "ubuntu"));
+        assert!(matches_search(&item, "24.04.iso"));
+        assert!(matches_search(&item, "example.com"));
+        assert!(matches_search(&item, "downloads/pdm"));
+        assert!(!matches_search(&item, "windows"));
+        assert!(!matches_search(&item, "fedora"));
+    }
 }

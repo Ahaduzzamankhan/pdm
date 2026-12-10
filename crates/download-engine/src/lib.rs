@@ -197,6 +197,7 @@ pub fn default_spec(
         id: id.into(),
         url: url.into(),
         urls: Vec::new(),
+        headers: Vec::new(),
         destination,
         connections: 8,
         max_retries: 5,

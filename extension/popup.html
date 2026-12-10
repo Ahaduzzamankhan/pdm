@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; width: 300px; padding: 16px;
+    background: #262426; color: #ece5d8;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+  }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row img { width: 28px; height: 28px; border-radius: 6px; }
+  .title { font-weight: 700; font-size: 14px; }
+  .sub { color: #a79b8d; font-size: 11.5px; }
+  .toggle-row {
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid #403c40; background: #2e2a2e; border-radius: 8px;
+    padding: 10px 12px; margin-top: 14px; cursor: pointer;
+  }
+  .toggle-row .grow { flex: 1; }
+  .toggle-row .hint { color: #a79b8d; font-size: 11.5px; }
+  .box {
+    width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0;
+    border: 1px solid #403c40; background: #262426;
+    display: grid; place-items: center; color: #10151c; font-size: 12px; font-weight: 700;
+  }
+  .box.on { background: #6ea8d8; border-color: #6ea8d8; }
+  .status { margin-top: 12px; font-family: "Space Mono", ui-monospace, monospace; font-size: 11.5px; color: #a79b8d; }
+  .status .ok { color: #8fae7c; }
+  .status .bad { color: #d96a57; }
+  button {
+    width: 100%; margin-top: 12px; padding: 8px 0;
+    border-radius: 6px; border: 1px solid #6ea8d8;
+    background: #6ea8d8; color: #10151c; font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  button.secondary { background: #2e2a2e; color: #ece5d8; border-color: #403c40; }
+  button:hover { filter: brightness(1.08); }
+  .foot { margin-top: 12px; color: #a79b8d; font-size: 11.5px; line-height: 1.5; }
+  a { color: #6ea8d8; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <img src="icons/icon.png" alt="">
+    <div>
+      <div class="title">PDM Download Capture</div>
+      <div class="sub">Public Download Manager</div>
+    </div>
+  </div>
+
+  <label class="toggle-row" for="auto-capture">
+    <span class="box on" id="auto-box">✓</span>
+    <span class="grow">
+      <span>Capture browser downloads</span><br>
+      <span class="hint">Downloads go to PDM instead of the browser.</span>
+    </span>
+    <input type="checkbox" id="auto-capture" checked hidden>
+  </label>
+
+  <div class="status" id="status">checking connection…</div>
+
+  <button id="open-pdm" class="secondary">Open PDM</button>
+
+  <p class="foot">
+    Tip: right-click any link, video or image → <strong>Download with PDM</strong>.<br>
+    First time? In PDM open <strong>Settings → Browser</strong> and click
+    <strong>Install browser host</strong> once.
+  </p>
+
+<script src="popup.js"></script>
+</body>
+</html>
