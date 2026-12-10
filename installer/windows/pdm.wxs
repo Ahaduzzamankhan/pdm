@@ -30,7 +30,8 @@
           </Directory>
         </Directory>
       </Directory>
-      <DirectoryRef Id="ProgramMenuFolder">
+    </Directory>
+    <DirectoryRef Id="ProgramMenuFolder">
         <Component Id="StartMenuShortcut" Guid="*">
           <Shortcut Id="StartMenuPDM" Name="PDM"
                     Description="PDM - Public Download Manager"
@@ -40,8 +41,7 @@
           <RegistryValue Root="HKCU" Key="Software\PDM" Name="StartMenuShortcut"
                          Type="string" Value="installed" KeyPath="yes" />
         </Component>
-      </DirectoryRef>
-    </Directory>
+    </DirectoryRef>
 
     <Feature Id="MainFeature" Title="PDM" Level="1">
       <ComponentRef Id="MainFiles" />
