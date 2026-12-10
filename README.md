@@ -1,120 +1,131 @@
+<p align="center">
+  <img src="crates/pdm-app/assets/icons/icon.png" width="96" alt="PDM icon">
+</p>
+
 # PDM — Public Download Manager
 
-PDM is a cross-platform desktop download manager. It splits a file across
-several HTTP connections, keeps partial data safe on disk, and resumes after
-a pause or a crash. The interface is a dense, native desktop window built
-with GPUI (Rust), not a web page in a frame.
+A fast, free desktop download manager for **Windows, Linux and macOS**.
+PDM downloads files over many parallel connections, resumes exactly where it
+stopped, and keeps everything in one compact window — no account, no ads,
+no browser clutter.
 
-> Status: early development (0.1.0). The core download path works, but expect
-> changes to the database schema and the service surface.
+![PDM screenshot](docs/screenshot.png)
 
-## Features
+## Download
 
-- Multi-connection downloads over HTTP/HTTPS, using `Range` requests when the
-  server supports them and exactly one stream when it does not.
-- A total connection budget across all running downloads, so three parallel
-  downloads cannot open three times the per-file maximum.
-- Pause, resume and cancel. Partial data lives in a `<file>.pdm-part` file,
-  so a pause never loses bytes.
-- Crash recovery: downloads that were active when the app closed come back as
-  paused and can be resumed.
-- Retry with exponential backoff and jitter for temporary network and server
-  errors, plus `Retry-After` support for HTTP 429 and 503.
-- Queue with a concurrency limit, plus scheduled start times.
-- Global speed limit with a shared token bucket.
-- Strict response validation: a `206` must start and end at the planned
-  offsets and match the recorded size. A `200` for a finite range is an error,
-  never a write.
-- Content-length checks before the part file is renamed to the final name.
-- Never overwrites an existing file silently.
-- SQLite storage for downloads, segments, queue, history, settings and
-  categories.
-- Search, filters, sorting, multi-select with range selection, a details
-  panel with per-partition progress, and an Add URL dialog with server probe.
-- Light and dark themes (system, light, or dark).
-- Keyboard shortcuts: `Ctrl/Cmd+N` add download, `Ctrl/Cmd+F` search,
-  `Ctrl/Cmd+,` settings, `Ctrl+P` pause, `Delete` remove, `Ctrl+A` select
-  visible, `Ctrl+I` details, `F5` refresh, `Esc` close dialog.
+Get the latest version from the
+[**PDM download page**](https://ahaduzzamankhan.github.io/pdm/)
+or directly from
+[**GitHub Releases**](https://github.com/Ahaduzzamankhan/pdm/releases/latest):
 
-## Architecture
+- **Windows:** `pdm-*-windows-x86_64-setup.exe` installer (or the portable `pdm-*-windows-x86_64.exe`)
+- **Linux:** `pdm-*-linux-x86_64.deb` package (or the bare binary)
+- **macOS:** `pdm-*-macos-aarch64.dmg` (Apple silicon) / `pdm-*-macos-x86_64.dmg` (Intel)
 
-| Layer        | Choice                                                        |
-| ------------ | ------------------------------------------------------------- |
-| Shell        | GPUI via [`gpui-kit`](https://crates.io/crates/gpui-kit) 0.13 |
-| Backend      | Rust, Tokio, Reqwest, SQLx, Serde                             |
-| Icons        | Lucide (bundled by GPUI Kit assets)                           |
-| Storage      | SQLite (WAL)                                                  |
+> ⚠️ **First-launch warning:** PDM builds are currently unsigned, so Windows
+> SmartScreen may say *"Windows protected your PC"* — click
+> **More info → Run anyway**. On macOS, **right-click the app → Open**
+> (or use *System Settings → Privacy & Security → Open Anyway*).
+> Only download PDM from the links above, and verify files against the
+> `checksums.txt` in each release if you like.
 
-The download engine is a separate crate (`crates/download-engine`) with no
-UI dependency, so it can be tested and reused on its own. The GPUI
-application (`crates/pdm-app`) owns the window, a background service thread
-(Tokio runtime owning the database, queue scheduler and engine), and a
-channel-based command/event bridge: the view sends commands, the service
-replies with snapshots, and engine progress events are coalesced into
-repaints by a 120 ms timer drain before reaching the UI thread.
+## What PDM does
 
-The window uses a custom-drawn GPUI title bar (dragging, double-click zoom,
-and platform window controls) with the application icon from
-`crates/pdm-app/assets/icons/`.
+- **Fast downloads** — files are split across up to 32 parallel connections.
+  If one segment crawls, idle workers steal its remaining bytes instead of
+  waiting. Long stalls are detected and retried automatically.
+- **Resume anything** — pause, crash, reboot: progress is saved continuously,
+  and resuming continues byte-for-byte where you left off.
+- **Queues & schedules** — run up to 16 downloads at once (configurable),
+  queue the rest, or schedule a download to start later.
+- **Mirror support** — if the same file lives on several servers, add the
+  mirror URLs and PDM spreads segments across the fastest one.
+- **Categories** — Videos, Music, Images, Programs and more are sorted
+  automatically by file type.
+- **Speed limit & retries** — cap bandwidth globally when you need to, and
+  transient network errors are retried automatically.
+- **System tray** — close the window mid-download and PDM keeps going in the
+  tray, with live speed/queue stats and pause/resume in the tray menu.
+- **Browser extension** — capture downloads from Chrome/Edge/Firefox straight
+  into PDM (see below).
+- **Automatic updates** — PDM checks for new releases on startup and only
+  installs after you confirm; updates are checksum-verified before installing.
 
-## Requirements
-
-- Windows 10 or 11 (x86_64, MSVC toolchain), macOS 15+ (ARM64), or Linux
-  (x86_64, Wayland or X11)
-- Rust 1.100.1 or newer (GPUI Kit 0.13 requires it)
-- On Linux, GPUI's build needs system development packages, for example on
-  Ubuntu 24.04:
-
-  ```bash
-  sudo apt-get install gcc g++ clang pkg-config libfontconfig-dev \
-    libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev \
-    libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev \
-    vulkan-validationlayers libvulkan1
-  ```
+> Honest note: no download manager can beat your internet connection or a
+> server's per-user speed cap. PDM wins where servers throttle *per
+> connection*, a single segment stalls, or mirrors are available.
 
 ## Getting started
 
-```bash
-cargo run -p pdm-app
-```
+1. Install PDM (links above) and launch it.
+2. Press **Ctrl+N** (⌘N on macOS) or click **Add download**.
+3. Paste a download link — PDM checks the file name and size with the server.
+4. Optional: set a file name, folder, mirror URLs, connection count,
+   schedule, or start paused. Click **Add download**.
 
-Downloads default to your system's Downloads folder (`~/Downloads/PDM`)
-and can be changed in Settings. Application data (SQLite database and
-logs) lives in the platform data directory under `app.pdm.desktop`, the
-same location used by earlier builds, so existing data is picked up.
+Downloads go to your system's **Downloads/PDM** folder by default
+(changeable in Settings). Partial files use a `.pdm-part` suffix until
+complete, and PDM never overwrites an existing file silently — it picks a
+free name like `file (1).zip` instead.
 
-## Build
+## Browser extension
 
-```bash
-cargo build --release -p pdm-app
-```
+Send browser downloads to PDM instead of the browser's own downloader:
 
-The binary is written to `target/release/pdm` (`pdm.exe` on Windows).
-GitHub Actions builds release artifacts for Windows x86_64, Linux x86_64
-and macOS ARM64 on every push; see the workflow artifacts of a CI run.
-The Windows job also builds an Inno Setup installer
-(`installer/pdm.iss`, artifact `pdm-windows-setup`).
+1. In PDM, open **Settings → Browser** and click **Install browser host**.
+2. Download `pdm-*-browser-extension.zip` from the latest release and unzip it.
+3. Chrome/Edge/Brave: open `chrome://extensions`, enable **Developer mode**,
+   click **Load unpacked**, and select the unzipped folder.
+   Firefox: `about:debugging` → **This Firefox** → **Load Temporary Add-on…**.
+4. Click the PDM icon in the browser toolbar to confirm it says
+   **PDM connected**.
 
-## Tests and checks
+Then either turn on **Capture browser downloads** in the popup (browser
+downloads go straight to PDM), or right-click any link/video/image →
+**Download with PDM**.
 
-All checks run in CI (`.github/workflows/ci.yml`):
+## Keyboard shortcuts
 
-```bash
-cargo fmt --all -- --check
-cargo check --workspace --all-targets
-cargo test --workspace
-cargo clippy --workspace --all-targets
-cargo build --release -p pdm-app
-```
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+N` | Add download |
+| `Ctrl+F` | Search downloads |
+| `Ctrl+P` | Pause selected |
+| `Delete` | Remove selected |
+| `Ctrl+A` | Select all visible |
+| `Ctrl+I` | Show/hide details panel |
+| `Ctrl+,` | Settings |
+| `F5` | Refresh |
+| `Esc` | Close dialog |
 
-## Performance
+macOS: use `⌘` instead of `Ctrl` where shown.
 
-`cargo run --release -p download-engine --bin bench` starts a local HTTP/1.1
-server, downloads a 64 MiB file with 1, 2, 4, 8 and 16 connections, and
-checks every byte. (See the engine crate for details; adaptive connection
-control exists but is off by default because measured runs tied a fixed
-count at best.)
+## Tips
 
-## License
+- **Slow download?** Open the download's details panel: *Ranges* shows whether
+  the server allows parallel connections, and *Connections* shows how many are
+  actually active. In Settings you can raise *Connections per file* (max 32)
+  and the *Total connection budget*.
+- **Download stuck at one speed in every app?** That's your line or the
+  server's cap, not the manager.
+- **Files everywhere?** Everything lands in `Downloads/PDM` (or your chosen
+  folder), sorted into categories only inside the app — your folder stays tidy.
 
-MIT
+## Privacy
+
+PDM runs 100% locally. Your downloads, queue and settings stay on your
+machine (SQLite database in your per-user app data folder). The only network
+requests are to the servers you download from and, if enabled, GitHub's
+release API to check for updates.
+
+## Links
+
+- 🌐 Website: https://ahaduzzamankhan.github.io/pdm/
+- ⬇️ Download: https://github.com/Ahaduzzamankhan/pdm/releases/latest
+- 🐛 Report a problem: https://github.com/Ahaduzzamankhan/pdm/issues
+
+---
+
+*For building from source and contributing, see [CONTRIBUTING.md](CONTRIBUTING.md).*
+
+MIT License.
