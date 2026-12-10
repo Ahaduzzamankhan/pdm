@@ -92,10 +92,143 @@ pub fn extract_embedded_payload(
     Some((dir, manifest_path, manifest))
 }
 
+/// Portable payload zip asset name for a release version (Windows).
+pub fn payload_zip_name(version: &str) -> String {
+    format!("pdm-{version}-windows-x86_64-portable.zip")
+}
+
+pub fn payload_zip_url(version: &str) -> String {
+    format!(
+        "https://github.com/Ahaduzzamankhan/pdm/releases/download/v{version}/{}",
+        payload_zip_name(version)
+    )
+}
+
+pub fn installer_manifest_url(version: &str) -> String {
+    format!(
+        "https://github.com/Ahaduzzamankhan/pdm/releases/download/v{version}/pdm-installer-manifest-windows-x86_64.json"
+    )
+}
+
+pub fn checksums_url(version: &str) -> String {
+    format!("https://github.com/Ahaduzzamankhan/pdm/releases/download/v{version}/checksums.txt")
+}
+
+fn http_client() -> Result<reqwest::blocking::Client, crate::RuntimeError> {
+    reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|err| {
+            crate::RuntimeError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                err.to_string(),
+            ))
+        })
+}
+
+pub fn http_get_bytes(url: &str) -> Result<Vec<u8>, crate::RuntimeError> {
+    let response = http_client()?
+        .get(url)
+        .send()
+        .map_err(|err| crate::RuntimeError::InvalidInput(format!("download failed: {err}")))?;
+    if !response.status().is_success() {
+        return Err(crate::RuntimeError::InvalidInput(format!(
+            "download failed: HTTP {}",
+            response.status()
+        )));
+    }
+    response
+        .bytes()
+        .map(|bytes| bytes.to_vec())
+        .map_err(|err| crate::RuntimeError::InvalidInput(format!("download failed: {err}")))
+}
+
+/// Download `url` to `dest` with progress + cancellation; optionally verify
+/// the SHA-256 of the finished file.
+pub fn download_payload_zip(
+    url: &str,
+    dest: &std::path::Path,
+    expected_sha256: Option<&str>,
+    cancel: &std::sync::atomic::AtomicBool,
+    on_progress: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<(), crate::RuntimeError> {
+    use std::io::Read as _;
+    let mut response = http_client()?
+        .get(url)
+        .send()
+        .map_err(|err| crate::RuntimeError::InvalidInput(format!("download failed: {err}")))?;
+    if !response.status().is_success() {
+        return Err(crate::RuntimeError::InvalidInput(format!(
+            "download failed: HTTP {}",
+            response.status()
+        )));
+    }
+    let total = response.content_length().unwrap_or(0);
+    let mut file = std::fs::File::create(dest)?;
+    let mut downloaded: u64 = 0;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = std::fs::remove_file(dest);
+            return Err(installer_core::InstallerError::Cancelled.into());
+        }
+        let read = response.read(&mut buffer).map_err(|err| {
+            crate::RuntimeError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+        })?;
+        if read == 0 {
+            break;
+        }
+        file.write_all(&buffer[..read])?;
+        downloaded += read as u64;
+        if !on_progress(downloaded, total) {
+            drop(file);
+            let _ = std::fs::remove_file(dest);
+            return Err(installer_core::InstallerError::Cancelled.into());
+        }
+    }
+    drop(file);
+    if let Some(expected) = expected_sha256 {
+        installer_core::verify_file(dest, expected)?;
+    }
+    Ok(())
+}
+
+use std::io::Write as _;
+
+/// Extract a zip archive (stored/deflated entries) under `out_dir`,
+/// skipping unsafe entry names.
+pub fn extract_zip(
+    zip_path: &std::path::Path,
+    out_dir: &std::path::Path,
+) -> Result<(), crate::RuntimeError> {
+    let file = std::fs::File::open(zip_path)?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|err| crate::RuntimeError::InvalidInput(format!("bad payload zip: {err}")))?;
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|err| crate::RuntimeError::InvalidInput(format!("bad payload zip: {err}")))?;
+        let name = entry.name().to_string();
+        if !installer_core::manifest::is_safe_relative_path(&name) {
+            continue;
+        }
+        let dest = installer_core::join_relative(out_dir, &name);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&dest)?;
+            continue;
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut out = std::fs::File::create(&dest)?;
+        std::io::copy(&mut entry, &mut out)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
 
     fn compress(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut blob = Vec::new();

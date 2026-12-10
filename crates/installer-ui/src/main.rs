@@ -449,6 +449,7 @@ enum Screen {
 
 enum WorkerMsg {
     Progress(usize, usize),
+    DownloadProgress(u64, u64),
     Finished(Result<(), String>),
 }
 
@@ -471,6 +472,8 @@ struct InstallerApp {
     installed_dir: Option<PathBuf>,
     cancel: Arc<AtomicBool>,
     worker_rx: Option<mpsc::Receiver<WorkerMsg>>,
+    online_mode: bool,
+    downloading: bool,
 }
 
 fn make_input(
@@ -503,10 +506,10 @@ impl InstallerApp {
             .ok()
             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
             .unwrap_or_default();
-        let (payload_dir, manifest_path, manifest, manifest_error) = {
+        let (payload_dir, manifest_path, manifest, manifest_error, online_mode) = {
             let embedded = embedded_payload_entries();
             match extract_embedded_payload(&embedded) {
-                Some((dir, path, found)) => (dir, Some(path), Some(found), None),
+                Some((dir, path, found)) => (dir, Some(path), Some(found), None, false),
                 None => {
                     let discovered = match discover_manifest(&exe_dir) {
                         Some(path) => match installer_core::Manifest::load(&path) {
@@ -514,7 +517,7 @@ impl InstallerApp {
                                 if found.os == std::env::consts::OS
                                     && found.arch == std::env::consts::ARCH
                                 {
-                                    (Some(path), Some(found), None)
+                                    (Some(path), Some(found), None, false)
                                 } else {
                                     (
                                         Some(path),
@@ -526,20 +529,28 @@ impl InstallerApp {
                                             std::env::consts::OS,
                                             std::env::consts::ARCH
                                         )),
+                                        false,
                                     )
                                 }
                             }
-                            Err(err) => {
-                                (Some(path), None, Some(format!("Invalid manifest: {err}")))
-                            }
+                            Err(err) => (
+                                Some(path),
+                                None,
+                                Some(format!("Invalid manifest: {err}")),
+                                false,
+                            ),
                         },
-                        None => (
-                            None,
-                            None,
-                            Some("No installer manifest found next to the installer.".to_string()),
-                        ),
+                        // No embedded/beside payload: online setup mode —
+                        // the wizard downloads the payload at install time.
+                        None => (None, None, None, true),
                     };
-                    (exe_dir.clone(), discovered.0, discovered.1, discovered.2)
+                    (
+                        exe_dir.clone(),
+                        discovered.0,
+                        discovered.1,
+                        discovered.2,
+                        discovered.3,
+                    )
                 }
             }
         };
@@ -572,6 +583,8 @@ impl InstallerApp {
             installed_dir: None,
             cancel: Arc::new(AtomicBool::new(false)),
             worker_rx: None,
+            online_mode,
+            downloading: false,
         };
 
         let _tick = cx.spawn(async move |this, cx| loop {
@@ -602,7 +615,13 @@ impl InstallerApp {
         while let Ok(msg) = rx.try_recv() {
             changed = true;
             match msg {
+                WorkerMsg::DownloadProgress(done, total) => {
+                    self.downloading = true;
+                    self.progress_done = done as usize;
+                    self.progress_total = total as usize;
+                }
                 WorkerMsg::Progress(done, total) => {
+                    self.downloading = false;
                     self.progress_done = done;
                     self.progress_total = total;
                 }
@@ -633,12 +652,13 @@ impl InstallerApp {
     }
 
     fn start_install(&mut self, cx: &mut Context<Self>) {
-        let Some(manifest_path) = self.manifest_path.clone() else {
+        let manifest_path = self.manifest_path.clone();
+        if manifest_path.is_none() && !self.online_mode {
             self.screen = Screen::Failed;
             self.error = Some("No installer manifest found.".to_string());
             cx.notify();
             return;
-        };
+        }
         let target = self.target_dir(cx);
         if target.as_os_str().is_empty() {
             self.error = Some("Choose an installation folder.".to_string());
@@ -677,20 +697,45 @@ impl InstallerApp {
             desktop_shortcut: self.desktop_shortcut,
             register_uninstaller: self.register_uninstaller,
         };
+        let online = self.online_mode;
+        let version = env!("CARGO_PKG_VERSION").to_string();
         std::thread::spawn(move || {
-            let result = installer_runtime::install_from_manifest(
-                &manifest_path,
-                &payload,
-                &target,
-                &opts,
-                &mut |done, total| {
-                    if cancel.load(Ordering::SeqCst) {
-                        return false;
-                    }
-                    let _ = tx.send(WorkerMsg::Progress(done, total));
-                    true
-                },
-            );
+            let result = if online {
+                installer_runtime::install_online(
+                    &version,
+                    &target,
+                    &opts,
+                    &cancel,
+                    &mut |done, total| {
+                        if cancel.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        let _ = tx.send(WorkerMsg::DownloadProgress(done, total));
+                        true
+                    },
+                    &mut |done, total| {
+                        if cancel.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        let _ = tx.send(WorkerMsg::Progress(done, total));
+                        true
+                    },
+                )
+            } else {
+                installer_runtime::install_from_manifest(
+                    &manifest_path.unwrap_or_default(),
+                    &payload,
+                    &target,
+                    &opts,
+                    &mut |done, total| {
+                        if cancel.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        let _ = tx.send(WorkerMsg::Progress(done, total));
+                        true
+                    },
+                )
+            };
             let _ = tx.send(WorkerMsg::Finished(
                 result.map(|_| ()).map_err(|err| err.to_string()),
             ));
@@ -817,7 +862,16 @@ impl InstallerApp {
                 m.files.len(),
                 fmt_bytes(m.total_bytes())
             ),
-            None => "No package manifest found.".to_string(),
+            None => {
+                if self.online_mode {
+                    format!(
+                        "PDM {} · Internet required · downloads the app at install time",
+                        env!("CARGO_PKG_VERSION")
+                    )
+                } else {
+                    "No package manifest found.".to_string()
+                }
+            }
         };
         div()
             .flex_1()
@@ -1054,7 +1108,15 @@ impl InstallerApp {
             ))
             .child(progress_bar(p, fraction, p.primary, px(8.0)))
             .child(mono_el(
-                format!("{} of {} files", self.progress_done, self.progress_total),
+                if self.downloading {
+                    format!(
+                        "Downloading… {} / {}",
+                        fmt_bytes(self.progress_done as u64),
+                        fmt_bytes(self.progress_total as u64)
+                    )
+                } else {
+                    format!("{} of {} files", self.progress_done, self.progress_total)
+                },
                 p.muted,
                 px(12.0),
                 FontWeight::NORMAL,

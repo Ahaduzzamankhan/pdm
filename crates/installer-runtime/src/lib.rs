@@ -203,6 +203,7 @@ fn has_flag(args: &[String], name: &str) -> bool {
 /// silent mode. Returns the process exit code.
 pub fn run_cli(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
+        Some("online") => cli_online(&args[1..]),
         Some("install") => cli_install(&args[1..]),
         Some("uninstall") => cli_uninstall(&args[1..]),
         Some("verify") => cli_verify(&args[1..]),
@@ -214,6 +215,58 @@ pub fn run_cli(args: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// Online install (Windows setup flow): download the release manifest,
+/// checksums and portable payload zip for `version`, verify the zip hash,
+/// extract, then install. Progress callbacks report download bytes first
+/// (`on_download`), then installed files (`on_step`).
+pub fn install_online(
+    version: &str,
+    target_dir: &Path,
+    opts: &InstallOptions,
+    cancel: &std::sync::atomic::AtomicBool,
+    on_download: &mut dyn FnMut(u64, u64) -> bool,
+    on_step: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<RuntimeInstall> {
+    if std::env::consts::OS != "windows" {
+        return Err(RuntimeError::InvalidInput(
+            "online installer is currently Windows-only; use the portable archive for this platform"
+                .to_string(),
+        ));
+    }
+    let work = std::env::temp_dir().join(format!("pdm-installer-online-{}", std::process::id()));
+    std::fs::create_dir_all(&work)?;
+    let manifest_bytes = embedded::http_get_bytes(&embedded::installer_manifest_url(version))?;
+    let manifest_path = work.join("installer-manifest.json");
+    std::fs::write(&manifest_path, &manifest_bytes)?;
+    let zip_name = embedded::payload_zip_name(version);
+    let expected = embedded::http_get_bytes(&embedded::checksums_url(version))
+        .ok()
+        .and_then(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            text.lines().find_map(|line| {
+                let mut parts = line.split_whitespace();
+                let hash = parts.next()?;
+                let name = parts.next()?;
+                if name.trim_start_matches('*') == zip_name && hash.len() == 64 {
+                    Some(hash.to_string())
+                } else {
+                    None
+                }
+            })
+        });
+    let zip_path = work.join(&zip_name);
+    embedded::download_payload_zip(
+        &embedded::payload_zip_url(version),
+        &zip_path,
+        expected.as_deref(),
+        cancel,
+        on_download,
+    )?;
+    let payload_dir = work.join("payload");
+    embedded::extract_zip(&zip_path, &payload_dir)?;
+    install_from_manifest(&manifest_path, &payload_dir, target_dir, opts, on_step)
 }
 
 fn cli_install(args: &[String]) -> i32 {
@@ -253,6 +306,50 @@ fn cli_install(args: &[String]) -> i32 {
         }
         Err(err) => {
             eprintln!("installation failed: {err}");
+            1
+        }
+    }
+}
+
+fn cli_online(args: &[String]) -> i32 {
+    let Some(dir) = flag(args, "--dir") else {
+        eprintln!("online: --dir is required");
+        return 2;
+    };
+    let version = flag(args, "--version").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+    let opts = InstallOptions {
+        overwrite: !has_flag(args, "--no-overwrite"),
+        shortcuts: !has_flag(args, "--no-shortcuts"),
+        desktop_shortcut: has_flag(args, "--desktop"),
+        register_uninstaller: !has_flag(args, "--no-register"),
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut last = 0u64;
+    let result = install_online(
+        &version,
+        Path::new(&dir),
+        &opts,
+        &cancel,
+        &mut |done, total| {
+            if done != last {
+                println!("download {done}/{total}");
+                last = done;
+            }
+            true
+        },
+        &mut |completed, total| {
+            println!("progress {completed}/{total}");
+            true
+        },
+    );
+    match result {
+        Ok(installed) => {
+            println!("installed to {dir}");
+            println!("uninstall record: {}", installed.record_file.display());
+            0
+        }
+        Err(err) => {
+            eprintln!("online installation failed: {err}");
             1
         }
     }

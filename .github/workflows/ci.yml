@@ -116,17 +116,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $stage = "stage-setup"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target\release\pdm.exe" "$stage\pdm.exe"
-          Copy-Item "target\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
           cargo build --locked --release -p installer-ui
-          Copy-Item "target\release\pdm-installer-ui.exe" "$stage\pdm-installer-ui.exe"
-          $env:PDM_PAYLOAD_DIR = (Resolve-Path $stage).Path
-          cargo build --locked --release -p installer-runtime --bin pdm-setup
+          choco install upx -y --no-progress
+          $upx = Get-Command upx.exe -ErrorAction SilentlyContinue
+          if (-not $upx) { $upx = Get-Command "C:\ProgramData\chocolatey\bin\upx.exe" }
           New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
-          Copy-Item "target\release\pdm-setup.exe" "dist-installer\PDM-Setup.exe"
-          Remove-Item Env:PDM_PAYLOAD_DIR
+          Copy-Item "target\release\pdm-installer-ui.exe" "dist-installer\PDM-Setup.exe"
+          & $upx.Source --best --lzma "dist-installer\PDM-Setup.exe"
       - name: Upload installer artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
