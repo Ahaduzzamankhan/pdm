@@ -381,8 +381,6 @@ jobs:
     name: AppImage (Linux x86_64)
     needs: [build, publish]
     runs-on: ubuntu-24.04
-    env:
-      TAG: ${{ env.TAG }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -428,8 +426,6 @@ jobs:
     name: Universal DMG + PKG (macOS)
     needs: [build, publish]
     runs-on: macos-15
-    env:
-      TAG: ${{ env.TAG }}
     steps:
       - uses: actions/checkout@v4
         with:
