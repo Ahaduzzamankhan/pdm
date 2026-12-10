@@ -90,8 +90,9 @@ Data-preservation rules (enforced by `installer-core`):
 - **Phase 2 — Core (done):** `installer-core` + `pdm-packager` with unit
   tests (manifest validation, hash mismatch rollback, overwrite refusal,
   uninstall scope). Locally validated; CI validation on commit.
-- **Phase 3 — Windows (implemented, CI-validation pending):** custom GPUI
+- **Phase 3 — Windows (implemented, CI-validation pending):** custom stub
   setup with compressed embedded payload (built via `PDM_PAYLOAD_DIR`;
+  stub extracts and launches the GPUI wizard, or installs silently;
   replaces Inno Setup) and portable binary kept; portable `.zip` staged
   from the same tree that `pdm-packager` hashes into
   `pdm-installer-manifest-windows-x86_64.json`;

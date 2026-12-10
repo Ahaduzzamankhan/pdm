@@ -4096,6 +4096,7 @@ dependencies = [
 name = "installer-runtime"
 version = "0.2.1"
 dependencies = [
+ "flate2",
  "installer-core",
  "installer-platform",
  "serde",

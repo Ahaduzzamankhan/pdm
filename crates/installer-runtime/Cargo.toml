@@ -9,12 +9,20 @@ description = "PDM installer runtime: manifest-driven install/uninstall (silent 
 name = "pdm-installer"
 path = "src/main.rs"
 
+[[bin]]
+name = "pdm-setup"
+path = "src/bin/pdm-setup.rs"
+
 [dependencies]
 installer-core = { path = "../installer-core" }
 installer-platform = { path = "../installer-platform" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+flate2 = "1"
+
+[build-dependencies]
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = "3"

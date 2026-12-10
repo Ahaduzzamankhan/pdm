@@ -214,7 +214,7 @@ jobs:
           cargo build --locked --release -p installer-packager
           ./target/release/pdm-packager manifest --stage dmg-stage --out "dist-assets/pdm-installer-manifest-$suffix.json" --version "$version" --os macos --arch "$arch"
           ./target/release/pdm-packager verify --manifest "dist-assets/pdm-installer-manifest-$suffix.json" --stage dmg-stage
-      - name: Build custom PDM setup (embedded payload)
+      - name: Build custom PDM setup (stub + embedded payload)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -223,12 +223,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
           Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
-          Copy-Item "target\${{ matrix.target }}\release\pdm-installer.exe" "$stage\pdm-installer.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-installer-ui.exe" "$stage\pdm-installer-ui.exe"
           Copy-Item README.md "$stage\README.md"
           Copy-Item LICENSE "$stage\LICENSE"
           $env:PDM_PAYLOAD_DIR = (Resolve-Path $stage).Path
-          cargo build --locked --release -p installer-ui --target ${{ matrix.target }}
-          Copy-Item "target\${{ matrix.target }}\release\pdm-installer-ui.exe" "dist-assets\pdm-$version-windows-x86_64-setup.exe"
+          cargo build --locked --release -p installer-runtime --bin pdm-setup --target ${{ matrix.target }}
+          Copy-Item "target\${{ matrix.target }}\release\pdm-setup.exe" "dist-assets\pdm-$version-windows-x86_64-setup.exe"
           Remove-Item Env:PDM_PAYLOAD_DIR
       - name: Package portable zip, manifest and MSI
         if: runner.os == 'Windows'

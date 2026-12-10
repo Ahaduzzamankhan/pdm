@@ -120,12 +120,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\release\pdm.exe" "$stage\pdm.exe"
           Copy-Item "target\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
-          cargo build --locked --release -p installer-runtime
-          Copy-Item "target\release\pdm-installer.exe" "$stage\pdm-installer.exe"
-          $env:PDM_PAYLOAD_DIR = (Resolve-Path $stage).Path
           cargo build --locked --release -p installer-ui
+          Copy-Item "target\release\pdm-installer-ui.exe" "$stage\pdm-installer-ui.exe"
+          $env:PDM_PAYLOAD_DIR = (Resolve-Path $stage).Path
+          cargo build --locked --release -p installer-runtime --bin pdm-setup
           New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
-          Copy-Item "target\release\pdm-installer-ui.exe" "dist-installer\PDM-Setup.exe"
+          Copy-Item "target\release\pdm-setup.exe" "dist-installer\PDM-Setup.exe"
           Remove-Item Env:PDM_PAYLOAD_DIR
       - name: Upload installer artifact
         if: runner.os == 'Windows'

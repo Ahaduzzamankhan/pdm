@@ -8,6 +8,10 @@
 //! when the caller passes it via `delete_user_data` (UI checkbox / CLI
 //! `--delete-user-data` flag).
 
+pub mod embedded;
+
+pub use embedded::{embedded_payload_entries, extract_embedded_payload};
+
 use std::path::{Path, PathBuf};
 
 use installer_core::{InstallerError, Manifest};
