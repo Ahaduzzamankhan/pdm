@@ -25,7 +25,7 @@ const ID_QUIT: &str = "quit";
 thread_local! {
     /// The live tray icon. Kept here (not leaked) so `shutdown_tray` can
     /// remove it from the taskbar when the app really quits.
-    static TRAY_ICON: RefCell<Option<TrayIcon>> = RefCell::new(None);
+    static TRAY_ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
 
 struct TrayIds {
@@ -83,8 +83,8 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
         Ok(tray) => {
             // Left click opens the native menu; right click must NOT open a
             // menu — it opens the custom popup (see the event forwarder).
-            let _ = tray.set_show_menu_on_left_click(true);
-            let _ = tray.set_show_menu_on_right_click(false);
+            tray.set_show_menu_on_left_click(true);
+            tray.set_show_menu_on_right_click(false);
             TRAY_ICON.with(|slot| {
                 *slot.borrow_mut() = Some(tray);
             });
