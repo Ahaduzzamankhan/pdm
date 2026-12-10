@@ -107,7 +107,7 @@ pub async fn create(
         // Callers (browser extension) may pass a full local path such as
         // C:\Users\...\Downloads\file.exe; only the final component is a name.
         Some(name) => sanitize_file_name(
-            name.rsplit(|c| c == '\\' || c == '/')
+            name.rsplit(['\\', '/'])
                 .find(|part| !part.is_empty())
                 .unwrap_or(name),
         ),
