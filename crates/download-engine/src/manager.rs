@@ -424,6 +424,14 @@ impl Engine {
         self.http.probe(url).await
     }
 
+    pub async fn probe_with_headers(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<crate::RemoteProbe> {
+        self.http.probe_with_headers(url, headers).await
+    }
+
     /// Start (or continue) a download. Returns once the worker owns the task.
     pub async fn start(self: &Arc<Self>, spec: DownloadSpec) -> Result<DownloadSnapshot> {
         {

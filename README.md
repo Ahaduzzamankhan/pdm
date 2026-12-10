@@ -72,10 +72,11 @@ free name like `file (1).zip` instead.
 
 Send browser downloads to PDM instead of the browser's own downloader:
 
-1. In PDM, open **Settings → Browser** and click **Install browser host**.
-2. Download `pdm-*-browser-extension.zip` from the latest release and unzip it.
+1. In PDM, open **Settings → Browser** and click **Install extension + host**. The extension is bundled with PDM:
+   the folder is extracted for you, its path copied to your clipboard, and
+   your browser's extensions page opens.
 3. Chrome/Edge/Brave: open `chrome://extensions`, enable **Developer mode**,
-   click **Load unpacked**, and select the unzipped folder.
+   click **Load unpacked**, and paste/select the copied folder.
    Firefox: `about:debugging` → **This Firefox** → **Load Temporary Add-on…**.
 4. Click the PDM icon in the browser toolbar to confirm it says
    **PDM connected**.
@@ -83,6 +84,10 @@ Send browser downloads to PDM instead of the browser's own downloader:
 Then either turn on **Capture browser downloads** in the popup (browser
 downloads go straight to PDM), or right-click any link/video/image →
 **Download with PDM**.
+
+If PDM cannot take a download, your browser simply keeps it; if a
+captured download later fails in PDM, the extension restarts it in the
+browser automatically.
 
 ## Keyboard shortcuts
 

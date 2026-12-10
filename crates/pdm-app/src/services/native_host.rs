@@ -7,8 +7,10 @@
 //! each request into a real download. Nothing else about the download
 //! path changes.
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,37 @@ pub const EXTENSION_ID: &str = "gknaoeiegfefelnoiojnmmjejlafmiam";
 /// Firefox add-on ID (`browser_specific_settings.gecko.id`).
 pub const FIREFOX_EXTENSION_ID: &str = "download@pdm.app";
 pub const HOST_NAME: &str = "app.pdm.desktop";
+/// Internal marker header stored on downloads that came from the browser
+/// extension. It is stripped before any request leaves the machine; its
+/// presence in the stored row identifies captured downloads (used for the
+/// browser-restart fallback when a captured download fails).
+pub const CAPTURE_SOURCE_HEADER: &str = "X-PDM-Source";
+
+/// The browser extension, embedded so the app can extract it without a
+/// separate download. Keep in sync with `extension/` at the repo root.
+const EMBEDDED_EXTENSION: &[(&str, &[u8])] = &[
+    (
+        "manifest.json",
+        include_bytes!("../../../../extension/manifest.json"),
+    ),
+    (
+        "background.js",
+        include_bytes!("../../../../extension/background.js"),
+    ),
+    (
+        "popup.html",
+        include_bytes!("../../../../extension/popup.html"),
+    ),
+    ("popup.js", include_bytes!("../../../../extension/popup.js")),
+    (
+        "icons/icon.png",
+        include_bytes!("../../../../extension/icons/icon.png"),
+    ),
+    (
+        "README.md",
+        include_bytes!("../../../../extension/README.md"),
+    ),
+];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CaptureRequest {
@@ -127,6 +160,117 @@ fn ensure_gui_running() {
     }
 }
 
+/// Folder holding the extracted browser extension (loaded unpacked).
+pub fn extension_dir() -> Option<PathBuf> {
+    data_dir().map(|dir| dir.join("browser-extension"))
+}
+
+/// Write the embedded extension files to the data directory, overwriting
+/// any previous copy so upgraded builds ship upgraded extension code.
+/// Returns the folder to load unpacked in the browser.
+pub fn ensure_embedded_extension() -> Result<PathBuf, String> {
+    let dir = extension_dir()
+        .ok_or_else(|| "could not determine the application data directory".to_string())?;
+    for (relative, bytes) in EMBEDDED_EXTENSION {
+        let path = dir.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        std::fs::write(&path, bytes).map_err(|err| err.to_string())?;
+    }
+    Ok(dir)
+}
+
+fn failures_path() -> Option<PathBuf> {
+    data_dir().map(|dir| dir.join("capture-failures.jsonl"))
+}
+
+fn recorded_failure_keys() -> &'static Mutex<HashSet<String>> {
+    static KEYS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    KEYS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Remember a captured download that PDM could not deliver, so the browser
+/// extension can restart it as a plain browser download (legacy fallback).
+/// Deduplicated per key for the life of this process.
+pub fn record_capture_failure(key: &str, url: &str, filename: Option<&str>) {
+    if url.trim().is_empty() {
+        return;
+    }
+    let inserted = recorded_failure_keys()
+        .lock()
+        .map(|mut guard| guard.insert(key.to_string()))
+        .unwrap_or(false);
+    if !inserted {
+        return;
+    }
+    let Some(path) = failures_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let line = serde_json::json!({ "url": url, "filename": filename }).to_string();
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// Read and clear the recorded capture failures (extension poll response).
+pub fn take_capture_failures() -> Vec<serde_json::Value> {
+    let Some(path) = failures_path() else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let _ = std::fs::write(&path, "");
+    text.lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+/// Whether the native host looks registered already (primary manifest
+/// location exists), so startup can skip redundant registration writes.
+pub fn native_host_registered() -> bool {
+    #[cfg(windows)]
+    {
+        return data_dir()
+            .map(|dir| {
+                dir.join("native-host")
+                    .join("app.pdm.desktop.json")
+                    .exists()
+            })
+            .unwrap_or(false);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return std::env::var_os("HOME")
+            .map(|home| {
+                PathBuf::from(home)
+                    .join(".config/google-chrome/NativeMessagingHosts/app.pdm.desktop.json")
+                    .exists()
+            })
+            .unwrap_or(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return std::env::var_os("HOME")
+            .map(|home| {
+                PathBuf::from(home)
+                    .join("Library/Application Support/Google/Chrome/NativeMessagingHosts/app.pdm.desktop.json")
+                    .exists()
+            })
+            .unwrap_or(false);
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
 fn enqueue_capture(request: &CaptureRequest) {
     let Some(inbox) = inbox_dir() else {
         return;
@@ -163,20 +307,29 @@ pub fn run_native_host() -> i32 {
             return 1;
         }
         let request: CaptureRequest = serde_json::from_slice(&buffer).unwrap_or_default();
-        match request.kind.as_deref() {
-            Some("ping") => {}
-            Some("open") => ensure_gui_running(),
+        let response: Vec<u8> = match request.kind.as_deref() {
+            Some("failures") => serde_json::json!({
+                "ok": true,
+                "failures": take_capture_failures(),
+            })
+            .to_string()
+            .into_bytes(),
+            Some("ping") => br#"{"ok":true}"#.to_vec(),
+            Some("open") => {
+                ensure_gui_running();
+                br#"{"ok":true}"#.to_vec()
+            }
             _ => {
                 if !request.url.is_empty() {
                     enqueue_capture(&request);
                     ensure_gui_running();
                 }
+                br#"{"ok":true}"#.to_vec()
             }
-        }
-        let response = br#"{"ok":true}"#;
+        };
         let mut out = Vec::with_capacity(4 + response.len());
         out.extend_from_slice(&(response.len() as u32).to_le_bytes());
-        out.extend_from_slice(response);
+        out.extend_from_slice(&response);
         if stdout.write_all(&out).is_err() || stdout.flush().is_err() {
             return 1;
         }
@@ -207,6 +360,9 @@ pub fn install_native_host() -> Result<String, String> {
         })?;
     let manifest = native_host_manifest(&exe);
     let mut notes: Vec<String> = Vec::new();
+    if let Ok(dir) = ensure_embedded_extension() {
+        notes.push(format!("Extension files: {}", dir.display()));
+    }
 
     #[cfg(windows)]
     {

@@ -465,6 +465,15 @@ impl AppSession {
             }
             DownloadStatus::Failed => {
                 let _ = repo::push_history(&self.db, &row, "failed", &now).await;
+                // Captured downloads that failed get handed back to the
+                // browser (legacy fallback via the extension).
+                if row.headers.contains("X-PDM-Source") {
+                    crate::services::native_host::record_capture_failure(
+                        &snapshot.id,
+                        &row.url,
+                        Some(&row.file_name),
+                    );
+                }
             }
             _ => {}
         }

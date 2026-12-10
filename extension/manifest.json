@@ -18,7 +18,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["downloads", "storage", "contextMenus", "cookies", "nativeMessaging"],
+  "permissions": ["downloads", "storage", "contextMenus", "cookies", "nativeMessaging", "alarms"],
   "host_permissions": ["<all_urls>"],
   "browser_specific_settings": {
     "gecko": {

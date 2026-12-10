@@ -50,19 +50,80 @@ async function capture(url, filename, referer) {
   return false;
 }
 
-// Auto-capture: cancel the browser download and give it to PDM instead.
+// Downloads restarted by the fallback below must not be re-captured.
+async function isFallbackDownload(url) {
+  try {
+    const stored = await api.storage.local.get({ fallbackUrls: [] });
+    const now = Date.now();
+    return (stored.fallbackUrls || []).some(
+      (entry) => entry.url === url && now - entry.at < 600000
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
+async function markFallbackDownload(url) {
+  try {
+    const stored = await api.storage.local.get({ fallbackUrls: [] });
+    const now = Date.now();
+    const list = (stored.fallbackUrls || []).filter((entry) => now - entry.at < 600000);
+    list.push({ url, at: now });
+    await api.storage.local.set({ fallbackUrls: list });
+  } catch (e) { /* storage unavailable; worst case the download is re-captured */ }
+}
+
+function baseName(path) {
+  const parts = String(path).split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : undefined;
+}
+
+// Legacy fallback: captured downloads that PDM failed to deliver are
+// restarted as ordinary browser downloads.
+async function pollFailures() {
+  const response = await sendToPdm({ type: "failures" });
+  const failures = (response && response.failures) || [];
+  for (const failure of failures) {
+    const url = (failure && failure.url) || "";
+    if (!/^https?:\/\//i.test(url)) continue;
+    await markFallbackDownload(url);
+    try {
+      const options = { url, saveAs: false };
+      const filename = failure.filename ? baseName(failure.filename) : undefined;
+      if (filename) options.filename = filename;
+      await api.downloads.download(options);
+    } catch (e) {
+      console.warn("[PDM] fallback restart failed:", e && e.message ? e.message : e);
+    }
+  }
+}
+
+try {
+  if (api.alarms) {
+    api.alarms.create("pdm-failure-poll", { periodInMinutes: 0.5 });
+    api.alarms.onAlarm.addListener(async (alarm) => {
+      if (alarm.name === "pdm-failure-poll") await pollFailures();
+    });
+  }
+} catch (e) { /* alarms unavailable; fallback polling disabled */ }
+
+// Auto-capture: give the download to PDM, and only cancel the browser's
+// copy once PDM accepted it. If PDM is unreachable the browser download
+// simply continues (legacy fallback).
 api.downloads.onCreated.addListener(async (item) => {
   try {
     const stored = await api.storage.local.get({ autoCapture: true });
     if (!stored.autoCapture) return;
     const url = item.url || "";
     if (!/^https?:\/\//i.test(url)) return;
+    if (await isFallbackDownload(url)) return;
     const referer = item.referrer || null;
+    const captured = await capture(url, item.filename || null, referer);
+    if (!captured) return; // leave the browser download running
     try {
       await api.downloads.cancel(item.id);
       await api.downloads.erase({ id: item.id });
     } catch (e) { /* already finished/removed */ }
-    await capture(url, item.filename || null, referer);
   } catch (e) {
     console.warn("[PDM] capture failed:", e);
   }

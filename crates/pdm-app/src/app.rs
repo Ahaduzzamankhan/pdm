@@ -1446,6 +1446,68 @@ fn field_row(palette: &Palette, label: &str, value: &str) -> AnyElement {
         .into_any_element()
 }
 
+/// Best-effort: open the extensions page of an installed Chromium browser
+/// (or Firefox's add-ons page) so the bundled extension can be loaded
+/// unpacked right away. Windows only; a no-op elsewhere.
+fn open_extensions_page() {
+    #[cfg(windows)]
+    {
+        use std::path::PathBuf;
+        let mut candidates: Vec<(PathBuf, &str)> = Vec::new();
+        let mut push = |base: PathBuf, parts: &[&str], url: &'static str| {
+            let mut path = base;
+            for part in parts {
+                path.push(part);
+            }
+            candidates.push((path, url));
+        };
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            push(
+                PathBuf::from(&pf),
+                &["Google", "Chrome", "Application", "chrome.exe"],
+                "chrome://extensions",
+            );
+            push(
+                PathBuf::from(&pf),
+                &["Microsoft", "Edge", "Application", "msedge.exe"],
+                "edge://extensions",
+            );
+            push(
+                PathBuf::from(&pf),
+                &["Mozilla Firefox", "firefox.exe"],
+                "about:addons",
+            );
+        }
+        if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
+            push(
+                PathBuf::from(&pf86),
+                &["Microsoft", "Edge", "Application", "msedge.exe"],
+                "edge://extensions",
+            );
+        }
+        if let Some(lad) = std::env::var_os("LOCALAPPDATA") {
+            push(
+                PathBuf::from(&lad),
+                &["Google", "Chrome", "Application", "chrome.exe"],
+                "chrome://extensions",
+            );
+            push(
+                PathBuf::from(&lad),
+                &["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
+                "brave://extensions",
+            );
+        }
+        for (exe, url) in candidates {
+            if exe.exists() {
+                let _ = std::process::Command::new(&exe).arg(url).spawn();
+                return;
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {}
+}
+
 impl Render for PdmApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.logged_first_render {
@@ -3938,7 +4000,7 @@ impl PdmApp {
                 FontWeight::MEDIUM,
             ))
             .child(text_element(
-                "Capture downloads from Chrome, Edge or Firefox straight into PDM. Install the extension from the release download (pdm-browser-extension.zip), load it unpacked, then connect it here.",
+                "Capture downloads from Chrome, Edge or Firefox straight into PDM. The extension is bundled with PDM: click Install, then load it unpacked in your browser (its folder path is copied and the extensions page opens for you). If PDM ever fails to take a download, your browser keeps it instead.",
                 palette.faint,
                 px(12.0),
                 FontWeight::NORMAL,
@@ -3950,8 +4012,14 @@ impl PdmApp {
                         .secondary()
                         .small()
                         .icon(AssetIcon::Puzzle)
-                        .label("Install browser host")
+                        .label("Install extension + host")
                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                            if let Some(dir) = crate::services::native_host::extension_dir() {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    dir.display().to_string(),
+                                ));
+                            }
+                            open_extensions_page();
                             this.send(Command::InstallNativeHost);
                             cx.notify();
                         })),

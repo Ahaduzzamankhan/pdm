@@ -180,6 +180,12 @@ pub fn spawn_service(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     std::thread::Builder::new()
         .name("pdm-service".to_string())
         .spawn(move || {
+            // Bundled browser extension: extract it and register the native
+            // host on first run so capture works out of the box.
+            let _ = native_host::ensure_embedded_extension();
+            if !native_host::native_host_registered() {
+                let _ = native_host::install_native_host();
+            }
             let runtime = match tokio::runtime::Builder::new_multi_thread()
                 // Downloads are network-bound; 4 polling threads are plenty
                 // and keep the idle footprint (thread stacks) small.
@@ -282,7 +288,14 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                     if request.url.is_empty() {
                         continue;
                     }
-                    let mut headers: Vec<(String, String)> = Vec::new();
+                    let capture_url = request.url.clone();
+                    let capture_name = request.filename.clone();
+                    // Marker identifying browser-captured downloads (stripped
+                    // before requests are sent by the queue service).
+                    let mut headers: Vec<(String, String)> = vec![(
+                        native_host::CAPTURE_SOURCE_HEADER.to_string(),
+                        "browser".to_string(),
+                    )];
                     if let Some(cookies) = request
                         .cookies
                         .as_deref()
@@ -321,6 +334,13 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                             send_loaded(&session, &ui_tx).await;
                         }
                         Err(err) => {
+                            // Legacy fallback: record the failure so the
+                            // extension restarts this as a browser download.
+                            native_host::record_capture_failure(
+                                &capture_url,
+                                &capture_url,
+                                capture_name.as_deref(),
+                            );
                             let _ = ui_tx
                                 .send(NoticeKind::error(format!("Browser capture failed: {err}")));
                         }

@@ -64,7 +64,19 @@ pub async fn create(
     }
 
     let settings = session.settings_snapshot().await;
-    let probe = session.engine.probe(&url).await?;
+    // Probe with the caller's headers (browser captures carry cookies for
+    // login-walled links); the internal source marker is never sent out.
+    let probe_headers: Vec<(String, String)> = request
+        .headers
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("X-PDM-Source"))
+        .collect();
+    let probe = session
+        .engine
+        .probe_with_headers(&url, &probe_headers)
+        .await?;
 
     let mut directory = request
         .directory
@@ -211,7 +223,11 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
         id: id.to_string(),
         url: row.url.clone(),
         urls: serde_json::from_str(&row.mirrors).unwrap_or_default(),
-        headers: serde_json::from_str(&row.headers).unwrap_or_default(),
+        headers: serde_json::from_str::<Vec<(String, String)>>(&row.headers)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(name, _)| !name.eq_ignore_ascii_case("X-PDM-Source"))
+            .collect(),
         destination: PathBuf::from(&row.destination),
         connections,
         max_retries: 5,
@@ -230,6 +246,13 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
             warn!(download = %id, error = %message, "could not start download");
             repo::set_status(&session.db, id, "failed", Some(&message)).await?;
             queue_repo::remove(&session.db, id).await?;
+            if row.headers.contains("X-PDM-Source") {
+                crate::services::native_host::record_capture_failure(
+                    id,
+                    &row.url,
+                    Some(&row.file_name),
+                );
+            }
             Err(AppError::Engine(err))
         }
     }
