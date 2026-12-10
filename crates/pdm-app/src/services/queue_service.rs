@@ -188,24 +188,22 @@ pub async fn create(
     // Resume a browser partial file (.crdownload/.part): copy its bytes into
     // the part file and record them as the first segment's progress. The
     // engine's resume verification (size/etag) still guards correctness.
-    if let (Some(source), Some(bytes)) = (request.partial_path.as_deref(), request.partial_bytes) {
-        if bytes > 0 {
-            if let Some(total) = probe.total_bytes {
-                let source_path = PathBuf::from(source);
-                if source_path.is_file() {
-                    let part = part_path(&destination);
-                    if tokio::fs::copy(&source_path, &part).await.is_ok() {
-                        let _ = tokio::fs::remove_file(&source_path).await;
-                        let segment = SegmentRow {
-                            idx: 0,
-                            start_byte: 0,
-                            end_byte: total as i64 - 1,
-                            downloaded: bytes.min(total) as i64,
-                        };
-                        let _ = repo::replace_segments(&session.db, &id, &[segment]).await;
-                    }
-                }
-            }
+    if let (Some(source), Some(bytes)) = (request.partial_path.as_deref(), request.partial_bytes)
+        && bytes > 0
+        && let Some(total) = probe.total_bytes
+    {
+        let source_path = PathBuf::from(source);
+        if source_path.is_file()
+            && let Ok(_) = tokio::fs::copy(&source_path, part_path(&destination)).await
+        {
+            let _ = tokio::fs::remove_file(&source_path).await;
+            let segment = SegmentRow {
+                idx: 0,
+                start_byte: 0,
+                end_byte: total as i64 - 1,
+                downloaded: bytes.min(total) as i64,
+            };
+            let _ = repo::replace_segments(&session.db, &id, &[segment]).await;
         }
     }
 
@@ -652,36 +650,36 @@ async fn run_video_download(
         if !line.trim().is_empty() {
             last_line = line.clone();
         }
-        if let Some((pct, total)) = parse_yt_progress(&line) {
-            if last_emit.elapsed() >= Duration::from_millis(500) {
-                last_emit = Instant::now();
-                let downloaded = (pct / 100.0 * total as f64) as i64;
-                let _ = repo::set_progress(&session.db, id, downloaded, Some(total as i64)).await;
-                let snapshot = download_engine::DownloadSnapshot {
-                    id: id.to_string(),
-                    url: url.to_string(),
-                    final_url: url.to_string(),
-                    file_name: title.to_string(),
-                    destination: dest_dir.display().to_string(),
-                    status: download_engine::DownloadStatus::Downloading,
-                    total_bytes: Some(total),
-                    downloaded_bytes: downloaded as u64,
-                    speed: 0,
-                    eta_secs: None,
-                    connections: 0,
-                    active_connections: 1,
-                    supports_ranges: false,
-                    segments: Vec::new(),
-                    error: None,
-                };
-                let _ = session.ui_sender().send(crate::services::UiEvent::Engine(
-                    download_engine::EngineEvent {
-                        phase: download_engine::EnginePhase::Progress,
-                        snapshot,
-                        checkpoint: false,
-                    },
-                ));
-            }
+        if let Some((pct, total)) = parse_yt_progress(&line)
+            && last_emit.elapsed() >= Duration::from_millis(500)
+        {
+            last_emit = Instant::now();
+            let downloaded = (pct / 100.0 * total as f64) as i64;
+            let _ = repo::set_progress(&session.db, id, downloaded, Some(total as i64)).await;
+            let snapshot = download_engine::DownloadSnapshot {
+                id: id.to_string(),
+                url: url.to_string(),
+                final_url: url.to_string(),
+                file_name: title.to_string(),
+                destination: dest_dir.display().to_string(),
+                status: download_engine::DownloadStatus::Downloading,
+                total_bytes: Some(total),
+                downloaded_bytes: downloaded as u64,
+                speed: 0,
+                eta_secs: None,
+                connections: 0,
+                active_connections: 1,
+                supports_ranges: false,
+                segments: Vec::new(),
+                error: None,
+            };
+            let _ = session.ui_sender().send(crate::services::UiEvent::Engine(
+                download_engine::EngineEvent {
+                    phase: download_engine::EnginePhase::Progress,
+                    snapshot,
+                    checkpoint: false,
+                },
+            ));
         }
     }
 

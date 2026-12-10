@@ -552,18 +552,17 @@ impl AppSession {
         let settings = self.settings_snapshot().await;
         let dest = PathBuf::from(&row.destination);
 
-        if settings.auto_extract {
-            if let Some(stem) = dest.file_stem() {
-                let out_dir = dest
-                    .parent()
-                    .map(|parent| parent.join(stem))
-                    .unwrap_or_else(|| PathBuf::from(stem));
-                let src = dest.clone();
-                let result =
-                    tokio::task::spawn_blocking(move || extract_archive(&src, &out_dir)).await;
-                if let Ok(Err(err)) = result {
-                    warn!(error = %err, path = %dest.display(), "auto-extract failed");
-                }
+        if settings.auto_extract
+            && let Some(stem) = dest.file_stem()
+        {
+            let out_dir = dest
+                .parent()
+                .map(|parent| parent.join(stem))
+                .unwrap_or_else(|| PathBuf::from(stem));
+            let src = dest.clone();
+            let result = tokio::task::spawn_blocking(move || extract_archive(&src, &out_dir)).await;
+            if let Ok(Err(err)) = result {
+                warn!(error = %err, path = %dest.display(), "auto-extract failed");
             }
         }
 
@@ -577,21 +576,21 @@ impl AppSession {
             tokio::spawn(async move {
                 let code =
                     tokio::task::spawn_blocking(move || scan_file_blocking(&scan_path)).await;
-                if let Ok(Some(code)) = code {
-                    if code != 0 {
-                        let _ = repo::set_status(
-                            &db,
-                            &id,
-                            "failed",
-                            Some("Antivirus scan flagged this file"),
-                        )
-                        .await;
-                        let _ = repo::push_history(&db, &flagged_row, "failed", &now_iso()).await;
-                        let _ = ui.send(crate::services::NoticeKind::error(
-                            "Antivirus flagged a completed download",
-                        ));
-                        session.emit_queue().await;
-                    }
+                if let Ok(Some(code)) = code
+                    && code != 0
+                {
+                    let _ = repo::set_status(
+                        &db,
+                        &id,
+                        "failed",
+                        Some("Antivirus scan flagged this file"),
+                    )
+                    .await;
+                    let _ = repo::push_history(&db, &flagged_row, "failed", &now_iso()).await;
+                    let _ = ui.send(crate::services::NoticeKind::error(
+                        "Antivirus flagged a completed download",
+                    ));
+                    session.emit_queue().await;
                 }
             });
         }
@@ -646,7 +645,7 @@ impl AppSession {
                     .await?
                     .map(|category| category.id);
             let id = uuid::Uuid::new_v4().to_string();
-            let _ = crate::database::downloads::insert(
+            crate::database::downloads::insert(
                 &self.db,
                 &crate::database::downloads::NewDownload {
                     id: &id,

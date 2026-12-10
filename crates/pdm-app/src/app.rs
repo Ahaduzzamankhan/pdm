@@ -668,17 +668,17 @@ impl PdmApp {
         }
         // Bandwidth-graph sampling (every ~1s of ticks).
         self.speed_tick += 1;
-        if self.speed_tick % 8 == 0 {
-            if let Some(focused) = self.focused_id.clone() {
-                if self.speed_history_id.as_deref() != Some(focused.as_str()) {
-                    self.speed_history_id = Some(focused.clone());
-                    self.speed_history.clear();
-                }
-                if let Some(item) = self.downloads.iter().find(|d| d.id == focused) {
-                    self.speed_history.push_back(item.speed.max(0) as u64);
-                    while self.speed_history.len() > 90 {
-                        self.speed_history.pop_front();
-                    }
+        if self.speed_tick.is_multiple_of(8)
+            && let Some(focused) = self.focused_id.clone()
+        {
+            if self.speed_history_id.as_deref() != Some(focused.as_str()) {
+                self.speed_history_id = Some(focused.clone());
+                self.speed_history.clear();
+            }
+            if let Some(item) = self.downloads.iter().find(|d| d.id == focused) {
+                self.speed_history.push_back(item.speed.max(0) as u64);
+                while self.speed_history.len() > 90 {
+                    self.speed_history.pop_front();
                 }
             }
         }
