@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -265,6 +265,15 @@ pub fn take_capture_failures() -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Whether a manifest file allows our pinned extension ID. A stale
+/// manifest with a wrong origin (written by an older buggy build) must
+/// count as not registered so startup rewrites it.
+fn manifest_allows_extension(path: &Path) -> bool {
+    std::fs::read_to_string(path)
+        .map(|text| text.contains(EXTENSION_ID))
+        .unwrap_or(false)
+}
+
 /// Whether the native host looks registered already (primary manifest
 /// location exists), so startup can skip redundant registration writes.
 pub fn native_host_registered() -> bool {
@@ -290,29 +299,26 @@ pub fn native_host_registered() -> bool {
         return match output {
             Ok(out) => {
                 String::from_utf8_lossy(&out.stdout).contains(&manifest.display().to_string())
+                    && manifest_allows_extension(&manifest)
             }
             Err(_) => false,
         };
     }
     #[cfg(target_os = "linux")]
     {
-        return std::env::var_os("HOME")
-            .map(|home| {
-                PathBuf::from(home)
-                    .join(".config/google-chrome/NativeMessagingHosts/app.pdm.desktop.json")
-                    .exists()
-            })
-            .unwrap_or(false);
+        return std::env::var_os("HOME").map_or(false, |home| {
+            let manifest = PathBuf::from(home)
+                .join(".config/google-chrome/NativeMessagingHosts/app.pdm.desktop.json");
+            manifest.exists() && manifest_allows_extension(&manifest)
+        });
     }
     #[cfg(target_os = "macos")]
     {
-        return std::env::var_os("HOME")
-            .map(|home| {
-                PathBuf::from(home)
-                    .join("Library/Application Support/Google/Chrome/NativeMessagingHosts/app.pdm.desktop.json")
-                    .exists()
-            })
-            .unwrap_or(false);
+        return std::env::var_os("HOME").map_or(false, |home| {
+            let manifest = PathBuf::from(home)
+                .join("Library/Application Support/Google/Chrome/NativeMessagingHosts/app.pdm.desktop.json");
+            manifest.exists() && manifest_allows_extension(&manifest)
+        });
     }
     #[allow(unreachable_code)]
     false

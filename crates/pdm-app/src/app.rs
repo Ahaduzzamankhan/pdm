@@ -1789,16 +1789,39 @@ fn open_extensions_page() {
             }
             candidates.push((path, url));
         };
+        // Chrome first (every install location), then Edge, Brave, Firefox —
+        // opening the wrong browser makes the extension look missing.
         if let Some(pf) = std::env::var_os("ProgramFiles") {
             push(
                 PathBuf::from(&pf),
                 &["Google", "Chrome", "Application", "chrome.exe"],
                 "chrome://extensions",
             );
+        }
+        if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
+            push(
+                PathBuf::from(&pf86),
+                &["Google", "Chrome", "Application", "chrome.exe"],
+                "chrome://extensions",
+            );
+        }
+        if let Some(lad) = std::env::var_os("LOCALAPPDATA") {
+            push(
+                PathBuf::from(&lad),
+                &["Google", "Chrome", "Application", "chrome.exe"],
+                "chrome://extensions",
+            );
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
             push(
                 PathBuf::from(&pf),
                 &["Microsoft", "Edge", "Application", "msedge.exe"],
                 "edge://extensions",
+            );
+            push(
+                PathBuf::from(&pf),
+                &["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
+                "brave://extensions",
             );
             push(
                 PathBuf::from(&pf),
@@ -1812,13 +1835,13 @@ fn open_extensions_page() {
                 &["Microsoft", "Edge", "Application", "msedge.exe"],
                 "edge://extensions",
             );
+            push(
+                PathBuf::from(&pf86),
+                &["Mozilla Firefox", "firefox.exe"],
+                "about:addons",
+            );
         }
         if let Some(lad) = std::env::var_os("LOCALAPPDATA") {
-            push(
-                PathBuf::from(&lad),
-                &["Google", "Chrome", "Application", "chrome.exe"],
-                "chrome://extensions",
-            );
             push(
                 PathBuf::from(&lad),
                 &["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
@@ -4867,7 +4890,7 @@ impl PdmApp {
                 FontWeight::MEDIUM,
             ))
             .child(text_element(
-                "Capture downloads from Chrome, Edge or Firefox straight into PDM. The extension is bundled with PDM: click Install, then load it unpacked in your browser (its folder path is copied and the extensions page opens for you). If PDM ever fails to take a download, your browser keeps it instead.",
+                "Capture downloads from Chrome, Edge or Firefox straight into PDM. The extension is bundled with PDM: click Install, then load it unpacked in your browser (its folder path is copied and the extensions page opens for you). If PDM ever fails to take a download, your browser keeps it instead. Firefox: about:debugging → Load Temporary Add-on → choose manifest.json in that folder.",
                 palette.faint,
                 px(12.0),
                 FontWeight::NORMAL,
@@ -4887,6 +4910,10 @@ impl PdmApp {
                                 ));
                             }
                             open_extensions_page();
+                            this.push_notice(
+                                NoticeKind::Info,
+                                "Extension folder copied — in your browser: Developer mode → Load unpacked",
+                            );
                             this.send(Command::InstallNativeHost);
                             cx.notify();
                         })),
