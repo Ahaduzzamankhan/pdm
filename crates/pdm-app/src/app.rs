@@ -250,7 +250,7 @@ pub struct PdmApp {
     speed_history_id: Option<String>,
     speed_tick: u64,
     ui_tx: Sender<UiEvent>,
-    tray_popup: Option<WindowHandle<TrayPopup>>,
+    tray_popup: Option<(AnyWindowHandle, Entity<TrayPopup>)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -926,8 +926,8 @@ impl PdmApp {
     }
 
     fn toggle_tray_popup(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = self.tray_popup.take() {
-            let _ = handle.update(cx, |_, window, _cx| {
+        if let Some((_, entity)) = self.tray_popup.take() {
+            let _ = entity.update(cx, |_, window, _cx| {
                 window.remove_window();
             });
             return;
