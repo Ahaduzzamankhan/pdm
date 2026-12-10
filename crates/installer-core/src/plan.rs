@@ -239,13 +239,13 @@ pub fn uninstall(record: &InstallRecord, target_dir: &Path) -> Result<Vec<PathBu
                 continue;
             }
         }
-        let mut dir = file.parent().map(|p| absolutize(p));
+        let mut dir = file.parent().map(absolutize);
         while let Some(current) = dir {
             if current == root || !current.starts_with(&root) {
                 break;
             }
             match std::fs::remove_dir(&current) {
-                Ok(()) => dir = current.parent().map(|p| absolutize(p)),
+                Ok(()) => dir = current.parent().map(absolutize),
                 Err(_) => break,
             }
         }
