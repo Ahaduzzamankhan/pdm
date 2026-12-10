@@ -240,7 +240,6 @@ pub struct PdmApp {
     logged_first_render: bool,
     tray_stats_item: Option<MenuItem>,
     tray_stats_last: String,
-    close_to_tray: bool,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
@@ -250,7 +249,6 @@ pub struct PdmApp {
     speed_history_id: Option<String>,
     speed_tick: u64,
     ui_tx: Sender<UiEvent>,
-    tray_popup: Option<(AnyWindowHandle, Entity<TrayPopup>)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -429,7 +427,6 @@ impl PdmApp {
         events_rx: Receiver<UiEvent>,
         ui_tx: Sender<UiEvent>,
         tray_stats_item: Option<MenuItem>,
-        close_to_tray: bool,
         initial_theme: Option<String>,
     ) -> Self {
         let search_input = make_input(window, cx, "Search downloads…", "");
@@ -539,7 +536,6 @@ impl PdmApp {
             logged_first_render: false,
             tray_stats_item,
             tray_stats_last: String::new(),
-            close_to_tray,
             context_menu: None,
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
@@ -548,18 +544,7 @@ impl PdmApp {
             speed_history: VecDeque::new(),
             speed_history_id: None,
             speed_tick: 0,
-            tray_popup: None,
         };
-
-        // Closing the window always sends PDM to the tray (downloads keep
-        // running in the background); only the tray Quit item exits the
-        // app. Without a tray, default close behavior is always kept.
-        if close_to_tray {
-            window.on_window_should_close(cx, move |window, _cx| {
-                window.minimize_window();
-                false
-            });
-        }
 
         // Search field: mirror text into view state on every change.
         let search_sub = cx.subscribe(&search_input, |this: &mut Self, input, event, cx| {
@@ -879,9 +864,6 @@ impl PdmApp {
                 Ok(message) => self.push_notice(NoticeKind::Success, message),
                 Err(message) => self.push_notice(NoticeKind::Error, message),
             },
-            UiEvent::TrayPopupToggle => {
-                self.toggle_tray_popup(cx);
-            }
             UiEvent::ShowWindow => {
                 window.activate_window();
             }
@@ -889,89 +871,6 @@ impl PdmApp {
                 cx.quit();
             }
         }
-    }
-
-    fn tray_summary(&self) -> (String, String) {
-        let active = self
-            .downloads
-            .iter()
-            .filter(|d| format::is_active(&d.status))
-            .count();
-        let total_speed: i64 = self
-            .downloads
-            .iter()
-            .filter(|d| format::is_active(&d.status))
-            .map(|d| d.speed)
-            .sum();
-        let queued = self.queue.pending.max(0) as usize;
-        let paused = self
-            .downloads
-            .iter()
-            .filter(|d| d.status == "paused")
-            .count();
-        let speed_text = if active > 0 {
-            format::format_speed(total_speed)
-        } else {
-            "Idle".to_string()
-        };
-        let summary = if active > 0 {
-            format!("{active} active · {queued} queued · {paused} paused")
-        } else if queued > 0 {
-            format!("{queued} queued · {paused} paused")
-        } else if paused > 0 {
-            format!("{paused} paused")
-        } else {
-            "No active downloads".to_string()
-        };
-        (speed_text, summary)
-    }
-
-    fn toggle_tray_popup(&mut self, cx: &mut Context<Self>) {
-        if let Some((handle, _entity)) = self.tray_popup.take() {
-            let _ = handle.update(cx, |_handle, window, _cx| {
-                window.remove_window();
-            });
-            return;
-        }
-        let palette = Palette::from_theme(cx);
-        let (speed_text, summary) = self.tray_summary();
-        let cmd_tx = self.cmd_tx.clone();
-        let ui_tx = self.ui_tx.clone();
-        let version = format!("v{}", env!("CARGO_PKG_VERSION"));
-        let popup_size = size(px(300.0), px(232.0));
-        let origin = match cx.primary_display() {
-            Some(display) => {
-                let bounds = display.bounds();
-                point(
-                    bounds.origin.x + bounds.size.width - px(312.0),
-                    bounds.origin.y + bounds.size.height - px(284.0),
-                )
-            }
-            None => point(px(0.0), px(0.0)),
-        };
-        let mut options = WindowOptions {
-            titlebar: None,
-            kind: WindowKind::PopUp,
-            window_decorations: Some(WindowDecorations::Client),
-            focus: true,
-            show: true,
-            ..Default::default()
-        };
-        options.window_bounds = Some(WindowBounds::Windowed(Bounds {
-            origin,
-            size: popup_size,
-        }));
-        let opened = gpui_kit::open_window(options, cx, move |_window, cx| {
-            cx.new(move |_cx| TrayPopup::new(palette, cmd_tx, ui_tx, version, speed_text, summary))
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(handle) = opened.await {
-                let _ = this.update(cx, |this, _cx| {
-                    this.tray_popup = Some(handle);
-                });
-            }
-        })
-        .detach();
     }
 
     fn update_tray_stats(&mut self) {
@@ -1860,183 +1759,6 @@ fn open_extensions_page() {
     {}
 }
 
-/// Custom tray popup: a small frameless window styled with the app palette
-/// (the native tray menu remains as the right-click fallback).
-struct TrayPopup {
-    palette: Palette,
-    cmd_tx: Sender<Command>,
-    ui_tx: Sender<UiEvent>,
-    version: String,
-    speed_text: String,
-    summary: String,
-}
-
-impl TrayPopup {
-    fn new(
-        palette: Palette,
-        cmd_tx: Sender<Command>,
-        ui_tx: Sender<UiEvent>,
-        version: String,
-        speed_text: String,
-        summary: String,
-    ) -> Self {
-        Self {
-            palette,
-            cmd_tx,
-            ui_tx,
-            version,
-            speed_text,
-            summary,
-        }
-    }
-}
-
-impl Render for TrayPopup {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = &self.palette;
-        let pause_tx = self.cmd_tx.clone();
-        let resume_tx = self.cmd_tx.clone();
-        let show_tx = self.ui_tx.clone();
-        let quit_tx = self.ui_tx.clone();
-        div()
-            .id("tray-popup")
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .bg(p.background)
-            .border_1()
-            .border_color(p.border)
-            .rounded(px(10.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .size(px(34.0))
-                            .rounded(px(8.0))
-                            .flex_shrink_0()
-                            .bg(p.surface)
-                            .border_1()
-                            .border_color(p.border)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon_element(AssetIcon::Download, p.primary, px(18.0))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(text_element("PDM", p.text, px(14.0), FontWeight::SEMIBOLD))
-                            .child(mono_element(
-                                self.version.clone(),
-                                p.faint,
-                                px(11.0),
-                                FontWeight::NORMAL,
-                            )),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.surface)
-                    .child(mono_element(
-                        self.speed_text.clone(),
-                        p.text,
-                        px(20.0),
-                        FontWeight::SEMIBOLD,
-                    ))
-                    .child(text_element(
-                        self.summary.clone(),
-                        p.faint,
-                        px(12.0),
-                        FontWeight::NORMAL,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .child(
-                        div().flex_1().child(
-                            Button::new("tray-pause-all")
-                                .rounded(px(6.0))
-                                .secondary()
-                                .small()
-                                .label("Pause all")
-                                .on_click(cx.listener(move |_, _, window, _cx| {
-                                    let _ = pause_tx.send(Command::PauseAll);
-                                    window.remove_window();
-                                })),
-                        ),
-                    )
-                    .child(
-                        div().flex_1().child(
-                            Button::new("tray-resume-all")
-                                .rounded(px(6.0))
-                                .secondary()
-                                .small()
-                                .label("Resume all")
-                                .on_click(cx.listener(move |_, _, window, _cx| {
-                                    let _ = resume_tx.send(Command::ResumeAll);
-                                    window.remove_window();
-                                })),
-                        ),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .child(
-                        div().flex_1().child(
-                            Button::new("tray-show")
-                                .rounded(px(6.0))
-                                .primary()
-                                .small()
-                                .label("Show PDM")
-                                .on_click(cx.listener(move |_, _, window, _cx| {
-                                    let _ = show_tx.send(UiEvent::ShowWindow);
-                                    window.remove_window();
-                                })),
-                        ),
-                    )
-                    .child(
-                        div().flex_1().child(
-                            Button::new("tray-quit")
-                                .rounded(px(6.0))
-                                .ghost()
-                                .small()
-                                .label("Quit PDM")
-                                .on_click(cx.listener(move |_, _, window, _cx| {
-                                    let _ = quit_tx.send(UiEvent::QuitApp);
-                                    window.remove_window();
-                                })),
-                        ),
-                    ),
-            )
-            .child(text_element(
-                "Downloads keep running in the tray.",
-                p.faint,
-                px(11.0),
-                FontWeight::NORMAL,
-            ))
-    }
-}
-
 impl Render for PdmApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.logged_first_render {
@@ -2249,13 +1971,7 @@ impl PdmApp {
                         this.on_click(cx.listener(move |this, _, window, _cx| match id {
                             "win-min" => window.minimize_window(),
                             "win-max" => window.zoom_window(),
-                            "win-close" => {
-                                if this.close_to_tray {
-                                    window.minimize_window();
-                                } else {
-                                    window.remove_window();
-                                }
-                            }
+                            "win-close" => window.remove_window(),
                             _ => window.remove_window(),
                         }))
                     })

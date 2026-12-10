@@ -190,7 +190,6 @@ pub fn run() {
                         ui_rx,
                         app_ui_tx,
                         tray_stats_item,
-                        tray_ok,
                         saved_theme.clone(),
                     )
                 })

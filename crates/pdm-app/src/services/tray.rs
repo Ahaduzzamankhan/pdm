@@ -29,7 +29,7 @@ struct TrayIds {
 /// Create the tray icon and menu. Must be called on the main thread while
 /// the platform event loop is starting (GPUI's `run` closure). Returns the
 /// stats menu item (kept by the view for live updates) and whether the tray
-/// is available — closing behavior depends on it.
+/// is available (gates the event-forwarder thread).
 pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, bool) {
     let Some((rgba, width, height)) = icon_rgba else {
         tracing::warn!("no tray icon data available");
@@ -120,7 +120,7 @@ pub fn spawn_event_forwarder(cmd_tx: Sender<Command>, ui_tx: Sender<UiEvent>) {
                     ..
                 }) = tray_receiver.try_recv()
                 {
-                    let _ = ui_tx.send(UiEvent::TrayPopupToggle);
+                    let _ = ui_tx.send(UiEvent::ShowWindow);
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
