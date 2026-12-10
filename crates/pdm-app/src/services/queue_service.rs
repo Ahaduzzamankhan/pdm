@@ -613,8 +613,19 @@ async fn run_video_download(
         .join(format!("{title}.%(ext)s"))
         .display()
         .to_string();
-    let mut child = tokio::process::Command::new(&exe)
-        .args(["--no-playlist", "-f", format, "-o", &template, url])
+    let ffmpeg_dir = crate::services::ytdlp::ensure_ffmpeg_location().await;
+    let mut args: Vec<String> = vec!["--no-playlist".to_string(), "--newline".to_string()];
+    if let Some(dir) = &ffmpeg_dir {
+        args.push("--ffmpeg-location".to_string());
+        args.push(dir.display().to_string());
+    }
+    args.push("-f".to_string());
+    args.push(format.to_string());
+    args.push("-o".to_string());
+    args.push(template);
+    args.push(url.to_string());
+    let mut child = crate::services::ytdlp::quiet_command(&exe)
+        .args(&args)
         .kill_on_drop(true)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

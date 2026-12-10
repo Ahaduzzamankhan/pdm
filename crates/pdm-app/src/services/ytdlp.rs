@@ -1,10 +1,12 @@
 //! yt-dlp integration: the official standalone binary is downloaded on
 //! first use into `<app-data>/tools/` (keeps the installer small) and then
 //! invoked as a subprocess for metadata probing and downloads. ffmpeg is
-//! used from PATH / tools when yt-dlp needs it for merging or audio
-//! extraction; without it, single-file formats still work.
+//! provisioned the same way when it is missing (yt-dlp needs it to merge
+//! separate video/audio streams); an ffmpeg already on PATH is used as-is.
+//! All subprocesses run with CREATE_NO_WINDOW on Windows so no CMD window
+//! flashes on screen.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -34,6 +36,56 @@ pub fn binary_path() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// tokio Command with no console window on Windows (yt-dlp/ffmpeg are
+/// console programs; without CREATE_NO_WINDOW a CMD window appears).
+pub fn quiet_command(exe: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+fn quiet_std_command(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+async fn download_to_file(url: &str, dest: &Path) -> Result<(), AppError> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(600))
+        .build()
+        .map_err(|err| AppError::Message(format!("download failed: {err}")))?;
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|err| AppError::Message(format!("download failed: {err}")))?;
+    if !response.status().is_success() {
+        return Err(AppError::Message(format!(
+            "download failed: HTTP {}",
+            response.status()
+        )));
+    }
+    let mut file = tokio::fs::File::create(dest).await?;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|err| AppError::Message(format!("download failed: {err}")))?
+    {
+        file.write_all(&chunk).await?;
+    }
+    file.flush().await?;
+    Ok(())
+}
+
 /// Return the yt-dlp binary path, downloading the official standalone
 /// build on first use.
 pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
@@ -49,33 +101,8 @@ pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/{}",
         binary_name()
     );
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|err| AppError::Message(format!("yt-dlp download failed: {err}")))?;
-    let mut response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|err| AppError::Message(format!("yt-dlp download failed: {err}")))?;
-    if !response.status().is_success() {
-        return Err(AppError::Message(format!(
-            "yt-dlp download failed: HTTP {}",
-            response.status()
-        )));
-    }
     let temp = dir.join(".yt-dlp.tmp");
-    {
-        let mut file = tokio::fs::File::create(&temp).await?;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|err| AppError::Message(format!("yt-dlp download failed: {err}")))?
-        {
-            file.write_all(&chunk).await?;
-        }
-        file.flush().await?;
-    }
+    download_to_file(&url, &temp).await?;
     let _ = tokio::fs::remove_file(&dest).await;
     tokio::fs::rename(&temp, &dest).await?;
     #[cfg(unix)]
@@ -84,6 +111,121 @@ pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
         let _ = tokio::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).await;
     }
     Ok(dest)
+}
+
+fn ffmpeg_binary_name() -> &'static str {
+    if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    }
+}
+
+fn ffprobe_binary_name() -> &'static str {
+    if cfg!(windows) {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    }
+}
+
+fn ffmpeg_archive_url() -> Option<&'static str> {
+    if cfg!(windows) {
+        Some("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip")
+    } else if cfg!(target_os = "macos") {
+        Some("https://evermeet.cx/ffmpeg/getrelease/zip")
+    } else {
+        None
+    }
+}
+
+fn ffmpeg_on_path() -> bool {
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&paths).any(|dir| dir.join(ffmpeg_binary_name()).is_file())
+}
+
+fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().is_some_and(|file| file == name) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// Extract a zip archive with the system `tar` (Windows 10+ and macOS ship
+/// bsdtar, which reads zip files). Returns true on success.
+fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
+    let status = quiet_std_command("tar")
+        .args([
+            "-xf",
+            &archive.display().to_string(),
+            "-C",
+            &out_dir.display().to_string(),
+        ])
+        .status();
+    matches!(status, Ok(status) if status.success())
+}
+
+/// Directory to pass to yt-dlp as `--ffmpeg-location`, provisioning a
+/// static ffmpeg build into the tools dir on first use when ffmpeg is
+/// neither in the tools dir nor on PATH. Returns None when yt-dlp can use
+/// a PATH ffmpeg, or when provisioning is unavailable/failed (the format
+/// fallback chain still applies then).
+pub async fn ensure_ffmpeg_location() -> Option<PathBuf> {
+    let dir = tools_dir()?;
+    if dir.join(ffmpeg_binary_name()).is_file() {
+        return Some(dir);
+    }
+    if ffmpeg_on_path() {
+        return None;
+    }
+    let url = ffmpeg_archive_url()?;
+    tokio::fs::create_dir_all(&dir).await.ok()?;
+    async {
+        let archive = dir.join(".ffmpeg-archive.zip");
+        download_to_file(url, &archive).await.ok()?;
+        let extract_dir = dir.join(".ffmpeg-extract");
+        let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+        tokio::fs::create_dir_all(&extract_dir).await.ok()?;
+        let ffmpeg = if extract_zip_archive(&archive, &extract_dir) {
+            find_file(&extract_dir, ffmpeg_binary_name())
+        } else {
+            None
+        };
+        let _ = tokio::fs::remove_file(&archive).await;
+        let ffmpeg = ffmpeg?;
+        tokio::fs::copy(&ffmpeg, dir.join(ffmpeg_binary_name()))
+            .await
+            .ok()?;
+        if let Some(probe) = find_file(&extract_dir, ffprobe_binary_name()) {
+            let _ = tokio::fs::copy(&probe, dir.join(ffprobe_binary_name())).await;
+        }
+        let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+        Some(())
+    }
+    .await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = tokio::fs::set_permissions(
+            dir.join(ffmpeg_binary_name()),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .await;
+    }
+    Some(dir)
 }
 
 #[derive(Deserialize)]
@@ -96,7 +238,7 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
     let exe = ensure_ytdlp().await?;
     let output = tokio::time::timeout(
         Duration::from_secs(180),
-        tokio::process::Command::new(&exe)
+        quiet_command(&exe)
             .args(["--dump-json", "--no-playlist", url])
             .output(),
     )
