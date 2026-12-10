@@ -353,6 +353,27 @@ impl SegmentTable {
             .unwrap_or(0)
     }
 
+    /// True when the slot's contiguous prefix covers the whole slot.
+    pub fn slot_is_complete(&self, index: usize) -> bool {
+        self.slots
+            .get(index)
+            .map(|slot| slot.is_complete())
+            .unwrap_or(true)
+    }
+
+    /// Hand a partially-stolen slot back to the normal claim pool: restore
+    /// the full owner limit, forget stolen progress (those bytes are simply
+    /// re-downloaded), and clear the steal claim. Called when a stealer
+    /// stops before finishing its tail — otherwise the slot could never be
+    /// claimed again and the download would hang incomplete forever.
+    pub fn abandon_steal(&self, index: usize) {
+        if let Some(slot) = self.slots.get(index) {
+            slot.limit.store(slot.len(), Ordering::Relaxed);
+            slot.stolen_downloaded.store(0, Ordering::Relaxed);
+            slot.steal_claimed.store(false, Ordering::Relaxed);
+        }
+    }
+
     pub fn downloaded(&self) -> u64 {
         self.slots.iter().map(|slot| slot.physical()).sum()
     }
@@ -663,6 +684,31 @@ mod tests {
         let states = table.states();
         assert_eq!(states.len(), 4);
         assert!(SegmentTable::covers_total(&states, Some(total)));
+    }
+
+    #[test]
+    fn abandoned_steal_returns_slot_to_claim_pool() {
+        let total = 4 * 1024 * 1024;
+        let table = SegmentTable::new(&split(total, 2), Some(total));
+        let claim = table.try_steal().expect("steal available");
+        let limit = table.slot_limit(claim.index);
+        table.set_downloaded(claim.index, limit);
+        table.set_stolen_downloaded(claim.index, 1024);
+
+        // While the steal is claimed the slot cannot be re-claimed.
+        assert!(table.claim_next(99).is_none_or(|i| i != claim.index));
+
+        table.abandon_steal(claim.index);
+
+        // The slot is whole again: full limit, no stolen progress, and a
+        // worker can claim it instead of the download hanging forever.
+        assert_eq!(table.slot_limit(claim.index), 2 * 1024 * 1024);
+        assert_eq!(table.stolen_downloaded(claim.index), 0);
+        assert!(!table.slot_is_complete(claim.index));
+        let reclaimed = (0..table.len())
+            .filter_map(|_| table.claim_next(7))
+            .collect::<Vec<_>>();
+        assert!(reclaimed.contains(&claim.index));
     }
 
     #[test]

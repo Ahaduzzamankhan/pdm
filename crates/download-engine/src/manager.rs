@@ -362,7 +362,10 @@ impl WorkerPool {
     /// Ask one worker to stop at the next chunk boundary. A retired worker
     /// releases its segment so another worker can continue it.
     fn retire_one(&self) {
-        let list = self.workers.lock().expect("worker pool poisoned");
+        let mut list = self.workers.lock().expect("worker pool poisoned");
+        // Finished workers keep their flag unset forever; pruning them keeps
+        // retirement targeted at a live worker (and bounds the handle list).
+        list.retain(|(_, handle)| !handle.is_finished());
         if let Some((flag, _)) = list.iter().find(|(flag, _)| !flag.load(Ordering::SeqCst)) {
             flag.store(true, Ordering::SeqCst);
         }
@@ -603,14 +606,15 @@ impl Engine {
     /// Abort the transfer, keeping partial data on disk so it can be resumed.
     pub async fn cancel(&self, id: &str) -> Result<DownloadSnapshot> {
         let runtime = self.runtime(id)?;
+        // Signal first, judge second: setting the flag before the status
+        // check closes the race where the status flips between the check
+        // and the signal, which could leave a worker running unstoppably
+        // after its registry entry was dropped.
+        runtime.cancel.store(true, Ordering::SeqCst);
         let current = runtime.status();
         if !current.is_active() {
-            return Err(EngineError::InvalidTransition {
-                from: current.to_string(),
-                to: DownloadStatus::Canceled.to_string(),
-            });
+            return Ok(Self::snapshot_of(&runtime));
         }
-        runtime.cancel.store(true, Ordering::SeqCst);
         Self::wait_finished(&runtime).await;
         Ok(Self::snapshot_of(&runtime))
     }
@@ -1105,7 +1109,16 @@ impl Engine {
                 let Some(claim) = runtime.table.try_steal() else {
                     return Ok(());
                 };
-                self.transfer_stolen(runtime, claim, retire).await?;
+                let result = self.transfer_stolen(runtime, claim, retire).await;
+                // Only abandon when the stolen tail itself is incomplete
+                // (stealer retired/stopped mid-tail). A completed tail must
+                // stay claimed until the owner finishes its half — resetting
+                // then would churn steal/abandon cycles forever.
+                let tail_len = claim.end - claim.start + 1;
+                if result.is_ok() && runtime.table.stolen_downloaded(claim.index) < tail_len {
+                    runtime.table.abandon_steal(claim.index);
+                }
+                result?;
             } else {
                 return Ok(());
             }

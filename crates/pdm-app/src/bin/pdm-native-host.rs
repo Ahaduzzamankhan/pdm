@@ -5,6 +5,10 @@
 //! outside the protocol, and it must never open a window — the GUI is a
 //! separate binary (`pdm`) spawned on demand.
 
+// GUI subsystem: browsers launch this host invisibly; a console
+// subsystem binary would flash a black cmd window on every capture.
+#![windows_subsystem = "windows"]
+
 fn main() {
     std::process::exit(pdm_app::services::native_host::run_native_host());
 }

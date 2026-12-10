@@ -90,6 +90,29 @@ fn install_panic_hook(log_dir: PathBuf) {
 }
 
 /// Run the application. Blocks until every window closes.
+/// Read the saved theme preference synchronously so the first frame can be
+/// painted in the right theme (no light flash while settings load async).
+/// Best-effort: any failure falls back to the system appearance.
+fn saved_theme_preference() -> Option<String> {
+    let paths = services::paths::AppPaths::resolve().ok()?;
+    if !paths.database.exists() {
+        return None;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    runtime.block_on(async move {
+        let url = format!("sqlite://{}?mode=ro", paths.database.display());
+        let Ok(pool) = sqlx::SqlitePool::connect(&url).await else {
+            return None;
+        };
+        let loaded = crate::database::settings::load(&pool).await;
+        pool.close().await;
+        loaded.ok().flatten().map(|settings| settings.theme)
+    })
+}
+
 pub fn run() {
     // Browser native-messaging host mode: stdio is the protocol channel,
     // so this must happen before any logging or output setup.
@@ -131,8 +154,9 @@ pub fn run() {
             if tray_ok {
                 services::tray::spawn_event_forwarder(tray_cmd_tx, tray_ui_tx);
             }
-            // `init` starts the light theme; the view switches to the saved
-            // system/light/dark preference as soon as settings load.
+            // `init` starts the light theme; the view constructor applies
+            // the saved preference (read synchronously below) before the
+            // first frame so there is no light flash on dark installs.
 
             // Custom-drawn title bar (see `render_titlebar` in the view):
             // native decorations are hidden; dragging is handled only on
@@ -154,9 +178,20 @@ pub fn run() {
             options.window_min_size = Some(size(px(880.0), px(560.0)));
             options.icon = load_window_icon();
 
+            let saved_theme = saved_theme_preference();
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 tracing::info!("building main window");
-                cx.new(move |cx| PdmApp::new(window, cx, cmd_tx, ui_rx, tray_stats_item, tray_ok))
+                cx.new(move |cx| {
+                    PdmApp::new(
+                        window,
+                        cx,
+                        cmd_tx,
+                        ui_rx,
+                        tray_stats_item,
+                        tray_ok,
+                        saved_theme.clone(),
+                    )
+                })
             });
             cx.spawn(async move |_| match opened.await {
                 Ok(_) => tracing::info!("main window opened"),

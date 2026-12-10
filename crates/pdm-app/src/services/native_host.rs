@@ -89,10 +89,23 @@ pub fn write_pid_file() {
     }
 }
 
+/// Command builder that never flashes a console window: the app and host
+/// are GUI-subsystem processes, so console children (reg, tasklist) would
+/// otherwise pop a black cmd window on screen.
+fn quiet_command(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 fn pid_alive(pid: u32) -> bool {
     #[cfg(windows)]
     {
-        std::process::Command::new("tasklist")
+        quiet_command("tasklist")
             .args(["/FI", &format!("PID eq {pid}"), "/NH"])
             .output()
             .map(|out| {
@@ -263,7 +276,7 @@ pub fn native_host_registered() -> bool {
         }
         // The manifest file alone is not enough: the registry key Chrome
         // actually reads must point at it (it can be deleted independently).
-        let output = std::process::Command::new("reg")
+        let output = quiet_command("reg")
             .args([
                 "query",
                 r"HKCU\Software\Google\Chrome\NativeMessagingHosts\app.pdm.desktop",
@@ -418,7 +431,7 @@ pub fn install_native_host() -> Result<String, String> {
             ),
         ];
         for (browser, key) in keys {
-            let status = std::process::Command::new("reg")
+            let status = quiet_command("reg")
                 .args([
                     "add",
                     key,

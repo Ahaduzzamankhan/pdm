@@ -38,7 +38,10 @@ async function capture(url, filename, referer) {
   const payload = {
     type: "capture",
     url: url,
-    filename: filename || null,
+    // Chrome reports item.filename as a full local path; PDM needs just the
+    // final component or it mangles paths into names like
+    // "C__Users_name_Downloads_file.exe".
+    filename: filename ? baseName(filename) : null,
     referer: referer || null,
     cookies: await cookiesFor(url),
   };
@@ -48,6 +51,34 @@ async function capture(url, filename, referer) {
     return true;
   }
   return false;
+}
+
+// Capture baseline: only downloads started after this browser session
+// began are auto-captured. Chrome re-fires downloads.onCreated for
+// restored/interrupted downloads after a restart — without this guard
+// every one of those would be imported into PDM. The 30-second grace
+// keeps the download that woke this worker capturable.
+async function initCaptureBaseline() {
+  try {
+    if (!api.storage.session) return;
+    const stored = await api.storage.session.get({ pdmBaselineAt: 0 });
+    if (!stored.pdmBaselineAt) {
+      await api.storage.session.set({ pdmBaselineAt: Date.now() - 30000 });
+    }
+  } catch (e) { /* session storage unavailable; guard disabled */ }
+}
+initCaptureBaseline();
+
+async function startedBeforeBaseline(item) {
+  try {
+    if (!api.storage.session) return false;
+    const stored = await api.storage.session.get({ pdmBaselineAt: 0 });
+    if (!stored.pdmBaselineAt) return false;
+    const started = item.startTime ? Date.parse(item.startTime) : NaN;
+    return !Number.isNaN(started) && started < stored.pdmBaselineAt;
+  } catch (e) {
+    return false;
+  }
 }
 
 // Downloads restarted by the fallback below must not be re-captured.
@@ -117,6 +148,7 @@ api.downloads.onCreated.addListener(async (item) => {
     const url = item.url || "";
     if (!/^https?:\/\//i.test(url)) return;
     if (await isFallbackDownload(url)) return;
+    if (await startedBeforeBaseline(item)) return; // restored/pre-existing download
     const referer = item.referrer || null;
     const captured = await capture(url, item.filename || null, referer);
     if (!captured) return; // leave the browser download running

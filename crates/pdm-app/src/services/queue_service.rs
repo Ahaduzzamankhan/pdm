@@ -104,7 +104,13 @@ pub async fn create(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     let file_name = match requested_name {
-        Some(name) => sanitize_file_name(name),
+        // Callers (browser extension) may pass a full local path such as
+        // C:\Users\...\Downloads\file.exe; only the final component is a name.
+        Some(name) => sanitize_file_name(
+            name.rsplit(|c| c == '\\' || c == '/')
+                .find(|part| !part.is_empty())
+                .unwrap_or(name),
+        ),
         None => sanitize_file_name(&probe.file_name),
     };
     // Existing files are never overwritten; a free name is chosen instead.
@@ -364,10 +370,7 @@ pub async fn resume(session: &AppSession, id: &str) -> Result<(), AppError> {
 }
 
 pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
-    if session.engine.contains(id)
-        && let Some(snapshot) = session.engine.snapshot(id)
-        && snapshot.status.is_active()
-    {
+    if session.engine.contains(id) {
         let _ = session.engine.cancel(id).await;
     }
     queue_repo::remove(&session.db, id).await?;
@@ -378,11 +381,9 @@ pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
 
 pub async fn remove(session: &AppSession, id: &str, delete_files: bool) -> Result<(), AppError> {
     if session.engine.contains(id) {
-        if let Some(snapshot) = session.engine.snapshot(id)
-            && snapshot.status.is_active()
-        {
-            let _ = session.engine.cancel(id).await;
-        }
+        // Always signal stop when a runtime exists, even if the snapshot
+        // looks inactive: a worker must never outlive its removed row.
+        let _ = session.engine.cancel(id).await;
         session.engine.release(id);
     }
 

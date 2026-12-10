@@ -354,6 +354,7 @@ impl PdmApp {
         events_rx: Receiver<UiEvent>,
         tray_stats_item: Option<MenuItem>,
         close_to_tray: bool,
+        initial_theme: Option<String>,
     ) -> Self {
         let search_input = make_input(window, cx, "Search downloads…", "");
         let add_url = make_input(window, cx, "https://example.com/file.zip", "");
@@ -509,6 +510,13 @@ impl PdmApp {
         });
         // Detach so the loop lives for the window's lifetime.
         _tick.detach();
+
+        // Paint the first frame in the saved theme instead of gpui-kit's
+        // light default (no white flash while async settings load).
+        if let Some(theme) = initial_theme {
+            app.settings.theme = theme;
+        }
+        app.apply_theme(window, cx);
 
         app.send(Command::Load);
         app
