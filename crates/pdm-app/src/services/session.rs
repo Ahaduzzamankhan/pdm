@@ -102,10 +102,11 @@ impl AppSession {
         let engine = Engine::new(
             EngineConfig {
                 default_connections: settings.max_connections,
-                min_connections: 1,
+                min_connections: 8,
                 max_connections: settings.max_connections.max(1),
-                // Hill-climbing worker count: starts at the requested count
-                // and probes ±1 while throughput keeps improving.
+                // Hill-climbing worker count: starts at the requested count,
+                // bursts to the cap after the first throughput sample, then
+                // probes while throughput keeps improving.
                 adaptive_connections: true,
                 global_speed_limit: settings.global_speed_limit,
                 ..Default::default()

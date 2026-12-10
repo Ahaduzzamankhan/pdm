@@ -909,6 +909,17 @@ impl Engine {
                 } else if best_rate == 0.0 {
                     best_rate = rate;
                     best_count = running;
+                    // First measurement done: burst straight to the cap so
+                    // the download reaches full speed within about a second
+                    // instead of probing upward one worker at a time. The
+                    // retirement path below still backs off if too many
+                    // workers make throughput worse.
+                    if running < cap && runtime.table.unclaimed() > 0 {
+                        while pool.running() < cap {
+                            pool.spawn(self, runtime);
+                        }
+                        cooldown = 1;
+                    }
                 } else if rate > best_rate * 1.05 {
                     // The last change paid for itself: keep the new point and
                     // try one more if the plan has spare work and the server
@@ -918,8 +929,13 @@ impl Engine {
                     let has_room =
                         running < cap && running < ceiling && runtime.table.unclaimed() > 0;
                     if has_room {
-                        pool.spawn(self, runtime);
-                        cooldown = 2;
+                        // Grow in bursts: +1 per window took over a minute to
+                        // reach full speed from a low starting count.
+                        let room = cap.min(ceiling).saturating_sub(running).min(4);
+                        for _ in 0..room {
+                            pool.spawn(self, runtime);
+                        }
+                        cooldown = 1;
                     }
                 } else if rate < best_rate * 0.90 {
                     // Slower than the best known point. If we grew past it,
@@ -1015,23 +1031,27 @@ impl Engine {
             // short and reports bursts as real throughput.
             let mut speed_window_start = Instant::now();
             let mut speed_window_bytes = runtime.table.downloaded();
+            let mut first_byte_at: Option<Instant> = None;
             let mut speed = 0u64;
             loop {
                 sleep(interval).await;
                 let done = finished.load(Ordering::SeqCst);
                 let now = Instant::now();
                 let bytes = runtime.table.downloaded();
+                // Start the first speed window when data actually flows, so
+                // connection setup time does not dilute the first reading.
+                if first_byte_at.is_none() && bytes > speed_window_bytes {
+                    first_byte_at = Some(now);
+                    speed_window_start = now;
+                    speed_window_bytes = bytes;
+                }
                 let window = now.duration_since(speed_window_start);
                 if window >= Duration::from_secs(1) {
                     let instant = bytes.saturating_sub(speed_window_bytes) as f64
                         / window.as_secs_f64().max(0.001);
-                    let previous = runtime.speed.load(Ordering::Relaxed);
-                    let smoothed = if previous == 0 {
-                        instant
-                    } else {
-                        previous as f64 * 0.5 + instant * 0.5
-                    };
-                    speed = smoothed as u64;
+                    // Report the measured one-second rate directly; smoothing
+                    // made the meter lag behind the real transfer rate.
+                    speed = instant as u64;
                     runtime.set_speed(speed);
                     speed_window_start = now;
                     speed_window_bytes = bytes;
