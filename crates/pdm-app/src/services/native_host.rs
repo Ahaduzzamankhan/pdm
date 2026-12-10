@@ -142,8 +142,7 @@ pub fn run_native_host() -> i32 {
         if stdin.read_exact(&mut buffer).is_err() {
             return 1;
         }
-        let request: CaptureRequest =
-            serde_json::from_slice(&buffer).unwrap_or_default();
+        let request: CaptureRequest = serde_json::from_slice(&buffer).unwrap_or_default();
         match request.kind.as_deref() {
             Some("ping") => {}
             Some("open") => ensure_gui_running(),
@@ -232,8 +231,7 @@ pub fn install_native_host() -> Result<String, String> {
 
     #[cfg(target_os = "linux")]
     {
-        let home = std::env::var_os("HOME")
-            .ok_or_else(|| "HOME is not set".to_string())?;
+        let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_string())?;
         let targets = [
             ".config/google-chrome/NativeMessagingHosts",
             ".config/chromium/NativeMessagingHosts",
@@ -250,8 +248,7 @@ pub fn install_native_host() -> Result<String, String> {
 
     #[cfg(target_os = "macos")]
     {
-        let home = std::env::var_os("HOME")
-            .ok_or_else(|| "HOME is not set".to_string())?;
+        let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_string())?;
         let base = PathBuf::from(&home).join("Library/Application Support");
         let targets = [
             "Google/Chrome/NativeMessagingHosts",

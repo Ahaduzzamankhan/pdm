@@ -120,9 +120,8 @@ pub async fn create(
         .filter(|value| !value.is_empty() && *value != url)
         .collect();
     let mirrors_json = serde_json::to_string(&mirrors).unwrap_or_else(|_| "[]".to_string());
-    let headers_json =
-        serde_json::to_string(&request.headers.clone().unwrap_or_default())
-            .unwrap_or_else(|_| "[]".to_string());
+    let headers_json = serde_json::to_string(&request.headers.clone().unwrap_or_default())
+        .unwrap_or_else(|_| "[]".to_string());
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_iso();
     let status = if start_now { "queued" } else { "paused" };

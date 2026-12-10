@@ -271,8 +271,7 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                     };
                     // Remove first so a failed import never loops.
                     let _ = tokio::fs::remove_file(&path).await;
-                    let Ok(request) =
-                        serde_json::from_str::<native_host::CaptureRequest>(&text)
+                    let Ok(request) = serde_json::from_str::<native_host::CaptureRequest>(&text)
                     else {
                         warn!(file = %path.display(), "ignoring malformed capture request");
                         continue;
@@ -314,16 +313,13 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                     .await;
                     match result {
                         Ok(dto) => {
-                            let _ = ui_tx.send(NoticeKind::success(format!(
-                                "Captured: {}",
-                                dto.file_name
-                            )));
+                            let _ = ui_tx
+                                .send(NoticeKind::success(format!("Captured: {}", dto.file_name)));
                             send_loaded(&session, &ui_tx).await;
                         }
                         Err(err) => {
-                            let _ = ui_tx.send(NoticeKind::error(format!(
-                                "Browser capture failed: {err}"
-                            )));
+                            let _ = ui_tx
+                                .send(NoticeKind::error(format!("Browser capture failed: {err}")));
                         }
                     }
                 }

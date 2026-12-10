@@ -1207,6 +1207,7 @@ impl PdmApp {
             scheduled_at: (!schedule.trim().is_empty()).then_some(schedule.trim().to_string()),
             start_immediately: Some(self.add_start_now),
             mirrors: (!mirrors.is_empty()).then_some(mirrors),
+            headers: None,
         }));
         cx.notify();
     }
@@ -1696,16 +1697,13 @@ impl PdmApp {
             .max_w(px(420.0))
             .child(icon_element(AssetIcon::Search, palette.faint, px(15.0)))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        Input::new(&self.search_input.clone())
-                            .appearance(false)
-                            .bordered(true)
-                            .cleanable(true)
-                            .h(px(28.0)),
-                    ),
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search_input.clone())
+                        .appearance(false)
+                        .bordered(true)
+                        .cleanable(true)
+                        .h(px(28.0)),
+                ),
             );
 
         let action = |id: &'static str,
@@ -3552,41 +3550,39 @@ impl PdmApp {
         let theme_choice = self.settings_theme.clone();
         // Segmented control with an unmistakable selected state: filled
         // primary + primary foreground vs. plain muted text.
-        let theme_segment = |label: &'static str,
-                             value: &'static str,
-                             cx: &mut Context<Self>,
-                             this: &Self| {
-            let selected = this.settings_theme == value;
-            div()
-                .id(SharedString::from(format!("theme-{value}")))
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(26.0))
-                .px_3()
-                .rounded(px(4.0))
-                .cursor_pointer()
-                .when(selected, |el| el.bg(palette.primary))
-                .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if selected {
-                            palette.primary_fg
-                        } else {
-                            palette.muted
-                        })
-                        .child(label),
-                )
-                .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                    this.settings_theme = value.to_string();
-                    cx.notify();
-                }))
+        let theme_segment =
+            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
+                let selected = this.settings_theme == value;
+                div()
+                    .id(SharedString::from(format!("theme-{value}")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(26.0))
+                    .px_3()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette.primary))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if selected {
+                                palette.primary_fg
+                            } else {
+                                palette.muted
+                            })
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_theme = value.to_string();
+                        cx.notify();
+                    }))
         };
 
         let dir_row = div()
