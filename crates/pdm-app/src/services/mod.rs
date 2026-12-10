@@ -12,6 +12,7 @@ pub mod queue_service;
 pub mod session;
 pub mod system;
 pub mod tray;
+pub mod ytdlp;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +48,7 @@ pub struct AddRequest {
     pub start_immediately: Option<bool>,
     pub mirrors: Option<Vec<String>>,
     pub headers: Option<Vec<(String, String)>>,
+    pub speed_limit: Option<u64>,
 }
 
 pub enum Command {
@@ -76,6 +78,15 @@ pub enum Command {
     InstallNativeHost,
     CancelUpdate,
     InstallUpdate,
+    ProbeVideo(String),
+    DownloadVideo {
+        url: String,
+        format: String,
+        title: String,
+    },
+    ExportBackup,
+    ImportBackup,
+    MoveToTop(Vec<String>),
 }
 
 /// Updater state machine reported to the view.
@@ -159,6 +170,7 @@ pub enum UiEvent {
     Engine(EngineEvent),
     Queue(QueueInfo),
     ProbeResult(Result<ProbeDto, String>),
+    VideoProbe(Result<crate::models::VideoProbeDto, String>),
     AddResult(Result<DownloadDto, String>),
     SettingsSaved(Result<AppSettings, String>),
     History(Vec<HistoryDto>),
@@ -290,6 +302,8 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                     }
                     let capture_url = request.url.clone();
                     let capture_name = request.filename.clone();
+                    let capture_partial_path = request.partial_path.clone();
+                    let capture_partial_bytes = request.partial_bytes;
                     // Marker identifying browser-captured downloads (stripped
                     // before requests are sent by the queue service).
                     let mut headers: Vec<(String, String)> = vec![(
@@ -324,6 +338,9 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                             start_immediately: Some(true),
                             mirrors: None,
                             headers: (!headers.is_empty()).then_some(headers),
+                            speed_limit: None,
+                            partial_path: capture_partial_path,
+                            partial_bytes: capture_partial_bytes,
                         },
                     )
                     .await;
@@ -344,6 +361,54 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                             let _ = ui_tx
                                 .send(NoticeKind::error(format!("Browser capture failed: {err}")));
                         }
+                    }
+                }
+            }
+        });
+    }
+
+    // Scheduled pause/resume profiles: at the configured HH:MM times,
+    // pause everything (morning) or resume paused downloads (night).
+    {
+        let session = session.clone();
+        let ui_tx = ui_tx.clone();
+        tokio::spawn(async move {
+            let mut last_pause_day = String::new();
+            let mut last_resume_day = String::new();
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                let settings = session.settings_snapshot().await;
+                let now = chrono::Local::now();
+                let today = now.format("%Y-%m-%d").to_string();
+                let hhmm = now.format("%H:%M").to_string();
+                if !settings.schedule_pause_time.is_empty()
+                    && settings.schedule_pause_time == hhmm
+                    && last_pause_day != today
+                {
+                    last_pause_day = today.clone();
+                    if let Ok(dtos) = session.list_dtos().await {
+                        for dto in dtos
+                            .iter()
+                            .filter(|d| matches!(d.status.as_str(), "downloading" | "connecting"))
+                        {
+                            let _ = queue_service::pause(&session, &dto.id).await;
+                        }
+                        let _ = ui_tx
+                            .send(NoticeKind::info("Scheduled pause: active downloads paused"));
+                    }
+                }
+                if !settings.schedule_resume_time.is_empty()
+                    && settings.schedule_resume_time == hhmm
+                    && last_resume_day != today
+                {
+                    last_resume_day = today.clone();
+                    if let Ok(dtos) = session.list_dtos().await {
+                        for dto in dtos.iter().filter(|d| d.status == "paused") {
+                            let _ = queue_service::resume(&session, &dto.id).await;
+                        }
+                        let _ = ui_tx.send(NoticeKind::success(
+                            "Scheduled resume: paused downloads resumed",
+                        ));
                     }
                 }
             }
@@ -438,7 +503,7 @@ async fn perform_check(
 }
 
 async fn handle(
-    session: &session::AppSession,
+    session: &Arc<session::AppSession>,
     cmd: Command,
     ui_tx: &Sender<UiEvent>,
     pending: &Arc<StdMutex<Option<PendingUpdate>>>,
@@ -462,6 +527,89 @@ async fn handle(
             .map_err(|err: AppError| err.to_string());
             let _ = ui_tx.send(UiEvent::ProbeResult(result));
         }
+        Command::ProbeVideo(url) => {
+            let ui_tx = ui_tx.clone();
+            tokio::spawn(async move {
+                if crate::services::ytdlp::binary_path().is_none() {
+                    let _ = ui_tx.send(NoticeKind::info("Downloading video engine (one time)…"));
+                }
+                let result = crate::services::ytdlp::probe_video(url.trim())
+                    .await
+                    .map_err(|err| err.to_string());
+                let _ = ui_tx.send(UiEvent::VideoProbe(result));
+            });
+        }
+        Command::DownloadVideo { url, format, title } => {
+            match queue_service::download_video(session, &url, &format, &title).await {
+                Ok(_) => send_loaded(session, ui_tx).await,
+                Err(err) => {
+                    let _ = ui_tx.send(NoticeKind::error(err.to_string()));
+                }
+            }
+        }
+        Command::MoveToTop(ids) => {
+            for id in &ids {
+                if let Err(err) =
+                    queue_service::move_to_top(session, std::slice::from_ref(id)).await
+                {
+                    warn!(download = %id, error = %err, "move-to-top failed");
+                }
+            }
+            send_loaded(session, ui_tx).await;
+        }
+        Command::ExportBackup => {
+            let picked = tokio::task::spawn_blocking(move || {
+                pollster::block_on(
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Export PDM backup")
+                        .set_file_name("pdm-backup.json")
+                        .save_file(),
+                )
+                .map(|handle| handle.path().to_path_buf())
+            })
+            .await
+            .unwrap_or(None);
+            if let Some(path) = picked {
+                match session.export_backup(&path).await {
+                    Ok(count) => {
+                        let _ = ui_tx.send(NoticeKind::success(format!(
+                            "Backup exported ({count} downloads)"
+                        )));
+                    }
+                    Err(err) => {
+                        let _ =
+                            ui_tx.send(NoticeKind::error(format!("Backup export failed: {err}")));
+                    }
+                }
+            }
+        }
+        Command::ImportBackup => {
+            let picked = tokio::task::spawn_blocking(move || {
+                pollster::block_on(
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Import PDM backup")
+                        .add_filter("PDM backup (JSON)", &["json"])
+                        .pick_file(),
+                )
+                .map(|handle| handle.path().to_path_buf())
+            })
+            .await
+            .unwrap_or(None);
+            if let Some(path) = picked {
+                match session.import_backup(&path).await {
+                    Ok(count) => {
+                        let _ = ui_tx.send(NoticeKind::success(format!(
+                            "Backup imported ({count} downloads added)"
+                        )));
+                        send_loaded(session, ui_tx).await;
+                    }
+                    Err(err) => {
+                        let _ =
+                            ui_tx.send(NoticeKind::error(format!("Backup import failed: {err}")));
+                    }
+                }
+            }
+        }
         Command::Add(request) => {
             let result = queue_service::create(
                 session,
@@ -475,6 +623,9 @@ async fn handle(
                     start_immediately: request.start_immediately,
                     mirrors: request.mirrors,
                     headers: request.headers,
+                    speed_limit: request.speed_limit,
+                    partial_path: None,
+                    partial_bytes: None,
                 },
             )
             .await

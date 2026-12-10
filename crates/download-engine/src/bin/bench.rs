@@ -251,6 +251,7 @@ async fn run_case(
         headers: Vec::new(),
         destination: destination.clone(),
         connections,
+        speed_limit: None,
         max_retries: 3,
         resume: None,
     };

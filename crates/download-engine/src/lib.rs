@@ -200,6 +200,7 @@ pub fn default_spec(
         headers: Vec::new(),
         destination,
         connections: 8,
+        speed_limit: None,
         max_retries: 5,
         resume: None,
     }

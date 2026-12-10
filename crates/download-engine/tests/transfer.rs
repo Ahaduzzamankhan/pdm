@@ -291,6 +291,7 @@ fn spec(id: &str, url: &str, destination: &Path, connections: u32) -> DownloadSp
         headers: Vec::new(),
         destination: destination.to_path_buf(),
         connections,
+        speed_limit: None,
         max_retries: 5,
         resume: None,
     }

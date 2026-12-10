@@ -29,6 +29,7 @@ pub struct DownloadRow {
     pub category: Option<String>,
     pub mirrors: String,
     pub headers: String,
+    pub speed_limit: Option<i64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -66,18 +67,19 @@ pub struct NewDownload<'a> {
     pub created_at: &'a str,
     pub mirrors: &'a str,
     pub headers: &'a str,
+    pub speed_limit: Option<i64>,
 }
 
 const SELECT: &str = "SELECT d.id, d.url, d.final_url, d.file_name, d.destination, d.category_id, \
      d.total_bytes, d.downloaded_bytes, d.etag, d.supports_ranges, d.connections, \
-     d.status, d.error, d.created_at, d.started_at, d.completed_at, c.name AS category, d.mirrors, d.headers \
+     d.status, d.error, d.created_at, d.started_at, d.completed_at, c.name AS category, d.mirrors, d.headers, d.speed_limit \
      FROM downloads d LEFT JOIN categories c ON c.id = d.category_id";
 
 pub async fn insert(pool: &SqlitePool, new: &NewDownload<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO downloads (id, url, final_url, file_name, destination, category_id, total_bytes, \
-         downloaded_bytes, etag, last_modified, supports_ranges, connections, status, created_at, mirrors, headers) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)",
+         downloaded_bytes, etag, last_modified, supports_ranges, connections, status, created_at, mirrors, headers, speed_limit) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(new.id)
     .bind(new.url)
@@ -94,6 +96,7 @@ pub async fn insert(pool: &SqlitePool, new: &NewDownload<'_>) -> Result<(), sqlx
     .bind(new.created_at)
     .bind(new.mirrors)
     .bind(new.headers)
+    .bind(new.speed_limit)
     .execute(pool)
     .await
     .map(|_| ())
@@ -110,6 +113,19 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<Option<DownloadRow>, sql
         .bind(id)
         .fetch_optional(pool)
         .await
+}
+
+pub async fn set_destination(
+    pool: &SqlitePool,
+    id: &str,
+    destination: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE downloads SET destination = ? WHERE id = ?")
+        .bind(destination)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map(|_| ())
 }
 
 pub async fn set_status(

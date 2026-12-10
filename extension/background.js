@@ -33,7 +33,7 @@ async function bumpBadge() {
   } catch (e) { /* badge is cosmetic */ }
 }
 
-async function capture(url, filename, referer) {
+async function capture(url, filename, referer, partialBytes) {
   if (!url || !/^https?:\/\//i.test(url)) return false;
   const payload = {
     type: "capture",
@@ -44,6 +44,9 @@ async function capture(url, filename, referer) {
     filename: filename ? baseName(filename) : null,
     referer: referer || null,
     cookies: await cookiesFor(url),
+    // Browser partial file to resume from (.crdownload/.part), when present.
+    partial_path: isPartialFilename(filename) ? filename : null,
+    partial_bytes: isPartialFilename(filename) ? partialBytes || null : null,
   };
   const response = await sendToPdm(payload);
   if (response && response.ok) {
@@ -109,6 +112,10 @@ function baseName(path) {
   return parts.length ? parts[parts.length - 1] : undefined;
 }
 
+function isPartialFilename(name) {
+  return !!name && /\.(crdownload|part|download)$/i.test(name);
+}
+
 // Legacy fallback: captured downloads that PDM failed to deliver are
 // restarted as ordinary browser downloads.
 async function pollFailures() {
@@ -150,11 +157,15 @@ api.downloads.onCreated.addListener(async (item) => {
     if (await isFallbackDownload(url)) return;
     if (await startedBeforeBaseline(item)) return; // restored/pre-existing download
     const referer = item.referrer || null;
-    const captured = await capture(url, item.filename || null, referer);
+    const captured = await capture(url, item.filename || null, referer, item.bytesReceived || null);
     if (!captured) return; // leave the browser download running
     try {
       await api.downloads.cancel(item.id);
-      await api.downloads.erase({ id: item.id });
+      // Keep partial files (.crdownload/.part) on disk: PDM resumes from
+      // them. Erasing here would delete the bytes PDM needs.
+      if (!isPartialFilename(item.filename)) {
+        await api.downloads.erase({ id: item.id });
+      }
     } catch (e) { /* already finished/removed */ }
   } catch (e) {
     console.warn("[PDM] capture failed:", e);
@@ -173,9 +184,51 @@ api.runtime.onInstalled.addListener(() => {
     title: "Download with PDM",
     contexts: ["video", "audio", "image"],
   });
+  api.contextMenus.create({
+    id: "pdm-page-media",
+    title: "Download all media with PDM",
+    contexts: ["page"],
+  });
 });
 
+function collectMedia() {
+  var out = [];
+  var seen = {};
+  function add(raw, kind) {
+    try {
+      var u = new URL(raw, location.href);
+      if (!/^https?:$/.test(u.protocol) || seen[u.href]) return;
+      seen[u.href] = 1;
+      out.push({ url: u.href, kind: kind });
+    } catch (e) {}
+  }
+  document.querySelectorAll('a[href]').forEach(function (el) { add(el.href, 'link'); });
+  document.querySelectorAll('img[src]').forEach(function (el) { add(el.src, 'image'); });
+  document.querySelectorAll('video[src], audio[src], source[src]').forEach(function (el) { add(el.src, 'media'); });
+  return out;
+}
+
+async function captureMediaFromTab(tabId, referer) {
+  let results;
+  try {
+    results = await api.scripting.executeScript({ target: { tabId }, func: collectMedia });
+  } catch (e) {
+    console.warn("[PDM] could not scan page media:", e && e.message ? e.message : e);
+    return 0;
+  }
+  const items = (results && results[0] && results[0].result) || [];
+  let sent = 0;
+  for (const item of items) {
+    if (await capture(item.url, null, referer || null)) sent += 1;
+  }
+  return sent;
+}
+
 api.contextMenus.onClicked.addListener(async (info) => {
+  if (info.menuItemId === "pdm-page-media") {
+    await captureMediaFromTab(info.tabId, info.pageUrl || null);
+    return;
+  }
   const url = info.linkUrl || info.srcUrl || null;
   await capture(url, null, info.pageUrl || null);
 });

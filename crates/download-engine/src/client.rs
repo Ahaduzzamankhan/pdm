@@ -29,6 +29,9 @@ pub struct HttpClientConfig {
     /// TCP keep-alive probes catch half-open sockets from NAT or a dropped
     /// Wi-Fi link instead of waiting for a read timeout.
     pub tcp_keepalive: Duration,
+    /// Optional proxy URL (`http://`, `https://`, `socks5://`, `socks5h://`)
+    /// applied to every request; invalid values are ignored with a warning.
+    pub proxy: Option<String>,
 }
 
 impl Default for HttpClientConfig {
@@ -40,6 +43,7 @@ impl Default for HttpClientConfig {
             pool_max_idle_per_host: 32,
             pool_idle_timeout: Duration::from_secs(60),
             tcp_keepalive: Duration::from_secs(30),
+            proxy: None,
         }
     }
 }
@@ -176,7 +180,7 @@ pub struct HttpClient {
 
 impl HttpClient {
     pub fn new(config: &HttpClientConfig) -> Result<Self> {
-        let client = Client::builder()
+        let mut builder = Client::builder()
             // Segmented downloads need one TCP connection per range request.
             // HTTP/2 would multiplex them onto a single connection, putting
             // every stream behind the same per-connection server throttle —
@@ -190,8 +194,16 @@ impl HttpClient {
             .pool_idle_timeout(config.pool_idle_timeout)
             .tcp_keepalive(Some(config.tcp_keepalive))
             .tcp_nodelay(true)
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .build()?;
+            .redirect(reqwest::redirect::Policy::limited(10));
+        if let Some(proxy_url) = config.proxy.as_deref().filter(|v| !v.trim().is_empty()) {
+            match reqwest::Proxy::all(proxy_url) {
+                Ok(proxy) => builder = builder.proxy(proxy),
+                Err(err) => {
+                    tracing::warn!(proxy = %proxy_url, error = %err, "ignoring invalid proxy");
+                }
+            }
+        }
+        let client = builder.build()?;
         Ok(Self { client })
     }
 

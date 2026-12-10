@@ -4,7 +4,8 @@
 //! Admission control is delegated to `download_engine::Scheduler`; this module
 //! only reads the queue table, picks a candidate and hands it to the engine.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use download_engine::resume::{file_name_of, sanitize_file_name};
 use download_engine::{
@@ -37,6 +38,11 @@ pub struct AddDownloadRequest {
     /// Extra request headers (Cookie/Referer captured by the browser
     /// extension), applied to probes and segment requests.
     pub headers: Option<Vec<(String, String)>>,
+    /// Per-download speed limit in bytes/sec (in addition to the global one).
+    pub speed_limit: Option<u64>,
+    /// Browser partial file (`.crdownload`/`.part`) to resume from.
+    pub partial_path: Option<String>,
+    pub partial_bytes: Option<u64>,
 }
 
 /// Validate, probe and persist a new download, then hand it to the queue.
@@ -106,11 +112,13 @@ pub async fn create(
     let file_name = match requested_name {
         // Callers (browser extension) may pass a full local path such as
         // C:\Users\...\Downloads\file.exe; only the final component is a name.
-        Some(name) => sanitize_file_name(
-            name.rsplit(['\\', '/'])
+        Some(name) => {
+            let base = name
+                .rsplit(['\\', '/'])
                 .find(|part| !part.is_empty())
-                .unwrap_or(name),
-        ),
+                .unwrap_or(name);
+            sanitize_file_name(strip_partial_suffix(base))
+        }
         None => sanitize_file_name(&probe.file_name),
     };
     // Existing files are never overwritten; a free name is chosen instead.
@@ -130,13 +138,19 @@ pub async fn create(
         .unwrap_or(settings.max_connections)
         .clamp(1, settings.max_connections.max(1));
     let start_now = request.start_immediately.unwrap_or(true);
-    let mirrors: Vec<String> = request
+    let mut mirrors: Vec<String> = request
         .mirrors
+        .clone()
         .unwrap_or_default()
         .into_iter()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty() && *value != url)
         .collect();
+    if mirrors.is_empty() {
+        // Regional mirrors for well-known distributions: probe them in
+        // parallel and keep the fastest few that serve the same file.
+        mirrors = probe_suggested_mirrors(session, &url, &probe_headers, probe.total_bytes).await;
+    }
     let mirrors_json = serde_json::to_string(&mirrors).unwrap_or_else(|_| "[]".to_string());
     let headers_json = serde_json::to_string(&request.headers.clone().unwrap_or_default())
         .unwrap_or_else(|_| "[]".to_string());
@@ -162,9 +176,37 @@ pub async fn create(
             created_at: &created_at,
             mirrors: &mirrors_json,
             headers: &headers_json,
+            speed_limit: request
+                .speed_limit
+                .filter(|value| *value > 0)
+                .map(|value| value as i64),
         },
     )
     .await?;
+
+    // Resume a browser partial file (.crdownload/.part): copy its bytes into
+    // the part file and record them as the first segment's progress. The
+    // engine's resume verification (size/etag) still guards correctness.
+    if let (Some(source), Some(bytes)) = (request.partial_path.as_deref(), request.partial_bytes) {
+        if bytes > 0 {
+            if let Some(total) = probe.total_bytes {
+                let source_path = PathBuf::from(source);
+                if source_path.is_file() {
+                    let part = part_path(&destination);
+                    if tokio::fs::copy(&source_path, &part).await.is_ok() {
+                        let _ = tokio::fs::remove_file(&source_path).await;
+                        let segment = SegmentRow {
+                            idx: 0,
+                            start_byte: 0,
+                            end_byte: total as i64 - 1,
+                            downloaded: bytes.min(total) as i64,
+                        };
+                        let _ = repo::replace_segments(&session.db, &id, &[segment]).await;
+                    }
+                }
+            }
+        }
+    }
 
     if start_now {
         queue_repo::enqueue(
@@ -236,6 +278,10 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
             .collect(),
         destination: PathBuf::from(&row.destination),
         connections,
+        speed_limit: row
+            .speed_limit
+            .filter(|value| *value > 0)
+            .map(|value| value as u64),
         max_retries: 5,
         resume,
     };
@@ -369,7 +415,330 @@ pub async fn resume(session: &AppSession, id: &str) -> Result<(), AppError> {
     pump(session).await
 }
 
+fn strip_partial_suffix(name: &str) -> &str {
+    let lower = name.to_ascii_lowercase();
+    for suffix in [".crdownload", ".part", ".download"] {
+        if lower.ends_with(suffix) {
+            return &name[..name.len() - suffix.len()];
+        }
+    }
+    name
+}
+
+/// Regional mirrors for well-known distributions (same path, other hosts).
+pub fn suggested_mirrors(url: &str) -> Vec<String> {
+    let Ok(parsed) = Url::parse(url) else {
+        return Vec::new();
+    };
+    let bases: &[&str] = match parsed.host_str() {
+        Some("releases.ubuntu.com") => &[
+            "https://mirrors.edge.kernel.org/ubuntu-releases",
+            "https://mirrorservice.org/sites/releases.ubuntu.com",
+            "https://ftp2.nluug.nl/os/Linux/distr/ubuntu-releases",
+            "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases",
+        ],
+        _ => return Vec::new(),
+    };
+    let path = parsed.path();
+    if path.is_empty() || path == "/" {
+        return Vec::new();
+    }
+    bases.iter().map(|base| format!("{base}{path}")).collect()
+}
+
+async fn probe_suggested_mirrors(
+    session: &AppSession,
+    url: &str,
+    headers: &[(String, String)],
+    total: Option<u64>,
+) -> Vec<String> {
+    let candidates = suggested_mirrors(url);
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let probes = futures_util::future::join_all(candidates.into_iter().map(|candidate| {
+        let headers = headers.to_vec();
+        async move {
+            let started = Instant::now();
+            let result = session
+                .engine
+                .probe_with_headers(&candidate, &headers)
+                .await;
+            (candidate, started.elapsed(), result)
+        }
+    }))
+    .await;
+    let mut good: Vec<(Duration, String)> = probes
+        .into_iter()
+        .filter_map(|(candidate, elapsed, result)| {
+            let probed = result.ok()?;
+            if total.is_none() || probed.total_bytes == total {
+                Some((elapsed, candidate))
+            } else {
+                None
+            }
+        })
+        .collect();
+    good.sort_by_key(|(elapsed, _)| *elapsed);
+    good.into_iter()
+        .take(3)
+        .map(|(_, candidate)| candidate)
+        .collect()
+}
+
+pub async fn move_to_top(session: &AppSession, ids: &[String]) -> Result<(), AppError> {
+    for id in ids {
+        queue_repo::bump_priority(&session.db, id).await?;
+    }
+    pump(session).await
+}
+
+fn parse_yt_progress(line: &str) -> Option<(f64, u64)> {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    let pct_idx = tokens.iter().position(|token| token.ends_with('%'))?;
+    let pct: f64 = tokens[pct_idx].trim_end_matches('%').parse().ok()?;
+    let of_idx = tokens.iter().position(|token| *token == "of")?;
+    let mut i = of_idx + 1;
+    if tokens.get(i) == Some(&"~") {
+        i += 1;
+    }
+    let token = *tokens.get(i)?;
+    let split_at = token.find(|c: char| c.is_ascii_alphabetic())?;
+    let (number, unit) = token.split_at(split_at);
+    let value: f64 = number.parse().ok()?;
+    let multiplier = match unit {
+        "B" => 1.0,
+        "KiB" => 1024.0,
+        "MiB" => 1024.0 * 1024.0,
+        "GiB" => 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    Some((pct, (value * multiplier) as u64))
+}
+
+/// Start a yt-dlp video/audio download as a pseudo download row driven by
+/// the yt-dlp subprocess (progress reported through normal engine events).
+pub async fn download_video(
+    session: &Arc<AppSession>,
+    url: &str,
+    format: &str,
+    title: &str,
+) -> Result<DownloadDto, AppError> {
+    let settings = session.settings_snapshot().await;
+    let dest_dir = PathBuf::from(&settings.download_directory);
+    tokio::fs::create_dir_all(&dest_dir).await?;
+    let ext = if format.starts_with("ba") {
+        "mp3"
+    } else {
+        "mp4"
+    };
+    let safe_title = sanitize_file_name(title);
+    let safe_title = if safe_title.trim().is_empty() {
+        "video".to_string()
+    } else {
+        safe_title
+    };
+    let file_name = format!("{safe_title}.{ext}");
+    let destination = unique_destination(&dest_dir, &file_name);
+    let destination_string = destination.display().to_string();
+    let stored_name = file_name_of(&destination);
+    let category_id = categories::match_extension(&session.db, &stored_name)
+        .await?
+        .map(|category| category.id);
+    let id = uuid::Uuid::new_v4().to_string();
+    let created_at = now_iso();
+    repo::insert(
+        &session.db,
+        &NewDownload {
+            id: &id,
+            url,
+            final_url: None,
+            file_name: &stored_name,
+            destination: &destination_string,
+            category_id,
+            total_bytes: None,
+            etag: None,
+            last_modified: None,
+            supports_ranges: false,
+            connections: 0,
+            status: "downloading",
+            created_at: &created_at,
+            mirrors: "[]",
+            headers: "[]",
+            speed_limit: None,
+        },
+    )
+    .await?;
+
+    let task_session = session.clone();
+    let task_id = id.clone();
+    let task_url = url.to_string();
+    let task_format = format.to_string();
+    let task_title = safe_title.clone();
+    let handle = tokio::spawn(async move {
+        let _ = run_video_download(
+            task_session.clone(),
+            &task_id,
+            &task_url,
+            &task_format,
+            &task_title,
+            &dest_dir,
+        )
+        .await;
+        task_session
+            .video_tasks
+            .lock()
+            .expect("video tasks poisoned")
+            .remove(&task_id);
+    });
+    session
+        .video_tasks
+        .lock()
+        .expect("video tasks poisoned")
+        .insert(id.clone(), handle.abort_handle());
+    session.dto(&id).await?.ok_or(AppError::NotFound)
+}
+
+async fn run_video_download(
+    session: Arc<AppSession>,
+    id: &str,
+    url: &str,
+    format: &str,
+    title: &str,
+    dest_dir: &Path,
+) -> Result<(), String> {
+    let exe = crate::services::ytdlp::ensure_ytdlp()
+        .await
+        .map_err(|err| err.to_string())?;
+    let template = dest_dir
+        .join(format!("{title}.%(ext)s"))
+        .display()
+        .to_string();
+    let mut child = tokio::process::Command::new(&exe)
+        .args(["--no-playlist", "-f", format, "-o", &template, url])
+        .kill_on_drop(true)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("failed to start yt-dlp: {err}"))?;
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    if let Some(out) = child.stdout.take() {
+        let tx2 = tx.clone();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncBufReadExt, BufReader};
+            let mut lines = BufReader::new(out).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let _ = tx2.send(line);
+            }
+        });
+    }
+    if let Some(err) = child.stderr.take() {
+        let tx2 = tx.clone();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncBufReadExt, BufReader};
+            let mut lines = BufReader::new(err).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let _ = tx2.send(line);
+            }
+        });
+    }
+    drop(tx);
+
+    let mut last_emit = Instant::now();
+    let mut last_line = String::new();
+    while let Some(line) = rx.recv().await {
+        if !line.trim().is_empty() {
+            last_line = line.clone();
+        }
+        if let Some((pct, total)) = parse_yt_progress(&line) {
+            if last_emit.elapsed() >= Duration::from_millis(500) {
+                last_emit = Instant::now();
+                let downloaded = (pct / 100.0 * total as f64) as i64;
+                let _ = repo::set_progress(&session.db, id, downloaded, Some(total as i64)).await;
+                let snapshot = download_engine::DownloadSnapshot {
+                    id: id.to_string(),
+                    url: url.to_string(),
+                    final_url: None,
+                    file_name: title.to_string(),
+                    destination: dest_dir.display().to_string(),
+                    status: download_engine::DownloadStatus::Downloading,
+                    total_bytes: Some(total as i64),
+                    downloaded_bytes: downloaded,
+                    speed: 0,
+                    eta_secs: None,
+                    connections: 0,
+                    active_connections: 1,
+                    supports_ranges: false,
+                    segments: Vec::new(),
+                    error: None,
+                };
+                let _ = session.ui_sender().send(crate::services::UiEvent::Engine(
+                    download_engine::EngineEvent {
+                        phase: download_engine::EnginePhase::Progress,
+                        snapshot,
+                        checkpoint: false,
+                    },
+                ));
+            }
+        }
+    }
+
+    let status = child.wait().await.map_err(|err| err.to_string())?;
+    if status.success() {
+        let mut found: Option<(PathBuf, Option<std::time::SystemTime>)> = None;
+        if let Ok(mut rd) = tokio::fs::read_dir(dest_dir).await {
+            while let Ok(Some(entry)) = rd.next_entry().await {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                if path.file_stem().and_then(|s| s.to_str()) != Some(title) {
+                    continue;
+                }
+                let modified = entry.metadata().await.and_then(|m| m.modified()).ok();
+                if found
+                    .as_ref()
+                    .is_none_or(|(_, current)| modified > *current)
+                {
+                    found = Some((path, modified));
+                }
+            }
+        }
+        if let Some((file, _)) = found {
+            let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
+        }
+        let _ = repo::set_status(&session.db, id, "completed", None).await;
+        let _ = repo::mark_completed(&session.db, id, &now_iso()).await;
+        if let Ok(Some(row)) = repo::get(&session.db, id).await {
+            let _ = repo::push_history(&session.db, &row, "completed", &now_iso()).await;
+        }
+        session.emit_queue().await;
+        Ok(())
+    } else {
+        let message = if last_line.trim().is_empty() {
+            "yt-dlp failed".to_string()
+        } else {
+            last_line.trim().to_string()
+        };
+        let _ = repo::set_status(&session.db, id, "failed", Some(&message)).await;
+        if let Ok(Some(row)) = repo::get(&session.db, id).await {
+            let _ = repo::push_history(&session.db, &row, "failed", &now_iso()).await;
+        }
+        session.emit_queue().await;
+        Err(message)
+    }
+}
+
 pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
+    if let Some(handle) = session
+        .video_tasks
+        .lock()
+        .expect("video tasks poisoned")
+        .remove(id)
+    {
+        handle.abort();
+    }
     if session.engine.contains(id) {
         let _ = session.engine.cancel(id).await;
     }

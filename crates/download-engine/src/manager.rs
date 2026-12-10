@@ -61,6 +61,9 @@ pub struct DownloadSpec {
     pub destination: std::path::PathBuf,
     /// Requested connections; the engine clamps and lowers this as needed.
     pub connections: u32,
+    /// Per-download speed limit in bytes/sec; `None` inherits only the
+    /// global limiter.
+    pub speed_limit: Option<u64>,
     pub max_retries: u32,
     /// Persisted progress from a previous run, if any.
     pub resume: Option<ResumeRecord>,
@@ -221,6 +224,9 @@ struct Runtime {
     status: Mutex<DownloadStatus>,
     error: Mutex<Option<String>>,
     speed: AtomicU64,
+    /// Per-download limiter (rate 0 = unlimited); the global limiter still
+    /// applies on top in `transfer_request`.
+    limiter: Arc<SpeedLimiter>,
     pause: AtomicBool,
     cancel: AtomicBool,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -565,6 +571,7 @@ impl Engine {
             status: Mutex::new(DownloadStatus::Connecting),
             error: Mutex::new(None),
             speed: AtomicU64::new(0),
+            limiter: Arc::new(SpeedLimiter::new(spec.speed_limit)),
             pause: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             task: Mutex::new(None),
@@ -1468,6 +1475,7 @@ impl Engine {
                 runtime.table.set_downloaded(index, offset);
             }
             self.limiter.acquire(take as u64).await;
+            runtime.limiter.acquire(take as u64).await;
             if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
                 stopped = true;
                 break;

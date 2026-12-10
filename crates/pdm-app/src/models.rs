@@ -41,6 +41,7 @@ pub struct DownloadDto {
     pub queued: bool,
     pub segments: Vec<SegmentDto>,
     pub mirrors: Vec<String>,
+    pub speed_limit: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -115,6 +116,22 @@ pub struct AppSettings {
     pub auto_check_updates: bool,
     /// RFC 3339 timestamp of the last successful update check.
     pub last_update_check: Option<String>,
+    /// Optional proxy URL (`http://`, `https://`, `socks5://`, `socks5h://`);
+    /// empty means direct connections.
+    pub proxy: String,
+    /// When enabled, copying a download link opens the add dialog prefilled.
+    pub clipboard_capture: bool,
+    /// What to do when a download completes: `none`, `open_folder`,
+    /// `open_file`, or `shutdown`.
+    pub completion_action: String,
+    /// Automatically extract downloaded archives after completion.
+    pub auto_extract: bool,
+    /// Scan completed downloads with Windows Defender (best-effort).
+    pub scan_after_download: bool,
+    /// Daily auto-pause time `HH:MM` (empty = off).
+    pub schedule_pause_time: String,
+    /// Daily auto-resume time `HH:MM` (empty = off).
+    pub schedule_resume_time: String,
 }
 
 impl Default for AppSettings {
@@ -130,6 +147,13 @@ impl Default for AppSettings {
             notifications_enabled: true,
             auto_check_updates: true,
             last_update_check: None,
+            proxy: String::new(),
+            clipboard_capture: false,
+            completion_action: "none".to_string(),
+            auto_extract: false,
+            scan_after_download: false,
+            schedule_pause_time: String::new(),
+            schedule_resume_time: String::new(),
         }
     }
 }
@@ -174,6 +198,22 @@ impl AppSettings {
                 "last_update_check",
                 self.last_update_check.clone().unwrap_or_default(),
             ),
+            ("proxy", self.proxy.clone()),
+            (
+                "clipboard_capture",
+                if self.clipboard_capture { "1" } else { "0" }.to_string(),
+            ),
+            ("completion_action", self.completion_action.clone()),
+            (
+                "auto_extract",
+                if self.auto_extract { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "scan_after_download",
+                if self.scan_after_download { "1" } else { "0" }.to_string(),
+            ),
+            ("schedule_pause_time", self.schedule_pause_time.clone()),
+            ("schedule_resume_time", self.schedule_resume_time.clone()),
         ]
     }
 
@@ -218,6 +258,17 @@ impl AppSettings {
                     .filter(|_| !value.is_empty())
                     .map(|value| value.to_rfc3339());
             }
+            "proxy" => self.proxy = value.to_string(),
+            "clipboard_capture" => {
+                self.clipboard_capture = value == "1" || value == "true";
+            }
+            "completion_action" => self.completion_action = value.to_string(),
+            "auto_extract" => self.auto_extract = value == "1" || value == "true",
+            "scan_after_download" => {
+                self.scan_after_download = value == "1" || value == "true";
+            }
+            "schedule_pause_time" => self.schedule_pause_time = value.to_string(),
+            "schedule_resume_time" => self.schedule_resume_time = value.to_string(),
             _ => {}
         }
     }
@@ -240,5 +291,42 @@ impl AppSettings {
         {
             self.last_update_check = None;
         }
+        if !matches!(
+            self.completion_action.as_str(),
+            "none" | "open_folder" | "open_file" | "shutdown"
+        ) {
+            self.completion_action = "none".to_string();
+        }
+        let proxy = self.proxy.trim().to_string();
+        self.proxy = if proxy.is_empty()
+            || proxy.starts_with("http://")
+            || proxy.starts_with("https://")
+            || proxy.starts_with("socks5://")
+            || proxy.starts_with("socks5h://")
+        {
+            proxy
+        } else {
+            String::new()
+        };
+        self.schedule_pause_time = valid_hhmm(&self.schedule_pause_time).unwrap_or_default();
+        self.schedule_resume_time = valid_hhmm(&self.schedule_resume_time).unwrap_or_default();
     }
+}
+
+/// Parse an `H:MM`/`HH:MM` time into normalized zero-padded `HH:MM`.
+pub fn valid_hhmm(value: &str) -> Option<String> {
+    let (hour, minute) = value.trim().split_once(':')?;
+    let hour: u32 = hour.parse().ok()?;
+    let minute: u32 = minute.parse().ok()?;
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    Some(format!("{hour:02}:{minute:02}"))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoProbeDto {
+    pub title: String,
+    pub duration: Option<u64>,
 }

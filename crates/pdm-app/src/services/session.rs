@@ -5,8 +5,8 @@
 //! flow through one place. Engine events are forwarded to the UI over a
 //! std mpsc channel (`UiEvent::Engine`); the view coalesces repaints.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,8 @@ pub struct AppSession {
     pub scheduler: StdMutex<Scheduler>,
     ui: std::sync::mpsc::Sender<UiEvent>,
     live: RwLock<HashMap<String, LiveInfo>>,
+    /// Running yt-dlp video downloads (abort handles), keyed by row id.
+    pub video_tasks: StdMutex<HashMap<String, tokio::task::AbortHandle>>,
     receiver: StdMutex<Option<mpsc::UnboundedReceiver<EngineEvent>>>,
     last_progress_write: StdMutex<HashMap<String, Instant>>,
 }
@@ -109,6 +111,11 @@ impl AppSession {
                 // probes while throughput keeps improving.
                 adaptive_connections: true,
                 global_speed_limit: settings.global_speed_limit,
+                http: download_engine::HttpClientConfig {
+                    proxy: (!settings.proxy.trim().is_empty())
+                        .then(|| settings.proxy.trim().to_string()),
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             Arc::new(ChannelSink { tx }),
@@ -134,6 +141,7 @@ impl AppSession {
             scheduler: StdMutex::new(scheduler),
             ui,
             live: RwLock::new(HashMap::new()),
+            video_tasks: StdMutex::new(HashMap::new()),
             receiver: StdMutex::new(Some(rx)),
             last_progress_write: StdMutex::new(HashMap::new()),
         }))
@@ -297,6 +305,7 @@ impl AppSession {
             queued,
             segments: segments.iter().map(|segment| segment.to_dto()).collect(),
             mirrors: serde_json::from_str(&row.mirrors).unwrap_or_default(),
+            speed_limit: row.speed_limit,
         }
     }
 
@@ -331,7 +340,7 @@ impl AppSession {
 
     /// Single entry point for engine events: update the live cache, persist
     /// when appropriate, forward to the UI and react to terminal states.
-    pub async fn apply_engine_event(&self, event: &EngineEvent) {
+    pub async fn apply_engine_event(self: &Arc<Self>, event: &EngineEvent) {
         let snapshot = &event.snapshot;
         self.update_live(snapshot).await;
 
@@ -444,13 +453,28 @@ impl AppSession {
         Ok(())
     }
 
-    async fn finish_download(&self, snapshot: &DownloadSnapshot) {
+    async fn finish_download(self: &Arc<Self>, snapshot: &DownloadSnapshot) {
         let Ok(Some(row)) = repo::get(&self.db, &snapshot.id).await else {
             return;
         };
         let now = now_iso();
         match snapshot.status {
             DownloadStatus::Completed => {
+                // Integrity first: a `.sha256` sidecar next to the download
+                // URL must match the finished file when one exists.
+                if let SidecarVerdict::Mismatch(message) = self.verify_sidecar(&row).await {
+                    let _ =
+                        repo::set_status(&self.db, &snapshot.id, "failed", Some(&message)).await;
+                    let _ = repo::push_history(&self.db, &row, "failed", &now).await;
+                    if row.headers.contains("X-PDM-Source") {
+                        crate::services::native_host::record_capture_failure(
+                            &snapshot.id,
+                            &row.url,
+                            Some(&row.file_name),
+                        );
+                    }
+                    return;
+                }
                 if let Err(err) = repo::mark_completed(&self.db, &snapshot.id, &now).await {
                     warn!(error = %err, "failed to mark download complete");
                 }
@@ -463,6 +487,7 @@ impl AppSession {
                     .remove(&snapshot.id);
                 // The finished runtime no longer owns anything.
                 self.engine.release(&snapshot.id);
+                self.after_completed_side_effects(&row).await;
             }
             DownloadStatus::Failed => {
                 let _ = repo::push_history(&self.db, &row, "failed", &now).await;
@@ -478,6 +503,305 @@ impl AppSession {
             }
             _ => {}
         }
+    }
+
+    /// Fetch `<url>.sha256` when present and compare with the finished file.
+    async fn verify_sidecar(&self, row: &DownloadRow) -> SidecarVerdict {
+        let base = row.final_url.clone().unwrap_or_else(|| row.url.clone());
+        let sidecar_url = format!("{base}.sha256");
+        let client = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+        {
+            Ok(client) => client,
+            Err(_) => return SidecarVerdict::Skipped,
+        };
+        let Ok(response) = client.get(&sidecar_url).send().await else {
+            return SidecarVerdict::Skipped;
+        };
+        if !response.status().is_success() {
+            return SidecarVerdict::Skipped;
+        }
+        let Ok(text) = response.text().await else {
+            return SidecarVerdict::Skipped;
+        };
+        let Some(expected) = text
+            .split_whitespace()
+            .next()
+            .filter(|token| token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()))
+        else {
+            return SidecarVerdict::Skipped;
+        };
+        let expected = expected.to_string();
+        let dest = PathBuf::from(&row.destination);
+        let actual = tokio::task::spawn_blocking(move || hash_file_sync(&dest))
+            .await
+            .ok()
+            .flatten();
+        match actual {
+            Some(actual) if actual.eq_ignore_ascii_case(&expected) => SidecarVerdict::Verified,
+            Some(actual) => SidecarVerdict::Mismatch(format!(
+                "SHA-256 mismatch: expected {expected}, got {actual}"
+            )),
+            None => SidecarVerdict::Skipped,
+        }
+    }
+
+    /// Post-completion hooks: auto-extract archives, optional Defender scan.
+    async fn after_completed_side_effects(self: &Arc<Self>, row: &DownloadRow) {
+        let settings = self.settings_snapshot().await;
+        let dest = PathBuf::from(&row.destination);
+
+        if settings.auto_extract {
+            if let Some(stem) = dest.file_stem() {
+                let out_dir = dest
+                    .parent()
+                    .map(|parent| parent.join(stem))
+                    .unwrap_or_else(|| PathBuf::from(stem));
+                let src = dest.clone();
+                let result =
+                    tokio::task::spawn_blocking(move || extract_archive(&src, &out_dir)).await;
+                if let Ok(Err(err)) = result {
+                    warn!(error = %err, path = %dest.display(), "auto-extract failed");
+                }
+            }
+        }
+
+        if settings.scan_after_download {
+            let db = self.db.clone();
+            let ui = self.ui_sender();
+            let id = row.id.clone();
+            let flagged_row = row.clone();
+            let scan_path = dest.clone();
+            let session = self.clone();
+            tokio::spawn(async move {
+                let code =
+                    tokio::task::spawn_blocking(move || scan_file_blocking(&scan_path)).await;
+                if let Ok(Some(code)) = code {
+                    if code != 0 {
+                        let _ = repo::set_status(
+                            &db,
+                            &id,
+                            "failed",
+                            Some("Antivirus scan flagged this file"),
+                        )
+                        .await;
+                        let _ = repo::push_history(&db, &flagged_row, "failed", &now_iso()).await;
+                        let _ = ui.send(crate::services::NoticeKind::error(
+                            "Antivirus flagged a completed download",
+                        ));
+                        session.emit_queue().await;
+                    }
+                }
+            });
+        }
+    }
+
+    /// Export settings + download metadata to a JSON backup file.
+    pub async fn export_backup(&self, path: &Path) -> Result<usize, AppError> {
+        let settings = self.settings_snapshot().await;
+        let rows = repo::list(&self.db).await?;
+        let downloads: Vec<BackupDownload> = rows
+            .iter()
+            .map(|row| BackupDownload {
+                url: row.url.clone(),
+                final_url: row.final_url.clone(),
+                file_name: row.file_name.clone(),
+                destination: row.destination.clone(),
+                total_bytes: row.total_bytes,
+                status: row.status.clone(),
+                created_at: row.created_at.clone(),
+            })
+            .collect();
+        let backup = BackupFile {
+            version: 1,
+            exported_at: now_iso(),
+            settings,
+            downloads: downloads.clone(),
+        };
+        let text = serde_json::to_string_pretty(&backup)
+            .map_err(|err| AppError::Message(err.to_string()))?;
+        tokio::fs::write(path, text).await?;
+        Ok(downloads.len())
+    }
+
+    /// Import a backup: replace settings, re-add missing downloads paused.
+    pub async fn import_backup(&self, path: &Path) -> Result<usize, AppError> {
+        let text = tokio::fs::read_to_string(path).await?;
+        let backup: BackupFile = serde_json::from_str(&text)
+            .map_err(|err| AppError::Invalid(format!("Invalid backup file: {err}")))?;
+        self.save_settings(backup.settings.clone()).await?;
+        let existing = repo::list(&self.db).await?;
+        let mut seen: HashSet<(String, String)> = existing
+            .iter()
+            .map(|row| (row.url.clone(), row.destination.clone()))
+            .collect();
+        let mut imported = 0usize;
+        for entry in &backup.downloads {
+            if !seen.insert((entry.url.clone(), entry.destination.clone())) {
+                continue;
+            }
+            let category_id =
+                crate::database::categories::match_extension(&self.db, &entry.file_name)
+                    .await?
+                    .map(|category| category.id);
+            let id = uuid::Uuid::new_v4().to_string();
+            let _ = crate::database::downloads::insert(
+                &self.db,
+                &crate::database::downloads::NewDownload {
+                    id: &id,
+                    url: &entry.url,
+                    final_url: entry.final_url.as_deref(),
+                    file_name: &entry.file_name,
+                    destination: &entry.destination,
+                    category_id,
+                    total_bytes: entry.total_bytes,
+                    etag: None,
+                    last_modified: None,
+                    supports_ranges: true,
+                    connections: backup.settings.max_connections as i64,
+                    status: "paused",
+                    created_at: &entry.created_at,
+                    mirrors: "[]",
+                    headers: "[]",
+                    speed_limit: None,
+                },
+            )
+            .await?;
+            imported += 1;
+        }
+        Ok(imported)
+    }
+}
+
+enum SidecarVerdict {
+    Verified,
+    Skipped,
+    Mismatch(String),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BackupFile {
+    version: u32,
+    exported_at: String,
+    settings: AppSettings,
+    downloads: Vec<BackupDownload>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BackupDownload {
+    url: String,
+    final_url: Option<String>,
+    file_name: String,
+    destination: String,
+    total_bytes: Option<i64>,
+    status: String,
+    created_at: String,
+}
+
+fn hash_file_sync(path: &Path) -> Option<String> {
+    use sha2::Digest as _;
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Some(format!("{:x}", hasher.finalize()))
+}
+
+#[cfg(windows)]
+fn quiet_command(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = std::process::Command::new(program);
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    cmd
+}
+
+fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(out_dir).map_err(|err| err.to_string())?;
+    #[cfg(windows)]
+    {
+        let status = quiet_command("tar.exe")
+            .args([
+                "-xf",
+                &path.display().to_string(),
+                "-C",
+                &out_dir.display().to_string(),
+            ])
+            .status()
+            .map_err(|err| err.to_string())?;
+        if status.success() {
+            return Ok(());
+        }
+        return Err(format!("tar extraction failed ({status})"));
+    }
+    #[cfg(not(windows))]
+    {
+        let ext = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let (program, args): (&str, Vec<String>) = if ext == "zip" {
+            (
+                "unzip",
+                vec![
+                    "-o".to_string(),
+                    path.display().to_string(),
+                    "-d".to_string(),
+                    out_dir.display().to_string(),
+                ],
+            )
+        } else {
+            (
+                "tar",
+                vec![
+                    "-xf".to_string(),
+                    path.display().to_string(),
+                    "-C".to_string(),
+                    out_dir.display().to_string(),
+                ],
+            )
+        };
+        let status = std::process::Command::new(program)
+            .args(&args)
+            .status()
+            .map_err(|err| err.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("{program} extraction failed ({status})"))
+        }
+    }
+}
+
+fn scan_file_blocking(path: &Path) -> Option<i32> {
+    #[cfg(windows)]
+    {
+        let program_files = std::env::var_os("ProgramFiles")?;
+        let exe = PathBuf::from(program_files)
+            .join("Windows Defender")
+            .join("MpCmdRun.exe");
+        if !exe.exists() {
+            return None;
+        }
+        let target = path.display().to_string();
+        let output = quiet_command(exe.to_str()?)
+            .args(["-Scan", "-ScanType", "3", "-File", &target])
+            .output()
+            .ok()?;
+        Some(output.status.code().unwrap_or(-1))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
     }
 }
 

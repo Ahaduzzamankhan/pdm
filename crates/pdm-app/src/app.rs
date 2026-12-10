@@ -7,7 +7,7 @@
 //! channel (see `services::mod`) and are drained at the top of `render`, so
 //! engine progress coalesces into at most one repaint per frame tick.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -192,6 +192,9 @@ pub struct PdmApp {
     add_schedule: Entity<InputState>,
     add_mirrors: Entity<InputState>,
     add_start_now: bool,
+    add_speed: Entity<InputState>,
+    video_probe: Option<crate::models::VideoProbeDto>,
+    video_format: String,
     probing: bool,
     probe: Option<ProbeDto>,
     add_error: Option<String>,
@@ -204,10 +207,17 @@ pub struct PdmApp {
     set_max_connections: Entity<InputState>,
     set_max_total: Entity<InputState>,
     set_speed: Entity<InputState>,
+    set_proxy: Entity<InputState>,
+    set_pause_time: Entity<InputState>,
+    set_resume_time: Entity<InputState>,
     settings_theme: String,
     settings_auto_start: bool,
     settings_notifications: bool,
     settings_auto_check: bool,
+    settings_completion_action: String,
+    settings_clipboard: bool,
+    settings_auto_extract: bool,
+    settings_scan: bool,
     update_state: UpdateUiState,
     update_latest_version: String,
     update_notes: String,
@@ -233,6 +243,12 @@ pub struct PdmApp {
     close_to_tray: bool,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
+    last_clipboard: String,
+    pending_clipboard_url: Option<String>,
+    last_completion_action_id: Option<String>,
+    speed_history: VecDeque<u64>,
+    speed_history_id: Option<String>,
+    speed_tick: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -329,6 +345,62 @@ fn set_input(
     });
 }
 
+fn shutdown_pc() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("shutdown")
+            .args(["/s", "/t", "60"])
+            .creation_flags(0x0800_0000)
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("shutdown")
+            .args(["-h", "+1"])
+            .spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("shutdown")
+            .args(["-h", "+1"])
+            .spawn();
+    }
+}
+
+fn is_video_site(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    const VIDEO_HOSTS: &[&str] = &[
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+        "vimeo.com",
+        "tiktok.com",
+        "www.tiktok.com",
+        "instagram.com",
+        "www.instagram.com",
+        "twitter.com",
+        "x.com",
+        "twitch.tv",
+        "www.twitch.tv",
+        "dailymotion.com",
+        "reddit.com",
+        "www.reddit.com",
+        "soundcloud.com",
+    ];
+    VIDEO_HOSTS.contains(&host.as_str())
+}
+
 fn input_value(input: &Entity<InputState>, cx: &App) -> String {
     input.read(cx).value().to_string()
 }
@@ -368,6 +440,15 @@ impl PdmApp {
         let set_max_connections = make_input(window, cx, "32", "32");
         let set_max_total = make_input(window, cx, "64", "64");
         let set_speed = make_input(window, cx, "Unlimited", "");
+        let add_speed = make_input(window, cx, "Speed limit KB/s (optional)", "");
+        let set_proxy = make_input(
+            window,
+            cx,
+            "http://127.0.0.1:7890 or socks5://127.0.0.1:1080",
+            "",
+        );
+        let set_pause_time = make_input(window, cx, "07:00", "");
+        let set_resume_time = make_input(window, cx, "23:00", "");
 
         let mut app = Self {
             cmd_tx,
@@ -410,6 +491,9 @@ impl PdmApp {
             add_schedule,
             add_mirrors,
             add_start_now: true,
+            add_speed: add_speed.clone(),
+            video_probe: None,
+            video_format: "bv*+ba/best".to_string(),
             probing: false,
             probe: None,
             add_error: None,
@@ -420,10 +504,17 @@ impl PdmApp {
             set_max_connections: set_max_connections.clone(),
             set_max_total: set_max_total.clone(),
             set_speed: set_speed.clone(),
+            set_proxy: set_proxy.clone(),
+            set_pause_time: set_pause_time.clone(),
+            set_resume_time: set_resume_time.clone(),
             settings_theme: "system".to_string(),
             settings_auto_start: true,
             settings_notifications: true,
             settings_auto_check: true,
+            settings_completion_action: "none".to_string(),
+            settings_clipboard: false,
+            settings_auto_extract: false,
+            settings_scan: false,
             update_state: UpdateUiState::Idle,
             update_latest_version: String::new(),
             update_notes: String::new(),
@@ -446,6 +537,12 @@ impl PdmApp {
             close_to_tray,
             context_menu: None,
             deferred_events: Vec::new(),
+            last_clipboard: String::new(),
+            pending_clipboard_url: None,
+            last_completion_action_id: None,
+            speed_history: VecDeque::new(),
+            speed_history_id: None,
+            speed_tick: 0,
         };
 
         // Closing the window while downloads are active minimizes it to
@@ -502,7 +599,8 @@ impl PdmApp {
                     .timer(Duration::from_millis(120))
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.poll_events() {
+                    this.poll_clipboard(cx);
+                    if this.poll_events() || this.pending_clipboard_url.is_some() {
                         cx.notify();
                     }
                 });
@@ -544,9 +642,45 @@ impl PdmApp {
 
     /// Drain the service channel into the deferred queue without touching
     /// the window. Returns true when a repaint is worthwhile.
+    fn poll_clipboard(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.clipboard_capture {
+            return;
+        }
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        let trimmed = text.trim();
+        if trimmed == self.last_clipboard {
+            return;
+        }
+        self.last_clipboard = trimmed.to_string();
+        let is_url = (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+            && trimmed.len() > 10
+            && !trimmed.contains(char::is_whitespace);
+        if is_url && !self.show_add && self.pending_clipboard_url.is_none() {
+            self.pending_clipboard_url = Some(trimmed.to_string());
+        }
+    }
+
     fn poll_events(&mut self) -> bool {
         while let Ok(event) = self.events_rx.try_recv() {
             self.deferred_events.push(event);
+        }
+        // Bandwidth-graph sampling (every ~1s of ticks).
+        self.speed_tick += 1;
+        if self.speed_tick % 8 == 0 {
+            if let Some(focused) = self.focused_id.clone() {
+                if self.speed_history_id.as_deref() != Some(focused.as_str()) {
+                    self.speed_history_id = Some(focused.clone());
+                    self.speed_history.clear();
+                }
+                if let Some(item) = self.downloads.iter().find(|d| d.id == focused) {
+                    self.speed_history.push_back(item.speed.max(0) as u64);
+                    while self.speed_history.len() > 90 {
+                        self.speed_history.pop_front();
+                    }
+                }
+            }
         }
         !self.deferred_events.is_empty()
             || self
@@ -590,6 +724,19 @@ impl PdmApp {
             }
             UiEvent::Engine(event) => self.apply_engine_event(&event),
             UiEvent::Queue(queue) => self.queue = queue,
+            UiEvent::VideoProbe(result) => {
+                self.probing = false;
+                match result {
+                    Ok(probe) => {
+                        self.video_probe = Some(probe);
+                        self.add_error = None;
+                    }
+                    Err(err) => {
+                        self.video_probe = None;
+                        self.add_error = Some(err);
+                    }
+                }
+            }
             UiEvent::ProbeResult(result) => {
                 self.probing = false;
                 match result {
@@ -875,6 +1022,23 @@ impl PdmApp {
         });
     }
 
+    fn run_completion_action(&mut self, snapshot: &download_engine::DownloadSnapshot) {
+        if self.last_completion_action_id.as_deref() == Some(snapshot.id.as_str()) {
+            return;
+        }
+        self.last_completion_action_id = Some(snapshot.id.clone());
+        match self.settings.completion_action.as_str() {
+            "open_folder" => self.send(Command::Reveal(snapshot.id.clone())),
+            "open_file" => {
+                let _ = crate::services::system::open_download_file(std::path::Path::new(
+                    &snapshot.destination,
+                ));
+            }
+            "shutdown" => shutdown_pc(),
+            _ => {}
+        }
+    }
+
     fn apply_engine_event(&mut self, event: &EngineEvent) {
         let snapshot = &event.snapshot;
         if let Some(item) = self.downloads.iter_mut().find(|d| d.id == snapshot.id) {
@@ -910,10 +1074,13 @@ impl PdmApp {
 
         if matches!(event.phase, EnginePhase::Finished) {
             match snapshot.status.as_str() {
-                "completed" => self.push_notice(
-                    NoticeKind::Success,
-                    format!("Completed {}", snapshot.file_name),
-                ),
+                "completed" => {
+                    self.run_completion_action(snapshot);
+                    self.push_notice(
+                        NoticeKind::Success,
+                        format!("Completed {}", snapshot.file_name),
+                    );
+                }
                 "failed" => self.push_notice(
                     NoticeKind::Error,
                     format!(
@@ -1146,10 +1313,27 @@ impl PdmApp {
             window,
             cx,
         );
+        set_input(&self.set_proxy.clone(), &s.proxy, window, cx);
+        set_input(
+            &self.set_pause_time.clone(),
+            &s.schedule_pause_time,
+            window,
+            cx,
+        );
+        set_input(
+            &self.set_resume_time.clone(),
+            &s.schedule_resume_time,
+            window,
+            cx,
+        );
         self.settings_theme = s.theme.clone();
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
         self.settings_auto_check = s.auto_check_updates;
+        self.settings_completion_action = s.completion_action.clone();
+        self.settings_clipboard = s.clipboard_capture;
+        self.settings_auto_extract = s.auto_extract;
+        self.settings_scan = s.scan_after_download;
     }
 
     fn close_top(&mut self, cx: &mut Context<Self>) {
@@ -1229,6 +1413,29 @@ impl PdmApp {
             cx.notify();
             return;
         }
+        if is_video_site(&url)
+            && let Some(probe) = self.video_probe.clone()
+        {
+            self.send(Command::DownloadVideo {
+                url: url.clone(),
+                format: self.video_format.clone(),
+                title: probe.title.clone(),
+            });
+            self.adding = false;
+            self.show_add = false;
+            self.push_notice(
+                NoticeKind::Success,
+                format!("Video download started: {}", probe.title),
+            );
+            cx.notify();
+            return;
+        }
+        let speed_limit = input_value(&self.add_speed, cx)
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value > 0)
+            .map(|kb| kb * 1024);
         let name = input_value(&self.add_name, cx);
         let dir = input_value(&self.add_dir, cx);
         let schedule = input_value(&self.add_schedule, cx);
@@ -1251,6 +1458,7 @@ impl PdmApp {
             start_immediately: Some(self.add_start_now),
             mirrors: (!mirrors.is_empty()).then_some(mirrors),
             headers: None,
+            speed_limit,
         }));
         cx.notify();
     }
@@ -1264,7 +1472,12 @@ impl PdmApp {
         }
         self.probing = true;
         self.add_error = None;
-        self.send(Command::Probe(url));
+        if is_video_site(&url) {
+            self.video_probe = None;
+            self.send(Command::ProbeVideo(url));
+        } else {
+            self.send(Command::Probe(url));
+        }
         cx.notify();
     }
 
@@ -1286,6 +1499,39 @@ impl PdmApp {
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
         next.auto_check_updates = self.settings_auto_check;
+        next.completion_action = self.settings_completion_action.clone();
+        next.clipboard_capture = self.settings_clipboard;
+        next.auto_extract = self.settings_auto_extract;
+        next.scan_after_download = self.settings_scan;
+        let proxy = input_value(&self.set_proxy, cx).trim().to_string();
+        if !proxy.is_empty()
+            && !proxy.starts_with("http://")
+            && !proxy.starts_with("https://")
+            && !proxy.starts_with("socks5://")
+            && !proxy.starts_with("socks5h://")
+        {
+            self.settings_error = Some(
+                "Proxy must start with http://, https://, socks5:// or socks5h://".to_string(),
+            );
+            cx.notify();
+            return;
+        }
+        next.proxy = proxy;
+        for (input, target) in [
+            (&self.set_pause_time, &mut next.schedule_pause_time),
+            (&self.set_resume_time, &mut next.schedule_resume_time),
+        ] {
+            let raw = input_value(input, cx).trim().to_string();
+            if raw.is_empty() {
+                *target = String::new();
+            } else if let Some(normalized) = crate::models::valid_hhmm(&raw) {
+                *target = normalized;
+            } else {
+                self.settings_error = Some("Schedule times must be HH:MM (e.g. 23:00)".to_string());
+                cx.notify();
+                return;
+            }
+        }
         if next.download_directory.is_empty() {
             self.settings_error = Some("Choose a download folder".to_string());
             cx.notify();
@@ -1527,6 +1773,11 @@ impl Render for PdmApp {
             self.search_focus_pending = false;
             let input = self.search_input.clone();
             input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        if let Some(url) = self.pending_clipboard_url.take() {
+            self.open_add(window, cx);
+            set_input(&self.add_url.clone(), &url, window, cx);
+            self.push_notice(NoticeKind::Info, "Link copied — review the download");
         }
         let palette = Palette::from_theme(cx);
         let visible = self.visible_indices();
@@ -3149,6 +3400,27 @@ impl PdmApp {
                     )),
             );
 
+        if self.speed_history.len() > 1
+            && self.speed_history_id.as_deref() == Some(item.id.as_str())
+        {
+            let max = self.speed_history.iter().copied().max().unwrap_or(1).max(1) as f64;
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_end()
+                    .gap_0()
+                    .h(px(28.0))
+                    .children(self.speed_history.iter().map(|value| {
+                        let frac = *value as f64 / max;
+                        div()
+                            .w(px(3.0))
+                            .h(px((2.0 + frac * 24.0) as f32))
+                            .bg(palette.primary.opacity(0.35 + 0.65 * frac as f32))
+                    })),
+            );
+        }
+
         if item.status == "failed"
             && let Some(error) = &item.error
         {
@@ -3565,6 +3837,89 @@ impl PdmApp {
                 .into_any_element()
         });
 
+        let video_box = self.video_probe.as_ref().map(|probe| {
+            let chip = |cx: &mut Context<Self>,
+                        id: &'static str,
+                        label: &'static str,
+                        selector: &'static str,
+                        selected: bool| {
+                let selector = selector.to_string();
+                Button::new(id)
+                    .rounded(px(6.0))
+                    .xsmall()
+                    .compact()
+                    .when(selected, |b| b.secondary())
+                    .when(!selected, |b| b.ghost())
+                    .label(label)
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.video_format = selector.clone();
+                        cx.notify();
+                    }))
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(palette.border)
+                .bg(palette.surface)
+                .child(text_element(
+                    "Video",
+                    palette.text,
+                    px(12.0),
+                    FontWeight::SEMIBOLD,
+                ))
+                .child(text_element(
+                    probe.title.clone(),
+                    palette.text,
+                    px(13.0),
+                    FontWeight::MEDIUM,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(chip(
+                            cx,
+                            "fmt-best",
+                            "Best",
+                            "bv*+ba/best",
+                            self.video_format == "bv*+ba/best",
+                        ))
+                        .child(chip(
+                            cx,
+                            "fmt-720",
+                            "720p",
+                            "bv*[height<=720]+ba/best[height<=720]/best",
+                            self.video_format == "bv*[height<=720]+ba/best[height<=720]/best",
+                        ))
+                        .child(chip(
+                            cx,
+                            "fmt-360",
+                            "360p",
+                            "bv*[height<=360]+ba/best[height<=360]/best",
+                            self.video_format == "bv*[height<=360]+ba/best[height<=360]/best",
+                        ))
+                        .child(chip(
+                            cx,
+                            "fmt-audio",
+                            "Audio MP3",
+                            "ba/bestaudio/best",
+                            self.video_format == "ba/bestaudio/best",
+                        )),
+                )
+                .child(field_row(
+                    palette,
+                    "Duration",
+                    &format::format_eta(probe.duration),
+                ))
+                .into_any_element()
+        });
+
         let dir_row = div()
             .flex()
             .flex_row()
@@ -3671,6 +4026,16 @@ impl PdmApp {
                         ),
                     ),
             )
+            .child(
+                self.form_field(
+                    palette,
+                    "Speed limit KB/s (optional)",
+                    Some("Per-download cap in kilobytes per second. Empty = no per-download limit."),
+                    Input::new(&self.add_speed.clone())
+                        .h(px(32.0))
+                        .into_any_element(),
+                ),
+            )
             .child(self.form_field(
                 palette,
                 "Mirror URLs (optional)",
@@ -3718,6 +4083,9 @@ impl PdmApp {
 
         if let Some(probe_box) = probe_box {
             body = body.child(probe_box);
+        }
+        if let Some(video_box) = video_box {
+            body = body.child(video_box);
         }
         if let Some(error) = &self.add_error.clone() {
             body = body.child(
@@ -4000,6 +4368,246 @@ impl PdmApp {
                     )
                     .child(checkbox_visual(palette, self.settings_notifications)),
             )
+            .child(Self::section_label(palette, "AUTOMATION"))
+            .child(
+                div()
+                    .id("set-clipboard-toggle")
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.settings_clipboard = !this.settings_clipboard;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(text_element(
+                                "Capture copied links",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(text_element(
+                                "When you copy a download link, the add dialog opens prefilled.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(checkbox_visual(palette, self.settings_clipboard)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(text_element(
+                        "When a download completes",
+                        palette.text,
+                        px(13.0),
+                        FontWeight::MEDIUM,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(
+                                Button::new("comp-none")
+                                    .rounded(px(6.0))
+                                    .small()
+                                    .when(self.settings_completion_action == "none", |b| {
+                                        b.secondary()
+                                    })
+                                    .when(self.settings_completion_action != "none", |b| b.ghost())
+                                    .label("None")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.settings_completion_action = "none".to_string();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("comp-folder")
+                                    .rounded(px(6.0))
+                                    .small()
+                                    .when(self.settings_completion_action == "open_folder", |b| {
+                                        b.secondary()
+                                    })
+                                    .when(self.settings_completion_action != "open_folder", |b| {
+                                        b.ghost()
+                                    })
+                                    .label("Open folder")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.settings_completion_action =
+                                            "open_folder".to_string();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("comp-file")
+                                    .rounded(px(6.0))
+                                    .small()
+                                    .when(self.settings_completion_action == "open_file", |b| {
+                                        b.secondary()
+                                    })
+                                    .when(self.settings_completion_action != "open_file", |b| {
+                                        b.ghost()
+                                    })
+                                    .label("Open file")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.settings_completion_action =
+                                            "open_file".to_string();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("comp-shutdown")
+                                    .rounded(px(6.0))
+                                    .small()
+                                    .when(self.settings_completion_action == "shutdown", |b| {
+                                        b.secondary()
+                                    })
+                                    .when(self.settings_completion_action != "shutdown", |b| {
+                                        b.ghost()
+                                    })
+                                    .label("Shut down")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.settings_completion_action =
+                                            "shutdown".to_string();
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("set-extract-toggle")
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.settings_auto_extract = !this.settings_auto_extract;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(text_element(
+                                "Auto-extract archives",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(text_element(
+                                "Unzip downloaded archives after completion.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(checkbox_visual(palette, self.settings_auto_extract)),
+            )
+            .child(
+                div()
+                    .id("set-scan-toggle")
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.settings_scan = !this.settings_scan;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(text_element(
+                                "Scan with Windows Defender",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(text_element(
+                                "Windows only; flagged downloads are marked failed.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(checkbox_visual(palette, self.settings_scan)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(text_element(
+                        "Proxy (optional)",
+                        palette.text,
+                        px(13.0),
+                        FontWeight::MEDIUM,
+                    ))
+                    .child(Input::new(&self.set_proxy.clone()).h(px(32.0)))
+                    .child(text_element(
+                        "Applies to all downloads. Restart PDM after changing.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w(px(150.0))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(text_element(
+                                "Auto-pause at",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(Input::new(&self.set_pause_time.clone()).h(px(32.0))),
+                    )
+                    .child(
+                        div()
+                            .w(px(150.0))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(text_element(
+                                "Auto-resume at",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(Input::new(&self.set_resume_time.clone()).h(px(32.0))),
+                    ),
+            )
+            .child(text_element(
+                "Daily schedule in HH:MM format. Leave empty to disable.",
+                palette.faint,
+                px(12.0),
+                FontWeight::NORMAL,
+            ))
             .child(Self::section_label(palette, "BROWSER"))
             .child(text_element(
                 "Browser extension",
@@ -4687,6 +5295,7 @@ impl PdmApp {
                                 this.focused_id = Some(id);
                                 this.show_details = true;
                             }
+                            "move-top" => this.send(Command::MoveToTop(vec![id])),
                             "remove" => {
                                 this.selection = vec![id];
                                 this.request_remove(cx);
@@ -4706,6 +5315,16 @@ impl PdmApp {
         }
         if format::is_active(&item.status) || item.status == "queued" || item.queued {
             menu = item_row(menu, "Cancel", AssetIcon::Square, false, cx, "cancel");
+        }
+        if item.status == "queued" || item.queued {
+            menu = item_row(
+                menu,
+                "Move to top",
+                AssetIcon::ArrowUp,
+                false,
+                cx,
+                "move-top",
+            );
         }
         menu = item_row(
             menu,

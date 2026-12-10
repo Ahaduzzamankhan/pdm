@@ -43,5 +43,55 @@ document.getElementById("open-pdm").addEventListener("click", async () => {
   }
 });
 
+function collectMedia() {
+  var out = [];
+  var seen = {};
+  function add(raw, kind) {
+    try {
+      var u = new URL(raw, location.href);
+      if (!/^https?:$/.test(u.protocol) || seen[u.href]) return;
+      seen[u.href] = 1;
+      out.push({ url: u.href, kind: kind });
+    } catch (e) {}
+  }
+  document.querySelectorAll('a[href]').forEach(function (el) { add(el.href, 'link'); });
+  document.querySelectorAll('img[src]').forEach(function (el) { add(el.src, 'image'); });
+  document.querySelectorAll('video[src], audio[src], source[src]').forEach(function (el) { add(el.src, 'media'); });
+  return out;
+}
+
+async function cookiesForUrl(url) {
+  try {
+    const cookies = await api.cookies.getAll({ url });
+    if (!cookies || cookies.length === 0) return null;
+    return cookies.map((c) => c.name + "=" + c.value).join("; ");
+  } catch (e) {
+    return null;
+  }
+}
+
+document.getElementById("grab-all").addEventListener("click", async () => {
+  try {
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.id) throw new Error("no active tab");
+    const results = await api.scripting.executeScript({ target: { tabId: tab.id }, func: collectMedia });
+    const items = (results && results[0] && results[0].result) || [];
+    let sent = 0;
+    for (const item of items) {
+      const response = await api.runtime.sendNativeMessage(HOST, {
+        type: "capture",
+        url: item.url,
+        filename: null,
+        referer: tab.url || null,
+        cookies: await cookiesForUrl(item.url),
+      });
+      if (response && response.ok) sent += 1;
+    }
+    status.innerHTML = '<span class="ok">●</span> Sent ' + sent + " item(s) to PDM";
+  } catch (e) {
+    status.innerHTML = '<span class="bad">●</span> Could not scan this page for media';
+  }
+});
+
 refreshToggle();
 ping();

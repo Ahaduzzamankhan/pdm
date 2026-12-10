@@ -68,6 +68,11 @@ pub struct CaptureRequest {
     pub referer: Option<String>,
     #[serde(default)]
     pub cookies: Option<String>,
+    /// Browser partial download file to resume from (.crdownload/.part).
+    #[serde(default)]
+    pub partial_path: Option<String>,
+    #[serde(default)]
+    pub partial_bytes: Option<u64>,
 }
 
 fn data_dir() -> Option<PathBuf> {

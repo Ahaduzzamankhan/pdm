@@ -28,6 +28,19 @@ pub async fn enqueue(
     .map(|_| ())
 }
 
+/// Raise a queued download above all others (priority bump + pump start).
+pub async fn bump_priority(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE download_queue SET priority = \
+         COALESCE((SELECT MAX(priority) FROM download_queue), 0) + 1 \
+         WHERE download_id = ?",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
 pub async fn remove(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM download_queue WHERE download_id = ?")
         .bind(id)
@@ -40,7 +53,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<QueueEntry>, sqlx::Error> {
     sqlx::query_as::<_, QueueEntry>(
         "SELECT q.download_id, q.priority, q.scheduled_at \
          FROM download_queue q JOIN downloads d ON d.id = q.download_id \
-         WHERE d.status = 'queued' ORDER BY q.position ASC",
+         WHERE d.status = 'queued' ORDER BY q.priority DESC, q.position ASC",
     )
     .fetch_all(pool)
     .await
