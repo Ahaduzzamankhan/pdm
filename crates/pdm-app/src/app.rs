@@ -926,8 +926,8 @@ impl PdmApp {
     }
 
     fn toggle_tray_popup(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, entity)) = self.tray_popup.take() {
-            let _ = entity.update(cx, |_, window, _cx| {
+        if let Some((handle, _entity)) = self.tray_popup.take() {
+            let _ = handle.update(cx, |window, _cx| {
                 window.remove_window();
             });
             return;

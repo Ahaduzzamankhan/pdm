@@ -39,23 +39,30 @@ pub fn binary_path() -> Option<PathBuf> {
 /// tokio Command with no console window on Windows (yt-dlp/ffmpeg are
 /// console programs; without CREATE_NO_WINDOW a CMD window appears).
 pub fn quiet_command(exe: &Path) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(exe);
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
+        let mut cmd = tokio::process::Command::new(exe);
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        cmd
     }
-    cmd
+    #[cfg(not(windows))]
+    {
+        tokio::process::Command::new(exe)
+    }
 }
 
 fn quiet_std_command(program: &str) -> std::process::Command {
-    let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new(program);
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        cmd
     }
-    cmd
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new(program)
+    }
 }
 
 async fn download_to_file(url: &str, dest: &Path) -> Result<(), AppError> {
