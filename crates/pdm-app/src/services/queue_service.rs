@@ -717,14 +717,25 @@ async fn run_video_download(
         }
         if let Some((file, _)) = found {
             let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
+            let _ = repo::set_status(&session.db, id, "completed", None).await;
+            let _ = repo::mark_completed(&session.db, id, &now_iso()).await;
+            if let Ok(Some(row)) = repo::get(&session.db, id).await {
+                let _ = repo::push_history(&session.db, &row, "completed", &now_iso()).await;
+            }
+            session.emit_queue().await;
+            Ok(())
+        } else {
+            // yt-dlp exited 0 but produced no merged file (e.g. ffmpeg
+            // missing, leaving separate fragments): report failure instead
+            // of a false completion.
+            let message = "yt-dlp produced no merged file (ffmpeg may be missing)".to_string();
+            let _ = repo::set_status(&session.db, id, "failed", Some(&message)).await;
+            if let Ok(Some(row)) = repo::get(&session.db, id).await {
+                let _ = repo::push_history(&session.db, &row, "failed", &now_iso()).await;
+            }
+            session.emit_queue().await;
+            Err(message)
         }
-        let _ = repo::set_status(&session.db, id, "completed", None).await;
-        let _ = repo::mark_completed(&session.db, id, &now_iso()).await;
-        if let Ok(Some(row)) = repo::get(&session.db, id).await {
-            let _ = repo::push_history(&session.db, &row, "completed", &now_iso()).await;
-        }
-        session.emit_queue().await;
-        Ok(())
     } else {
         let message = if last_line.trim().is_empty() {
             "yt-dlp failed".to_string()

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt as _;
+use tracing::warn;
 
 use crate::error::AppError;
 use crate::models::VideoProbeDto;
@@ -136,13 +137,16 @@ fn ffprobe_binary_name() -> &'static str {
     }
 }
 
-fn ffmpeg_archive_url() -> Option<&'static str> {
+fn ffmpeg_archive_urls() -> &'static [&'static str] {
     if cfg!(windows) {
-        Some("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip")
+        &[
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+        ]
     } else if cfg!(target_os = "macos") {
-        Some("https://evermeet.cx/ffmpeg/getrelease/zip")
+        &["https://evermeet.cx/ffmpeg/getrelease/zip"]
     } else {
-        None
+        &[]
     }
 }
 
@@ -198,31 +202,46 @@ pub async fn ensure_ffmpeg_location() -> Option<PathBuf> {
     if ffmpeg_on_path() {
         return None;
     }
-    let url = ffmpeg_archive_url()?;
     tokio::fs::create_dir_all(&dir).await.ok()?;
-    async {
-        let archive = dir.join(".ffmpeg-archive.zip");
-        download_to_file(url, &archive).await.ok()?;
-        let extract_dir = dir.join(".ffmpeg-extract");
-        let _ = tokio::fs::remove_dir_all(&extract_dir).await;
-        tokio::fs::create_dir_all(&extract_dir).await.ok()?;
-        let ffmpeg = if extract_zip_archive(&archive, &extract_dir) {
-            find_file(&extract_dir, ffmpeg_binary_name())
-        } else {
-            None
-        };
-        let _ = tokio::fs::remove_file(&archive).await;
-        let ffmpeg = ffmpeg?;
-        tokio::fs::copy(&ffmpeg, dir.join(ffmpeg_binary_name()))
-            .await
-            .ok()?;
-        if let Some(probe) = find_file(&extract_dir, ffprobe_binary_name()) {
-            let _ = tokio::fs::copy(&probe, dir.join(ffprobe_binary_name())).await;
+    let mut provisioned = false;
+    for url in ffmpeg_archive_urls() {
+        let ok = async {
+            let archive = dir.join(".ffmpeg-archive.zip");
+            download_to_file(url, &archive).await.ok()?;
+            let extract_dir = dir.join(".ffmpeg-extract");
+            let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+            tokio::fs::create_dir_all(&extract_dir).await.ok()?;
+            let ffmpeg = if extract_zip_archive(&archive, &extract_dir) {
+                find_file(&extract_dir, ffmpeg_binary_name())
+            } else {
+                None
+            };
+            let _ = tokio::fs::remove_file(&archive).await;
+            let ffmpeg = ffmpeg?;
+            tokio::fs::copy(&ffmpeg, dir.join(ffmpeg_binary_name()))
+                .await
+                .ok()?;
+            if let Some(probe) = find_file(&extract_dir, ffprobe_binary_name()) {
+                let _ = tokio::fs::copy(&probe, dir.join(ffprobe_binary_name())).await;
+            }
+            let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+            Some(())
         }
-        let _ = tokio::fs::remove_dir_all(&extract_dir).await;
-        Some(())
+        .await;
+        if ok.is_some() {
+            provisioned = true;
+            break;
+        }
+        warn!(
+            url,
+            "ffmpeg provisioning attempt failed; trying next source"
+        );
+        let _ = tokio::fs::remove_file(dir.join(".ffmpeg-archive.zip")).await;
+        let _ = tokio::fs::remove_dir_all(dir.join(".ffmpeg-extract")).await;
     }
-    .await?;
+    if !provisioned {
+        return None;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
