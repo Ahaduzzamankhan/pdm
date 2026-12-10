@@ -256,8 +256,8 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
         let detail = String::from_utf8_lossy(&output.stderr);
         let last = detail
             .lines()
-            .filter(|line| !line.trim().is_empty())
-            .next_back()
+            .rev()
+            .find(|line| !line.trim().is_empty())
             .unwrap_or("unknown error");
         return Err(AppError::Message(format!(
             "yt-dlp could not read this URL: {last}"

@@ -421,6 +421,7 @@ fn make_input(
 }
 
 impl PdmApp {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         window: &mut Window,
         cx: &mut Context<Self>,

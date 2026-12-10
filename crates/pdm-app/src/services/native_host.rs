@@ -306,7 +306,7 @@ pub fn native_host_registered() -> bool {
     }
     #[cfg(target_os = "linux")]
     {
-        return std::env::var_os("HOME").map_or(false, |home| {
+        return std::env::var_os("HOME").is_some_and(|home| {
             let manifest = PathBuf::from(home)
                 .join(".config/google-chrome/NativeMessagingHosts/app.pdm.desktop.json");
             manifest.exists() && manifest_allows_extension(&manifest)
@@ -314,7 +314,7 @@ pub fn native_host_registered() -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        return std::env::var_os("HOME").map_or(false, |home| {
+        return std::env::var_os("HOME").is_some_and(|home| {
             let manifest = PathBuf::from(home)
                 .join("Library/Application Support/Google/Chrome/NativeMessagingHosts/app.pdm.desktop.json");
             manifest.exists() && manifest_allows_extension(&manifest)
