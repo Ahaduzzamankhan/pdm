@@ -78,13 +78,11 @@ pub fn current() -> Box<dyn PlatformIntegrator> {
 }
 
 /// Run a child process without ever flashing a console window.
+#[cfg(windows)]
 fn quiet_command(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
     let mut cmd = std::process::Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd
 }
 
