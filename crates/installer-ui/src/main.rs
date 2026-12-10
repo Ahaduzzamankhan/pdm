@@ -19,6 +19,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
+use gpui_kit::assets::IconName as AssetIcon;
+use gpui_kit::component::{
+    button::{Button, ButtonVariants as _},
+    input::{Input, InputState},
+    theme::ThemeMode,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../pdm-app/assets/icons/icon.png");
