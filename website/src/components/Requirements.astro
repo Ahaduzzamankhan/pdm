@@ -1,0 +1,21 @@
+---
+import { REQUIREMENTS } from "../content/site";
+---
+
+<section id="requirements">
+  <div class="kicker reveal">03 — Requirements</div>
+  <h2 class="reveal">Requirements</h2>
+  <p class="section-sub reveal">Native GPUI binaries — no runtime to install.</p>
+  <div class="reqs">
+    {
+      REQUIREMENTS.map((card) => (
+        <div class="card reveal">
+          <h3>{card.os}</h3>
+          <ul>
+            {card.items.map((item) => <li>{item}</li>)}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+</section>

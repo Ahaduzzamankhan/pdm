@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes the single-file download site in website/ to GitHub Pages.
+# Builds the Astro site in website/ and publishes it to GitHub Pages.
 # One-time repo setup: Settings -> Pages -> Source: "GitHub Actions".
 
 on:
@@ -29,9 +29,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+        working-directory: website
+      - run: npm run build
+        working-directory: website
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: website
+          path: website/dist
       - id: deployment
         uses: actions/deploy-pages@v4

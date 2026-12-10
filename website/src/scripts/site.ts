@@ -1,0 +1,279 @@
+/**
+ * Landing-page behaviour, bundled by Astro (loaded as a module script):
+ * 1. Theme toggle (stored choice wins, otherwise follow the OS).
+ * 2. Product Hunt banner (appears after 2s, dismissible).
+ * 3. OS/arch-aware download buttons driven by the latest GitHub release.
+ * Element ids are part of the contract with the .astro components.
+ */
+
+const REPO = "Ahaduzzamankhan/pdm";
+const RELEASES = `https://github.com/${REPO}/releases/latest`;
+
+// ---------------------------------------------------------------- theme
+const root = document.documentElement;
+const moonIcon = document.getElementById("theme-icon-moon");
+const sunIcon = document.getElementById("theme-icon-sun");
+
+function applyTheme(theme: string): void {
+  root.setAttribute("data-theme", theme);
+  if (moonIcon) moonIcon.style.display = theme === "dark" ? "" : "none";
+  if (sunIcon) sunIcon.style.display = theme === "dark" ? "none" : "";
+}
+// The inline head script already set data-theme before first paint.
+applyTheme(root.getAttribute("data-theme") ?? "dark");
+
+document.getElementById("theme-toggle")?.addEventListener("click", () => {
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem("pdm-theme", next);
+  } catch {
+    /* storage unavailable (private mode) — theme still applies */
+  }
+  applyTheme(next);
+});
+
+// ------------------------------------------------------- Product Hunt
+const phBanner = document.getElementById("ph-banner");
+window.setTimeout(() => phBanner?.classList.add("show"), 2000);
+document
+  .getElementById("ph-close")
+  ?.addEventListener("click", () => phBanner?.classList.remove("show"));
+
+// ------------------------------------------------------------- downloads
+interface ReleaseAsset {
+  name: string;
+  size: number;
+  browser_download_url: string;
+}
+interface Release {
+  tag_name?: string;
+  assets?: ReleaseAsset[];
+}
+
+let releaseData: Release | null = null;
+let arch: string | null = null;
+
+function detectOs(): string | null {
+  const ua = navigator.userAgent || "";
+  const platform = (navigator.platform || "").toLowerCase();
+  if (/win/i.test(platform) || /windows/i.test(ua)) return "windows";
+  if (/mac/i.test(platform) || /macintosh|mac os x/i.test(ua)) return "macos";
+  if (/linux/i.test(platform) || /linux/i.test(ua)) return "linux";
+  return null;
+}
+const os = detectOs();
+
+function fmtSize(bytes: number | undefined): string {
+  if (!bytes) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
+  return ` · ${value.toFixed(value >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function renderDownloads(): void {
+  const assets = releaseData?.assets ?? [];
+  const find = (test: (a: ReleaseAsset) => boolean): ReleaseAsset | null =>
+    assets.find(test) ?? null;
+  const byKey = {
+    windowsSetup: find(
+      (a) => /windows/i.test(a.name) && /setup/i.test(a.name),
+    ),
+    windowsPortable: find(
+      (a) =>
+        /windows/i.test(a.name) &&
+        /x86_64/i.test(a.name) &&
+        /\.exe$/i.test(a.name) &&
+        !/setup/i.test(a.name),
+    ),
+    linux:
+      find((a) => /linux/i.test(a.name) && /\.deb$/i.test(a.name)) ||
+      find((a) => /linux/i.test(a.name) && /x86_64/i.test(a.name)),
+    macosArm:
+      find(
+        (a) =>
+          /macos/i.test(a.name) && /aarch64/i.test(a.name) && /\.dmg$/i.test(a.name),
+      ) || find((a) => /macos/i.test(a.name) && /aarch64/i.test(a.name)),
+    macosIntel: find(
+      (a) => /macos/i.test(a.name) && /x86_64/i.test(a.name),
+    ),
+  };
+
+  const primary = document.getElementById("dl-primary") as HTMLAnchorElement | null;
+  const primaryLabel = document.getElementById("dl-primary-label");
+  const primarySub = document.getElementById("dl-primary-sub");
+  const others = document.getElementById("dl-others");
+  const othersLabel = document.getElementById("dl-other-label");
+  if (!primary || !primaryLabel || !primarySub || !others || !othersLabel) return;
+  others.textContent = "";
+
+  let primaryAsset: ReleaseAsset | null = null;
+  let primaryText = "Download PDM";
+  let primaryDetail = "Windows · Linux · macOS";
+  const otherLinks: { label: string; asset: ReleaseAsset | null }[] = [];
+  const addOther = (label: string, asset: ReleaseAsset | null) =>
+    otherLinks.push({ label, asset });
+
+  if (os === "linux") {
+    primaryAsset = byKey.linux;
+    primaryText = "Download for Linux";
+    primaryDetail =
+      (primaryAsset && /\.deb$/i.test(primaryAsset.name)
+        ? "Debian package · x86_64"
+        : "Binary · x86_64 · chmod +x") + fmtSize(primaryAsset?.size);
+    addOther("Windows installer", byKey.windowsSetup);
+    addOther("Windows portable", byKey.windowsPortable);
+    addOther("macOS (Apple silicon)", byKey.macosArm);
+    addOther("macOS (Intel)", byKey.macosIntel);
+  } else if (os === "macos") {
+    const intel = arch === "x86_64";
+    primaryAsset = intel
+      ? byKey.macosIntel || byKey.macosArm
+      : byKey.macosArm || byKey.macosIntel;
+    primaryText = "Download for macOS";
+    primaryDetail =
+      (intel ? "Intel · x86_64" : "Apple silicon · ARM64") +
+      fmtSize(primaryAsset?.size);
+    addOther(
+      intel ? "macOS (Apple silicon)" : "macOS (Intel)",
+      intel ? byKey.macosArm : byKey.macosIntel,
+    );
+    addOther("Windows installer", byKey.windowsSetup);
+    addOther("Linux", byKey.linux);
+  } else {
+    // Windows, and the safe default for unknown platforms.
+    primaryAsset = byKey.windowsSetup || byKey.windowsPortable;
+    primaryText = "Download for Windows";
+    primaryDetail = "Setup installer · x86_64" + fmtSize(primaryAsset?.size);
+    if (byKey.windowsPortable && byKey.windowsPortable !== primaryAsset) {
+      addOther("Windows portable", byKey.windowsPortable);
+    }
+    addOther("Linux", byKey.linux);
+    addOther("macOS (Apple silicon)", byKey.macosArm);
+    addOther("macOS (Intel)", byKey.macosIntel);
+  }
+
+  // Latest-release tag follows the primary button too.
+  const tag = releaseData?.tag_name ?? "";
+  if (tag && !primaryDetail.includes(tag)) primaryDetail += ` · ${tag}`;
+  // Direct asset URL: clicking downloads the file in this page.
+  primary.href = primaryAsset?.browser_download_url ?? RELEASES;
+  primaryLabel.textContent = primaryText;
+  primarySub.textContent = primaryDetail;
+
+  const hint = document.getElementById("os-hint");
+  if (hint && os) hint.textContent = `detected: ${os}${arch ? ` / ${arch}` : ""}`;
+
+  const visible = otherLinks.filter(
+    (entry): entry is { label: string; asset: ReleaseAsset } =>
+      entry.asset !== null && entry.asset !== primaryAsset,
+  );
+  if (visible.length) {
+    othersLabel.hidden = false;
+    for (const entry of visible) {
+      const a = document.createElement("a");
+      a.href = entry.asset.browser_download_url;
+      a.textContent = entry.label + fmtSize(entry.asset.size);
+      others.appendChild(a);
+    }
+  } else {
+    othersLabel.hidden = true;
+  }
+}
+
+function applyVersion(tag: string | undefined): void {
+  if (!tag) return;
+  const chip = document.getElementById("version-chip");
+  const foot = document.getElementById("foot-version");
+  const note = document.getElementById("release-note");
+  if (chip) chip.textContent = tag;
+  if (foot) foot.textContent = tag;
+  if (note) note.textContent = `Latest: ${tag}`;
+  try {
+    localStorage.setItem("pdm-latest-version", tag);
+  } catch {
+    /* ignore */
+  }
+}
+
+// Show the last known latest version instantly (cached), then refresh
+// from the GitHub API so the page always tracks the newest release.
+try {
+  const cachedTag = localStorage.getItem("pdm-latest-version");
+  if (cachedTag) applyVersion(cachedTag);
+} catch {
+  /* ignore */
+}
+
+renderDownloads();
+
+interface NavigatorUAData {
+  getHighEntropyValues: (
+    hints: string[],
+  ) => Promise<{ architecture?: string }>;
+}
+const uaData = (navigator as Navigator & { userAgentData?: NavigatorUAData })
+  .userAgentData;
+uaData
+  ?.getHighEntropyValues(["architecture"])
+  .then((data) => {
+    arch =
+      data.architecture === "x86"
+        ? "x86_64"
+        : data.architecture === "arm"
+          ? "aarch64"
+          : null;
+    renderDownloads();
+  })
+  .catch(() => {
+    /* architecture hint unavailable */
+  });
+
+let retried = false;
+function fetchLatest(): void {
+  fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: { Accept: "application/vnd.github+json" },
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<Release>;
+    })
+    .then((release) => {
+      releaseData = release;
+      applyVersion(release.tag_name);
+      renderDownloads();
+    })
+    .catch(() => {
+      // Keep the cached version; retry once shortly (rate limits reset).
+      if (!retried) {
+        retried = true;
+        window.setTimeout(fetchLatest, 3000);
+      }
+    });
+}
+fetchLatest();
+
+// ------------------------------------------------------ scroll reveal
+// .reveal elements fade/slide in once when they enter the viewport.
+// (CSS hides them only under .js, set pre-paint in the head.)
+const revealEls = document.querySelectorAll<HTMLElement>(".reveal");
+if ("IntersectionObserver" in window) {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in");
+          observer.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.12 },
+  );
+  for (const el of revealEls) observer.observe(el);
+} else {
+  for (const el of revealEls) el.classList.add("in");
+}

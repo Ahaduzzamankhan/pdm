@@ -1,0 +1,26 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Hero from "../components/Hero.astro";
+import Preview from "../components/Preview.astro";
+import Features from "../components/Features.astro";
+import Shortcuts from "../components/Shortcuts.astro";
+import Requirements from "../components/Requirements.astro";
+import Faq from "../components/Faq.astro";
+import PhBanner from "../components/PhBanner.astro";
+import Footer from "../components/Footer.astro";
+---
+
+<BaseLayout>
+  <TopBar />
+  <main class="wrap" id="top">
+    <Hero />
+    <Preview />
+    <Features />
+    <Shortcuts />
+    <Requirements />
+    <Faq />
+  </main>
+  <PhBanner />
+  <Footer />
+</BaseLayout>

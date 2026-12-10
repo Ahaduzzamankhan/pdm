@@ -1,0 +1,56 @@
+---
+import { SITE } from "../content/site";
+
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const STATS = [
+  { value: "32", label: "parallel connections per file" },
+  { value: "10s", label: "stall watchdog — drop & retry" },
+  { value: "100%", label: "byte-exact resume after crashes" },
+  { value: "0", label: "tracking, ads or accounts" },
+];
+---
+
+<div class="hero">
+  <span class="kicker-chip"><span class="dot-live"></span> Free &amp; open source · MIT · Windows · Linux · macOS</span>
+  <img class="logo" src={`${base}icon.png`} alt="PDM app icon" />
+  <h1>Downloads,<br /><span class="accent">handled properly.</span></h1>
+  <p class="lede">
+    PDM is a fast native desktop download manager. It splits files across up to
+    32 parallel connections, steals work from stalled segments, rotates across
+    mirror servers, and resumes exactly where it stopped.
+  </p>
+  <div class="downloads" role="group" aria-label="Download PDM">
+    <a class="dl-btn primary big" id="dl-primary" href={SITE.releasesUrl}>
+      <span><span id="dl-primary-label">Download PDM</span><span class="os" id="dl-primary-sub">Windows · Linux · macOS</span></span>
+    </a>
+    <a class="dl-btn big ghost" href={SITE.repoUrl} target="_blank" rel="noopener">
+      <span>View on GitHub</span>
+    </a>
+  </div>
+  <p class="dl-other-label" id="dl-other-label" hidden>Other platforms</p>
+  <div class="dl-others" id="dl-others"></div>
+  <p class="dl-note">
+    <span id="release-note">Latest release on GitHub</span> ·
+    <a href={SITE.releasesUrl} target="_blank" rel="noopener">all releases</a> ·
+    <span class="mono" id="os-hint"></span>
+  </p>
+  <div class="stats reveal">
+    {
+      STATS.map((s) => (
+        <div class="stat">
+          <div class="num-big">{s.value}</div>
+          <div class="lbl">{s.label}</div>
+        </div>
+      ))
+    }
+  </div>
+  <div class="warn-box" role="note">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+    <div>
+      <strong>Unsigned builds — first-launch warnings are expected.</strong>
+      <p>PDM is not yet code-signed, so Windows SmartScreen may show <em>“Windows protected your PC”</em> — click <strong>More info → Run anyway</strong>. On macOS, Gatekeeper may block the app — <strong>right-click the app → Open</strong>, or use <em>System Settings → Privacy &amp; Security → Open Anyway</em>.</p>
+      <p>Only download PDM from this page or the official GitHub releases. Every release ships a <span class="mono">checksums.txt</span> with SHA-256 hashes so you can verify your download.</p>
+    </div>
+  </div>
+</div>

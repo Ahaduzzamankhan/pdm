@@ -1,0 +1,17 @@
+---
+import { FAQ } from "../content/site";
+---
+
+<section id="faq">
+  <div class="kicker reveal">04 — FAQ</div>
+  <h2 class="reveal">Frequently asked questions</h2>
+  <p class="section-sub reveal">Short answers about PDM.</p>
+  {
+    FAQ.map((item) => (
+      <div class="faq-item reveal">
+        <h3>{item.q}</h3>
+        <p>{item.a}</p>
+      </div>
+    ))
+  }
+</section>

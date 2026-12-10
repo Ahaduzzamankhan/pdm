@@ -1,0 +1,173 @@
+/**
+ * Single source of truth for everything rendered on the landing page.
+ * Edit copy here; components only handle markup/layout.
+ */
+
+export const SITE = {
+  name: "PDM",
+  productName: "PDM — Public Download Manager",
+  tagline: "Public Download Manager",
+  description:
+    "PDM is a fast, native desktop download manager for Windows, Linux and macOS. Multi-connection downloads, resume, queues, speed limits and automatic updates.",
+  ogDescription:
+    "Fast native desktop download manager for Windows, Linux and macOS. Up to 32 parallel connections per file, resume, multi-mirror, stall watchdog, browser capture. Free and open source.",
+  url: "https://ahaduzzamankhan.github.io/pdm/",
+  repoUrl: "https://github.com/Ahaduzzamankhan/pdm",
+  releasesUrl: "https://github.com/Ahaduzzamankhan/pdm/releases/latest",
+  productHuntUrl: "https://www.producthunt.com/products/pdm?launch=pdm",
+  version: "0.2.1",
+  googleVerification: "co4eDeR_xoEHNPvgNxjqI43YikPYq_dEGciWQKcMcYw",
+} as const;
+
+export const NAV_LINKS = [
+  { label: "Features", href: "#features" },
+  { label: "Shortcuts", href: "#shortcuts" },
+  { label: "Requirements", href: "#requirements" },
+  { label: "FAQ", href: "#faq" },
+  { label: "GitHub", href: SITE.repoUrl, external: true },
+] as const;
+
+export interface Feature {
+  title: string;
+  body: string;
+  /** Inner SVG markup (paths/circles), stroke-based 24x24 line icon. */
+  icon: string;
+}
+
+const DOWNLOAD_ICON =
+  '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>';
+const REFRESH_ICON =
+  '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>';
+const LAYERS_ICON =
+  '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>';
+const COMPASS_ICON =
+  '<circle cx="12" cy="12" r="10"/><path d="m12 6 3 4.5 2 1.5-1 2-4-2-4 2-1-2 2-1.5Z"/><path d="M12 12 12 14"/>';
+const ZAP_ICON = '<path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/>';
+const SHIELD_ICON =
+  '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>';
+const TRAY_ICON =
+  '<path d="M12 13v-8"/><path d="m8 9 4-4 4 4"/><path d="M3 17v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2"/>';
+const UPDATE_ICON =
+  '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/><path d="m9 12 2 2 4-4"/>';
+const KEYBOARD_ICON =
+  '<path d="M4 14.9A7.2 7.2 0 0 1 9.5 7h5A7.2 7.2 0 0 1 20 14.9"/><path d="m8.5 16 4 2.5 4-2.5"/><path d="M12 18.5v-14"/>';
+
+export const FEATURES: Feature[] = [
+  {
+    title: "Multi-connection engine",
+    icon: DOWNLOAD_ICON,
+    body: "Up to 32 parallel connections per file (64 shared across downloads), split into small segments that workers claim dynamically. When one segment crawls, idle workers steal its remaining tail instead of waiting — the download never ends parked on a single slow range. Servers without ranges get a single safe stream.",
+  },
+  {
+    title: "Resume after anything",
+    icon: REFRESH_ICON,
+    body: "Progress is checkpointed to SQLite with a full segment map. Pause, crash, or reboot — resume picks up byte-exactly where it left off, and partial data never masquerades as a finished file.",
+  },
+  {
+    title: "Queue, schedule, budget",
+    icon: LAYERS_ICON,
+    body: "A concurrency-limited queue with scheduled start times and a shared connection budget, so parallel downloads never oversubscribe your network.",
+  },
+  {
+    title: "Mirror-aware downloads",
+    icon: COMPASS_ICON,
+    body: "Host the same file on several servers? Add mirror URLs and PDM verifies each one (size + ETag) before rotating segment requests to the least-loaded mirror — a throttled primary stops being the bottleneck.",
+  },
+  {
+    title: "Stall watchdog & adaptive workers",
+    icon: ZAP_ICON,
+    body: "Any connection silent for 10 seconds is dropped and its remainder retried — possibly from another mirror. The worker pool also hill-climbs: it adds workers while throughput improves and backs off when the server pushes back.",
+  },
+  {
+    title: "Speed limit & retries",
+    icon: COMPASS_ICON,
+    body: "Optional global speed limit with a shared token bucket, exponential backoff with jitter for transient errors, and Retry-After handling for HTTP 429/503.",
+  },
+  {
+    title: "Verified & safe files",
+    icon: SHIELD_ICON,
+    body: "Strict range validation, content-length checks before finishing, and PDM never overwrites an existing file silently — a free name is chosen instead.",
+  },
+  {
+    title: "Tray resident",
+    icon: TRAY_ICON,
+    body: "Close the window and PDM stays in the system tray with live stats and pause/resume controls in its menu — downloads keep running while you work.",
+  },
+  {
+    title: "Automatic updates",
+    icon: UPDATE_ICON,
+    body: "PDM checks GitHub Releases on startup (daily cache, never auto-installs). Updates are SHA-256 verified — and signature-verified when the release is signed — before anything is installed.",
+  },
+  {
+    title: "Keyboard-first",
+    icon: KEYBOARD_ICON,
+    body: "Add, search, pause, remove and inspect without touching the mouse. Search, filters, sorting and multi-select with range selection are built in.",
+  },
+];
+
+export const SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: "Ctrl+N", action: "Add download" },
+  { keys: "Ctrl+F", action: "Search downloads" },
+  { keys: "Ctrl+P", action: "Pause selected" },
+  { keys: "Delete", action: "Remove selected (asks about deleting files)" },
+  { keys: "Ctrl+A", action: "Select all visible" },
+  { keys: "Ctrl+I", action: "Toggle details panel" },
+  { keys: "Ctrl+,", action: "Settings" },
+  { keys: "F5", action: "Refresh" },
+  { keys: "Esc", action: "Close dialog / panel" },
+];
+
+export interface RequirementCard {
+  os: string;
+  items: string[];
+}
+
+export const REQUIREMENTS: RequirementCard[] = [
+  {
+    os: "Windows",
+    items: [
+      "Windows 10 or 11, 64-bit (x86_64)",
+      "Installer (PDM-Setup-*.exe) or portable pdm-*.exe",
+      "Per-user install, no admin rights required",
+    ],
+  },
+  {
+    os: "Linux",
+    items: [
+      "x86_64, Wayland or X11 desktop",
+      "Single static binary — chmod +x and run",
+      "Tray needs a StatusNotifier/AppIndicator host",
+    ],
+  },
+  {
+    os: "macOS",
+    items: [
+      "macOS 15 or newer",
+      "Apple silicon (aarch64) or Intel (x86_64) builds",
+      "Unsigned build — right-click → Open on first launch if needed",
+    ],
+  },
+];
+
+export const FAQ: { q: string; a: string }[] = [
+  {
+    q: "Is PDM free?",
+    a: "Yes. PDM is free and open source under the MIT license — no account, no ads, no bundled offers. You download the installer or portable build from the official GitHub releases.",
+  },
+  {
+    q: "Which platforms does PDM support?",
+    a: "Windows 10/11 (64-bit), Linux (x86_64) and macOS 15 or newer (Apple silicon and Intel). Each download is a single native binary; there is nothing else to install.",
+  },
+  {
+    q: "How is PDM different from my browser or IDM?",
+    a: "Browsers download over a single connection; PDM opens up to 32 parallel connections per file, steals work from stalled segments, rotates across mirror servers, and detects stalled transfers automatically. Honest caveat: no download manager can beat your internet connection or a server's per-user speed cap — PDM wins where servers throttle per connection, segments stall, or mirrors exist.",
+  },
+  {
+    q: "Can PDM resume interrupted downloads?",
+    a: "Yes. Progress is saved continuously, so pausing, crashing or rebooting resumes byte-for-byte where the download stopped — provided the server supports resume (Range requests), which PDM checks automatically.",
+  },
+  {
+    q: "Does PDM work with Chrome, Edge or Firefox?",
+    a: "Yes. The bundled browser extension captures downloads into PDM, or you can right-click any link and choose “Download with PDM”. If PDM cannot take a download, the browser simply keeps it; if a captured download later fails in PDM, the extension restarts it in the browser automatically.",
+  },
+];

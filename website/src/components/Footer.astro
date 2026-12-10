@@ -1,0 +1,23 @@
+---
+import { SITE } from "../content/site";
+
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+---
+
+<footer>
+  <div class="wrap foot-in">
+    <span class="foot-brand">
+      <img src={`${base}icon.png`} alt="" />
+      <span><strong>{SITE.name}</strong> — {SITE.tagline}</span>
+    </span>
+    <span class="mono" id="foot-version"></span>
+    <span class="spacer"></span>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
+      <a href={SITE.repoUrl} target="_blank" rel="noopener">Source on GitHub</a>
+      <a href={SITE.releasesUrl} target="_blank" rel="noopener">Releases</a>
+      <span>MIT License</span>
+    </nav>
+  </div>
+</footer>

@@ -1,0 +1,19 @@
+---
+import { SHORTCUTS } from "../content/site";
+---
+
+<section id="shortcuts">
+  <div class="kicker reveal">02 — Shortcuts</div>
+  <h2 class="reveal">Keyboard shortcuts</h2>
+  <p class="section-sub reveal">Use <kbd>Ctrl</kbd> on Windows/Linux and <kbd>⌘</kbd> on macOS where shown.</p>
+  <table class="keys reveal">
+    {
+      SHORTCUTS.map((row) => (
+        <tr>
+          <td><kbd>{row.keys}</kbd></td>
+          <td>{row.action}</td>
+        </tr>
+      ))
+    }
+  </table>
+</section>
