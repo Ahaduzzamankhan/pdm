@@ -30,8 +30,8 @@
               <RegistryValue Root="HKCU" Key="Software\PDM" Name="InstallPath"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
               <!-- Profile folders need RemoveFile entries (ICE64). -->
-              <RemoveFile Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
-              <RemoveFile Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+              <RemoveFile Id="RemoveInstallFolder" Directory="INSTALLFOLDER" Name="*" On="uninstall" />
+              <RemoveFile Id="RemoveProgramsFolder" Directory="ProgramsFolder" Name="*" On="uninstall" />
             </Component>
           </Directory>
         </Directory>
