@@ -95,17 +95,11 @@ jobs:
           if [ "$suffix" = "windows-x86_64" ]; then
             cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
             cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host.exe"
-            cp "target/${{ matrix.target }}/release/pdm-installer.exe" "dist-assets/pdm-installer-$suffix.exe"
-            cp "target/${{ matrix.target }}/release/pdm-installer-ui.exe" "dist-assets/pdm-installer-ui-$suffix.exe"
           else
             cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
             chmod +x "dist-assets/pdm-$version-$suffix"
             cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host"
             chmod +x "dist-assets/pdm-native-host"
-            cp "target/${{ matrix.target }}/release/pdm-installer" "dist-assets/pdm-installer-$suffix"
-            chmod +x "dist-assets/pdm-installer-$suffix"
-            cp "target/${{ matrix.target }}/release/pdm-installer-ui" "dist-assets/pdm-installer-ui-$suffix"
-            chmod +x "dist-assets/pdm-installer-ui-$suffix"
           fi
       - name: Package Debian installer
         if: runner.os == 'Linux'
@@ -146,16 +140,14 @@ jobs:
           mkdir -p "$stage"
           cp "target/${{ matrix.target }}/release/pdm" "$stage/pdm"
           cp "target/${{ matrix.target }}/release/pdm-native-host" "$stage/pdm-native-host"
-          cp "target/${{ matrix.target }}/release/pdm-installer" "$stage/pdm-installer"
-          cp "target/${{ matrix.target }}/release/pdm-installer-ui" "$stage/pdm-installer-ui"
           cp installer/pdm.desktop "$stage/pdm.desktop"
           cp crates/pdm-app/assets/icons/icon.png "$stage/icon.png"
-          chmod +x "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm-installer" "$stage/pdm-installer-ui"
+          chmod +x "$stage/pdm" "$stage/pdm-native-host"
           ./target/release/pdm-packager manifest --stage "$stage" --out "dist-assets/pdm-installer-manifest-linux-x86_64.json" --version "$version" --os linux --arch x86_64
           ./target/release/pdm-packager verify --manifest "dist-assets/pdm-installer-manifest-linux-x86_64.json" --stage "$stage"
           tar --zstd -cf "dist-assets/pdm-$version-linux-x86_64.tar.zst" -C "$stage" .
           mkdir -p rpmbuild/BUILD rpmbuild/RPMS rpmbuild/SOURCES rpmbuild/SPECS rpmbuild/SRPMS
-          cp "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm-installer" "$stage/pdm-installer-ui" "$stage/pdm.desktop" "$stage/icon.png" rpmbuild/SOURCES/
+          cp "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm.desktop" "$stage/icon.png" rpmbuild/SOURCES/
           cp installer/linux/pdm.spec rpmbuild/SPECS/
           rpmbuild --define "_topdir $PWD/rpmbuild" --define "_version $version" -bb rpmbuild/SPECS/pdm.spec
           cp rpmbuild/RPMS/x86_64/*.rpm "dist-assets/pdm-$version-linux-x86_64.rpm"
@@ -172,10 +164,6 @@ jobs:
           chmod +x "$app/Contents/MacOS/pdm"
           cp "target/${{ matrix.target }}/release/pdm-native-host" "$app/Contents/MacOS/pdm-native-host"
           chmod +x "$app/Contents/MacOS/pdm-native-host"
-          cp "target/${{ matrix.target }}/release/pdm-installer" "$app/Contents/MacOS/pdm-installer"
-          chmod +x "$app/Contents/MacOS/pdm-installer"
-          cp "target/${{ matrix.target }}/release/pdm-installer-ui" "$app/Contents/MacOS/pdm-installer-ui"
-          chmod +x "$app/Contents/MacOS/pdm-installer-ui"
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -403,9 +391,7 @@ jobs:
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
           cp "artifacts/pdm-$version-linux-x86_64" AppDir/usr/bin/pdm
           cp artifacts/pdm-native-host AppDir/usr/bin/pdm-native-host
-          cp artifacts/pdm-installer-linux-x86_64 AppDir/usr/bin/pdm-installer
-          cp artifacts/pdm-installer-ui-linux-x86_64 AppDir/usr/bin/pdm-installer-ui
-          chmod +x AppDir/usr/bin/pdm AppDir/usr/bin/pdm-native-host AppDir/usr/bin/pdm-installer AppDir/usr/bin/pdm-installer-ui
+          chmod +x AppDir/usr/bin/pdm AppDir/usr/bin/pdm-native-host
           cp installer/pdm.desktop AppDir/usr/share/applications/pdm.desktop
           cp crates/pdm-app/assets/icons/icon.png AppDir/usr/share/icons/hicolor/512x512/apps/pdm.png
           cp crates/pdm-app/assets/icons/icon.png AppDir/pdm.png
@@ -448,8 +434,6 @@ jobs:
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           lipo -create "artifacts/arm64/pdm-$version-macos-aarch64" "artifacts/x86_64/pdm-$version-macos-x86_64" -output "$app/Contents/MacOS/pdm"
           lipo -create artifacts/arm64/pdm-native-host artifacts/x86_64/pdm-native-host -output "$app/Contents/MacOS/pdm-native-host"
-          lipo -create artifacts/arm64/pdm-installer-macos-aarch64 artifacts/x86_64/pdm-installer-macos-x86_64 -output "$app/Contents/MacOS/pdm-installer"
-          lipo -create artifacts/arm64/pdm-installer-ui-macos-aarch64 artifacts/x86_64/pdm-installer-ui-macos-x86_64 -output "$app/Contents/MacOS/pdm-installer-ui"
           chmod +x "$app/Contents/MacOS"/*
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
