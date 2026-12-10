@@ -185,6 +185,8 @@ pub enum UiEvent {
     ShowWindow,
     /// Quit the application (tray menu).
     QuitApp,
+    /// Toggle the custom tray popup window (tray left-click).
+    TrayPopupToggle,
 }
 
 /// Spawn the background service thread. Returns immediately.

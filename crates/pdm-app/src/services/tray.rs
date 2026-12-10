@@ -67,7 +67,7 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
 
     match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("PDM")
+        .with_tooltip("PDM — Public Download Manager")
         .with_icon(icon)
         .build()
     {
@@ -120,7 +120,7 @@ pub fn spawn_event_forwarder(cmd_tx: Sender<Command>, ui_tx: Sender<UiEvent>) {
                     ..
                 }) = tray_receiver.try_recv()
                 {
-                    let _ = ui_tx.send(UiEvent::ShowWindow);
+                    let _ = ui_tx.send(UiEvent::TrayPopupToggle);
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
