@@ -1,0 +1,53 @@
+---
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const STEPS = [
+  {
+    title: "Chrome, Edge & Brave",
+    items: [
+      "Unzip the download anywhere, e.g. Documents\\pdm-extension",
+      "Open chrome://extensions (edge://extensions / brave://extensions)",
+      "Turn on Developer mode → Load unpacked → pick the unzipped folder",
+    ],
+  },
+  {
+    title: "Firefox",
+    items: [
+      "Unzip the download anywhere",
+      "Open about:debugging → This Firefox",
+      "Load Temporary Add-on… → choose manifest.json inside the folder",
+    ],
+  },
+];
+---
+
+<section id="extension">
+  <div class="kicker reveal">06 — Browser extension</div>
+  <h2 class="reveal">Send downloads straight to PDM</h2>
+  <p class="section-sub reveal">
+    Prefer loading the extension yourself? Download the zip, unzip it, and load
+    it unpacked — two minutes, no store account needed. PDM registers its
+    native host automatically the first time it runs, so capture starts as soon
+    as the extension is loaded. If PDM ever fails to take a download, your
+    browser simply keeps it.
+  </p>
+  <div class="downloads reveal" style="justify-content:flex-start;margin:0 0 26px">
+    <a class="dl-btn primary big" href={`${base}pdm-extension.zip`}>
+      <span><span>Get the extension</span><span class="os">.zip · Chrome · Edge · Brave · Firefox</span></span>
+    </a>
+  </div>
+  <div class="reqs">
+    {
+      STEPS.map((card) => (
+        <div class="card reveal">
+          <h3>{card.title}</h3>
+          <ul>
+            {card.items.map((item) => (
+              <li>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+</section>
