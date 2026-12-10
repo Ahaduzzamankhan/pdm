@@ -24,7 +24,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     theme::ThemeMode,
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+    ActiveTheme as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
