@@ -75,3 +75,39 @@ jobs:
           target: x86_64-pc-windows-msvc
       - name: Check installer UI
         run: cargo check --locked -p installer-ui --target x86_64-pc-windows-msvc --all-targets
+
+  smoke:
+    name: Installer smoke (install, verify, uninstall)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Build installer tools
+        run: cargo build --locked --release -p installer-packager -p installer-runtime
+      - name: Smoke test installer runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/payload"
+          target="$RUNNER_TEMP/pdm-installed"
+          user_data="$RUNNER_TEMP/pdm-user-data"
+          mkdir -p "$stage/share" "$user_data"
+          cp target/release/pdm-packager "$stage/pdm"
+          cp target/release/pdm-packager "$stage/pdm-native-host"
+          printf 'docs\n' > "$stage/share/doc.txt"
+          printf 'history' > "$user_data/pdm.db"
+          ./target/release/pdm-packager manifest --stage "$stage" --out "$RUNNER_TEMP/installer-manifest.json" --version 0.0.0-ci --os linux --arch x86_64
+          ./target/release/pdm-packager verify --manifest "$RUNNER_TEMP/installer-manifest.json" --stage "$stage"
+          ./target/release/pdm-installer install --manifest "$RUNNER_TEMP/installer-manifest.json" --payload "$stage" --dir "$target" --no-shortcuts --no-register
+          test -f "$target/pdm"
+          test -f "$target/pdm-native-host"
+          test -f "$target/share/doc.txt"
+          test -f "$target/uninstall-record.json"
+          ./target/release/pdm-packager verify --manifest "$RUNNER_TEMP/installer-manifest.json" --stage "$target"
+          ./target/release/pdm-installer uninstall --record "$target/uninstall-record.json"
+          test ! -e "$target/pdm"
+          test ! -e "$target/pdm-native-host"
+          test -f "$user_data/pdm.db"
+          echo "installer smoke OK: program removed, user data preserved"
