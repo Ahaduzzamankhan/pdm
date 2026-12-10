@@ -76,12 +76,11 @@ impl AppSession {
         // (8 per file / 24 total) move to the faster 32/64 defaults unless
         // the user has already seen this migration. A marker key prevents
         // re-bumping values the user deliberately sets back.
-        let migrated: Option<String> = sqlx::query_scalar(
-            "SELECT value FROM settings WHERE key = 'speed_defaults_v2'",
-        )
-        .fetch_optional(&db)
-        .await
-        .unwrap_or_default();
+        let migrated: Option<String> =
+            sqlx::query_scalar("SELECT value FROM settings WHERE key = 'speed_defaults_v2'")
+                .fetch_optional(&db)
+                .await
+                .unwrap_or_default();
         if migrated.is_none() {
             if settings.max_connections == 8 {
                 settings.max_connections = 32;

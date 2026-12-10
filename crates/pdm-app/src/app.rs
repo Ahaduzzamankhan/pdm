@@ -446,7 +446,7 @@ impl PdmApp {
             let weak = cx.entity().downgrade();
             window.on_window_should_close(cx, move |window, cx| {
                 let active = weak
-                    .upgrade(cx)
+                    .upgrade()
                     .is_some_and(|entity| entity.read(cx).has_active_downloads());
                 if active {
                     window.minimize_window();
@@ -1135,7 +1135,6 @@ impl PdmApp {
         input.update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
     }
-
 
     fn pause_selection(&mut self, cx: &mut Context<Self>) {
         let ids = self.effective_selection();
