@@ -231,6 +231,7 @@ mod tests {
             queued: false,
             segments: Vec::new(),
             mirrors: Vec::new(),
+            speed_limit: None,
         };
         assert!(matches_search(&item, ""));
         assert!(matches_search(&item, "ubuntu"));
