@@ -244,6 +244,75 @@ h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -.01em; }
   border: 1px solid var(--border);
   display: grid; place-items: center; color: var(--primary); margin-bottom: 14px;
 }
+/* ---------- feature showcase: scroll-driven pinned cards ----------
+   Default (no JS / reduced motion): plain stacked list, all visible.
+   .on (JS, motion OK): tall track + sticky stage; scroll progress drives
+   opacity/translate/scale crossfades so one card is primary at a time. */
+.feat-showcase { --seg: 85vh; }
+.feat-track { height: auto; }
+.feat-stage { display: flex; flex-direction: column; gap: 12px; }
+.feat-slide {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 24px;
+}
+.feat-slide-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.feat-slide-head .icon {
+  width: 38px; height: 38px; border-radius: 6px; background: var(--accent);
+  border: 1px solid var(--border);
+  display: grid; place-items: center; color: var(--primary);
+}
+.feat-count { color: var(--muted); font-size: 12px; font-weight: 700; opacity: .8; }
+.feat-slide h3 { margin: 0 0 8px; font-size: 21px; }
+.feat-slide p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; }
+.feat-dots { display: none; }
+
+.feat-showcase.on .feat-track { height: calc(var(--n) * var(--seg)); }
+.feat-showcase.on .feat-stage {
+  position: sticky; top: 72px;
+  height: calc(100vh - 88px);
+  display: grid; place-items: center;
+}
+.feat-showcase.on .feat-slide {
+  position: absolute;
+  width: min(720px, calc(100% - 24px));
+  opacity: 0; visibility: hidden;
+  will-change: transform, opacity;
+  box-shadow: 0 24px 60px var(--shadow);
+}
+.feat-showcase.on .feat-dots {
+  display: flex; gap: 2px;
+  position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+}
+.feat-dot {
+  background: none; border: none; padding: 8px 3px; cursor: pointer;
+  display: grid; place-items: center;
+}
+.feat-dot span { display: block; width: 18px; height: 3px; border-radius: 2px; background: var(--border); transition: width .25s ease, background .25s ease; }
+.feat-dot.active span { width: 30px; background: var(--primary); }
+.feat-dot:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* mini UI visuals inside showcase cards (decorative mocks) */
+.fv {
+  border: 1px solid var(--border); border-radius: 6px; background: var(--sidebar);
+  padding: 14px; display: flex; flex-direction: column; gap: 9px;
+}
+.fv-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+.fv-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.fv-bar i { display: block; height: 100%; background: var(--primary); }
+.fv-seg { display: flex; gap: 4px; }
+.fv-seg i { flex: 1; height: 11px; border-radius: 2px; background: var(--border); }
+.fv-seg i.on { background: var(--primary); }
+.fv-seg i.done { background: var(--success); }
+.fv-chip {
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  color: var(--text); font-size: 11px; padding: 2px 8px; white-space: nowrap;
+}
+.fv-chip.ok { color: var(--success); border-color: var(--success); }
+.fv-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--primary); flex: none; }
+.fv-dot.mut { background: var(--muted); }
+.fv-dot.ok { background: var(--success); }
+.fv-dot.warn { background: var(--warning); }
 .card h3 { margin: 0 0 6px; font-size: 15.5px; }
 .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
 kbd {
@@ -332,6 +401,12 @@ footer {
   table.compare { font-size: 12px; }
   .compare th, .compare td { padding: 8px 10px; }
   footer { margin-top: 64px; }
+  /* showcase: shorter scroll segments, tighter cards on small screens */
+  .feat-showcase { --seg: 78vh; }
+  .feat-slide { padding: 18px; }
+  .feat-slide h3 { font-size: 18px; }
+  .feat-slide p { font-size: 13.5px; margin-bottom: 14px; }
+  .fv { padding: 10px; }
 }
 @media (max-width: 420px) {
   .version-chip { display: none; }

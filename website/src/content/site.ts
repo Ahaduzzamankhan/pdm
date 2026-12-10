@@ -33,7 +33,15 @@ export interface Feature {
   body: string;
   /** Inner SVG markup (paths/circles), stroke-based 24x24 line icon. */
   icon: string;
+  /** Small flat UI mock shown on the showcase card (decorative). */
+  visual: string;
 }
+
+/** Segment-map mock: done/on/pending blocks. */
+const segBar = (done: number, on: number, total = 12): string =>
+  '<i class="done"></i>'.repeat(done) +
+  '<i class="on"></i>'.repeat(on) +
+  '<i></i>'.repeat(Math.max(0, total - done - on));
 
 const DOWNLOAD_ICON =
   '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>';
@@ -57,51 +65,61 @@ export const FEATURES: Feature[] = [
   {
     title: "Multi-connection engine",
     icon: DOWNLOAD_ICON,
+    visual: `<div class="fv-row"><span class="grow">ubuntu-24.04.iso · 32 connections</span><span class="fv-chip">18.4 MB/s</span></div><div class="fv-seg">${segBar(5, 4)}</div><div class="fv-row"><span>idle workers steal stalled tails</span></div>`,
     body: "Up to 32 parallel connections per file (64 shared across downloads), split into small segments that workers claim dynamically. When one segment crawls, idle workers steal its remaining tail instead of waiting — the download never ends parked on a single slow range. Servers without ranges get a single safe stream.",
   },
   {
     title: "Resume after anything",
     icon: REFRESH_ICON,
+    visual: `<div class="fv-row"><span class="grow">rust-1.100.msi</span><span class="fv-chip ok">checkpoint saved</span></div><div class="fv-bar"><i style="width:64%"></i></div><div class="fv-row"><span>pause, crash or reboot — resume picks up exactly here</span></div>`,
     body: "Progress is checkpointed to SQLite with a full segment map. Pause, crash, or reboot — resume picks up byte-exactly where it left off, and partial data never masquerades as a finished file.",
   },
   {
     title: "Queue, schedule, budget",
     icon: LAYERS_ICON,
+    visual: `<div class="fv-row"><span class="fv-dot"></span><span class="grow">downloading — 2 of 3 slots busy</span></div><div class="fv-row"><span class="fv-dot mut"></span><span class="grow">queued · starts 14:00</span><span class="fv-chip">budget 64</span></div>`,
     body: "A concurrency-limited queue with scheduled start times and a shared connection budget, so parallel downloads never oversubscribe your network.",
   },
   {
     title: "Mirror-aware downloads",
     icon: COMPASS_ICON,
+    visual: `<div class="fv-row"><span class="grow">mirror-1.example</span><span>12 MB/s</span></div><div class="fv-row"><span class="grow">mirror-2.example</span><span class="fv-chip ok">least loaded · 18 MB/s</span></div><div class="fv-row"><span class="grow">mirror-3.example</span><span>9 MB/s</span></div>`,
     body: "Host the same file on several servers? Add mirror URLs and PDM verifies each one (size + ETag) before rotating segment requests to the least-loaded mirror — a throttled primary stops being the bottleneck.",
   },
   {
     title: "Stall watchdog & adaptive workers",
     icon: ZAP_ICON,
+    visual: `<div class="fv-row"><span class="fv-dot ok"></span><span class="grow">segment 12 · flowing</span></div><div class="fv-row"><span class="fv-dot warn"></span><span class="grow">segment 7 · silent 10s — dropped, retrying via mirror 2</span></div>`,
     body: "Any connection silent for 10 seconds is dropped and its remainder retried — possibly from another mirror. The worker pool also hill-climbs: it adds workers while throughput improves and backs off when the server pushes back.",
   },
   {
     title: "Speed limit & retries",
     icon: COMPASS_ICON,
+    visual: `<div class="fv-bar"><i style="width:38%"></i></div><div class="fv-row"><span class="grow">global cap</span><span class="fv-chip">12.0 MB/s · shared bucket</span></div><div class="fv-row"><span>429/503 → Retry-After respected, backoff with jitter</span></div>`,
     body: "Optional global speed limit with a shared token bucket, exponential backoff with jitter for transient errors, and Retry-After handling for HTTP 429/503.",
   },
   {
     title: "Verified & safe files",
     icon: SHIELD_ICON,
+    visual: `<div class="fv-row"><span class="fv-chip ok">SHA-256 ok</span><span class="grow">sidecar verified after completion</span></div><div class="fv-row"><span class="fv-chip ok">ranges checked</span><span class="grow">length verified before finish · never silently overwrites</span></div>`,
     body: "Strict range validation, content-length checks before finishing, and PDM never overwrites an existing file silently — a free name is chosen instead.",
   },
   {
     title: "Tray resident",
     icon: TRAY_ICON,
+    visual: `<div class="fv-row"><span class="grow">PDM tray — 27.5 MB/s · 2 active · 1 queued</span></div><div class="fv-row"><span class="fv-chip">Pause all</span><span class="fv-chip">Show PDM</span><span class="fv-chip">Quit PDM</span></div><div class="fv-row"><span>close the window — downloads keep running</span></div>`,
     body: "Close the window and PDM stays in the system tray with live stats and pause/resume controls in its menu — downloads keep running while you work.",
   },
   {
     title: "Automatic updates",
     icon: UPDATE_ICON,
+    visual: `<div class="fv-row"><span class="fv-chip ok">v0.2.1 — SHA-256 verified</span></div><div class="fv-row"><span class="grow">checks GitHub Releases daily</span><span>never auto-installs</span></div>`,
     body: "PDM checks GitHub Releases on startup (daily cache, never auto-installs). Updates are SHA-256 verified — and signature-verified when the release is signed — before anything is installed.",
   },
   {
     title: "Keyboard-first",
     icon: KEYBOARD_ICON,
+    visual: `<div class="fv-row"><span><kbd>Ctrl+N</kbd> add</span><span><kbd>Ctrl+F</kbd> search</span><span><kbd>Ctrl+P</kbd> pause</span></div><div class="fv-row"><span>search, filters, sorting and multi-select built in</span></div>`,
     body: "Add, search, pause, remove and inspect without touching the mouse. Search, filters, sorting and multi-select with range selection are built in.",
   },
 ];

@@ -5,21 +5,46 @@ import { FEATURES } from "../content/site";
 <section id="features">
   <div class="kicker reveal">01 — Features</div>
   <h2 class="reveal">Built for real downloads</h2>
-  <p class="section-sub reveal">Everything runs locally in a native Rust engine — no browser frame, no tracking, no account.</p>
-  <div class="grid">
-    {
-      FEATURES.map((feature, i) => (
-        <div class="card reveal">
-          <span class="idx">{String(i + 1).padStart(2, "0")}</span>
-          <div class="icon">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <Fragment set:html={feature.icon} />
-            </svg>
-          </div>
-          <h3>{feature.title}</h3>
-          <p>{feature.body}</p>
+  <p class="section-sub reveal">Everything runs locally in a native Rust engine — no browser frame, no tracking, no account. Keep scrolling to walk through them.</p>
+  <div class="feat-showcase" id="feat-showcase">
+    <div class="feat-track" style={`--n:${FEATURES.length}`}>
+      <div class="feat-stage">
+        {
+          FEATURES.map((feature, i) => (
+            <article class="feat-slide">
+              <div class="feat-slide-head">
+                <div class="icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <Fragment set:html={feature.icon} />
+                  </svg>
+                </div>
+                <span class="feat-count">
+                  {String(i + 1).padStart(2, "0")} / {String(FEATURES.length).padStart(2, "0")}
+                </span>
+              </div>
+              <h3>{feature.title}</h3>
+              <p>{feature.body}</p>
+              <div class="fv" aria-hidden="true">
+                <Fragment set:html={feature.visual} />
+              </div>
+            </article>
+          ))
+        }
+        <div class="feat-dots">
+          {
+            FEATURES.map((feature, i) => (
+              <button
+                type="button"
+                class="feat-dot"
+                data-index={i}
+                aria-label={`Show feature: ${feature.title}`}
+              >
+                <span />
+              </button>
+            ))
+          }
         </div>
-      ))
-    }
+      </div>
+    </div>
   </div>
 </section>

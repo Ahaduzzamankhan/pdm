@@ -291,3 +291,71 @@ if ("IntersectionObserver" in window) {
 } else {
   for (const el of revealEls) el.classList.add("in");
 }
+
+// ------------------------------------------------- feature showcase
+// Scroll-driven pinned sequence: the sticky stage shows one primary card
+// at a time; scroll progress interpolates opacity / translateY / scale
+// between neighbouring cards — smooth in both directions, tied to scroll
+// position (no slideshow timing). Skipped under reduced-motion, where the
+// section falls back to a plain stacked list (see global.css).
+const showcase = document.getElementById("feat-showcase");
+if (
+  showcase &&
+  !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+) {
+  const track = showcase.querySelector<HTMLElement>(".feat-track");
+  const slides = Array.from(
+    showcase.querySelectorAll<HTMLElement>(".feat-slide"),
+  );
+  const dots = Array.from(
+    showcase.querySelectorAll<HTMLButtonElement>(".feat-dot"),
+  );
+  if (track && slides.length > 1) {
+    showcase.classList.add("on");
+    const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+    let ticking = false;
+    let activeDot = -1;
+    const render = () => {
+      ticking = false;
+      const total = track.offsetHeight - window.innerHeight;
+      const p =
+        total > 0
+          ? clamp01(-track.getBoundingClientRect().top / total)
+          : 0;
+      const seg = p * (slides.length - 1);
+      slides.forEach((slide, i) => {
+        // Sharpened proximity: full opacity near the segment centre, short
+        // crossfade right at each boundary (less ghost overlap).
+        const near = clamp01((1 - Math.abs(seg - i) - 0.12) / 0.76);
+        const eased = near * near * (3 - 2 * near);
+        const ty = Math.max(-1, Math.min(1, seg - i)) * -26;
+        slide.style.opacity = String(eased);
+        slide.style.transform = `translateY(${ty.toFixed(1)}px) scale(${(0.965 + 0.035 * eased).toFixed(3)})`;
+        slide.style.visibility = eased > 0.02 ? "visible" : "hidden";
+      });
+      const idx = Math.round(seg);
+      if (idx !== activeDot) {
+        activeDot = idx;
+        dots.forEach((dot, i) => dot.classList.toggle("active", i === idx));
+      }
+    };
+    const onScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(render);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    for (const dot of dots) {
+      dot.addEventListener("click", () => {
+        const i = Number(dot.dataset.index ?? 0);
+        const total = track.offsetHeight - window.innerHeight;
+        const trackTop = track.getBoundingClientRect().top + window.scrollY;
+        const y = trackTop + (total * i) / (slides.length - 1);
+        window.scrollTo({ top: y, behavior: "smooth" });
+      });
+    }
+    render();
+  }
+}
