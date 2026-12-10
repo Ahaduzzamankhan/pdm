@@ -92,9 +92,12 @@ jobs:
           suffix="${{ matrix.asset_suffix }}"
           if [ "$suffix" = "windows-x86_64" ]; then
             cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
+            cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host.exe"
           else
             cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
             chmod +x "dist-assets/pdm-$version-$suffix"
+            cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host"
+            chmod +x "dist-assets/pdm-native-host"
           fi
       - name: Package Debian installer
         if: runner.os == 'Linux'
@@ -106,6 +109,8 @@ jobs:
             "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/pdm"
           cp "target/${{ matrix.target }}/release/pdm" "$root/usr/bin/pdm"
           chmod 755 "$root/usr/bin/pdm"
+          cp "target/${{ matrix.target }}/release/pdm-native-host" "$root/usr/bin/pdm-native-host"
+          chmod 755 "$root/usr/bin/pdm-native-host"
           cp installer/pdm.desktop "$root/usr/share/applications/pdm.desktop"
           cp crates/pdm-app/assets/icons/icon.png "$root/usr/share/icons/hicolor/256x256/apps/pdm.png"
           cp LICENSE "$root/usr/share/doc/pdm/copyright"
@@ -133,6 +138,8 @@ jobs:
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp "target/${{ matrix.target }}/release/pdm" "$app/Contents/MacOS/pdm"
           chmod +x "$app/Contents/MacOS/pdm"
+          cp "target/${{ matrix.target }}/release/pdm-native-host" "$app/Contents/MacOS/pdm-native-host"
+          chmod +x "$app/Contents/MacOS/pdm-native-host"
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -170,6 +177,7 @@ jobs:
           # The .iss expects the conventional target/release layout.
           New-Item -ItemType Directory -Force -Path target\release | Out-Null
           Copy-Item target\${{ matrix.target }}\release\pdm.exe target\release\pdm.exe -Force
+          Copy-Item target\${{ matrix.target }}\release\pdm-native-host.exe target\release\pdm-native-host.exe -Force
           New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
           ISCC.exe /DAppVersion=${{ steps.version.outputs.version }} /Odist-installer installer\pdm.iss
           $setup = Get-ChildItem dist-installer\*.exe | Select-Object -First 1

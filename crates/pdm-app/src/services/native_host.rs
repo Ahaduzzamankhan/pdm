@@ -98,11 +98,31 @@ fn gui_running() -> bool {
     }
 }
 
+/// Path of the dedicated native-host binary sitting next to this exe.
+/// Browsers launch it directly with no arguments, so it cannot be the
+/// GUI binary (which would need a `--native-host` flag Chrome never sends).
+fn host_exe_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let name = if cfg!(windows) {
+        "pdm-native-host.exe"
+    } else {
+        "pdm-native-host"
+    };
+    Some(exe.with_file_name(name))
+}
+
+/// Path of the GUI binary sitting next to this exe.
+fn gui_exe_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let name = if cfg!(windows) { "pdm.exe" } else { "pdm" };
+    Some(exe.with_file_name(name))
+}
+
 fn ensure_gui_running() {
     if gui_running() {
         return;
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = gui_exe_path() {
         let _ = std::process::Command::new(exe).spawn();
     }
 }
@@ -179,7 +199,12 @@ fn native_host_manifest(exe: &std::path::Path) -> String {
 /// installed browsers. Returns a human-readable summary of what was
 /// written (shown as a toast in Settings).
 pub fn install_native_host() -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    let exe = host_exe_path()
+        .filter(|path| path.exists())
+        .ok_or_else(|| {
+            "pdm-native-host binary not found next to pdm; reinstall PDM so both binaries are present"
+                .to_string()
+        })?;
     let manifest = native_host_manifest(&exe);
     let mut notes: Vec<String> = Vec::new();
 

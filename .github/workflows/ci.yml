@@ -101,6 +101,9 @@ jobs:
         run: |
           mkdir -p dist
           cp "target/release/${{ matrix.binary }}" dist/
+          host="pdm-native-host"
+          if [ "${{ matrix.binary }}" = "pdm.exe" ]; then host="pdm-native-host.exe"; fi
+          cp "target/release/$host" dist/ 2>/dev/null || true
           cp LICENSE dist/ 2>/dev/null || true
           cp README.md dist/ 2>/dev/null || true
       - name: Upload release artifact
