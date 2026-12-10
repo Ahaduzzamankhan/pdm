@@ -389,13 +389,27 @@ pub fn run_native_host() -> i32 {
     }
 }
 
-fn native_host_manifest(exe: &std::path::Path) -> String {
+/// Manifest for Chromium-family browsers. They reject a manifest that also
+/// carries Firefox's `allowed_extensions` key, so each family gets its own
+/// file.
+fn chromium_manifest(exe: &std::path::Path) -> String {
     serde_json::json!({
         "name": HOST_NAME,
         "description": "PDM download capture host",
         "path": exe.display().to_string(),
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{EXTENSION_ID}/")],
+    })
+    .to_string()
+}
+
+/// Manifest for Firefox (uses `allowed_extensions`, not `allowed_origins`).
+fn firefox_manifest(exe: &std::path::Path) -> String {
+    serde_json::json!({
+        "name": HOST_NAME,
+        "description": "PDM download capture host",
+        "path": exe.display().to_string(),
+        "type": "stdio",
         "allowed_extensions": [FIREFOX_EXTENSION_ID],
     })
     .to_string()
@@ -411,7 +425,8 @@ pub fn install_native_host() -> Result<String, String> {
             "pdm-native-host binary not found next to pdm; reinstall PDM so both binaries are present"
                 .to_string()
         })?;
-    let manifest = native_host_manifest(&exe);
+    let chromium = chromium_manifest(&exe);
+    let firefox = firefox_manifest(&exe);
     let mut notes: Vec<String> = Vec::new();
     if let Ok(dir) = ensure_embedded_extension() {
         notes.push(format!("Extension files: {}", dir.display()));
@@ -425,22 +440,32 @@ pub fn install_native_host() -> Result<String, String> {
         let host_dir = dir.join("native-host");
         std::fs::create_dir_all(&host_dir).map_err(|err| err.to_string())?;
         let manifest_path = host_dir.join("app.pdm.desktop.json");
-        std::fs::write(&manifest_path, &manifest).map_err(|err| err.to_string())?;
+        let firefox_path = host_dir.join("app.pdm.desktop.firefox.json");
+        std::fs::write(&manifest_path, &chromium).map_err(|err| err.to_string())?;
+        std::fs::write(&firefox_path, &firefox).map_err(|err| err.to_string())?;
         let keys = [
             (
                 "Chrome",
                 r"HKCU\Software\Google\Chrome\NativeMessagingHosts\app.pdm.desktop",
+                &manifest_path,
             ),
             (
                 "Edge",
                 r"HKCU\Software\Microsoft\Edge\NativeMessagingHosts\app.pdm.desktop",
+                &manifest_path,
+            ),
+            (
+                "Brave",
+                r"HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\app.pdm.desktop",
+                &manifest_path,
             ),
             (
                 "Firefox",
                 r"HKCU\Software\Mozilla\NativeMessagingHosts\app.pdm.desktop",
+                &firefox_path,
             ),
         ];
-        for (browser, key) in keys {
+        for (browser, key, path) in keys {
             let status = quiet_command("reg")
                 .args([
                     "add",
@@ -449,7 +474,7 @@ pub fn install_native_host() -> Result<String, String> {
                     "/t",
                     "REG_SZ",
                     "/d",
-                    &manifest_path.display().to_string(),
+                    &path.display().to_string(),
                     "/f",
                 ])
                 .status();
@@ -466,36 +491,48 @@ pub fn install_native_host() -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
         let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_string())?;
-        let targets = [
+        let chromium_targets = [
             ".config/google-chrome/NativeMessagingHosts",
             ".config/chromium/NativeMessagingHosts",
-            ".mozilla/native-messaging-hosts",
+            ".config/microsoft-edge/NativeMessagingHosts",
+            ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts",
         ];
-        for relative in targets {
+        for relative in chromium_targets {
             let dir = PathBuf::from(&home).join(relative);
             std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
             let path = dir.join("app.pdm.desktop.json");
-            std::fs::write(&path, &manifest).map_err(|err| err.to_string())?;
+            std::fs::write(&path, &chromium).map_err(|err| err.to_string())?;
             notes.push(format!("Wrote {}", path.display()));
         }
+        let firefox_dir = PathBuf::from(&home).join(".mozilla/native-messaging-hosts");
+        std::fs::create_dir_all(&firefox_dir).map_err(|err| err.to_string())?;
+        let firefox_path = firefox_dir.join("app.pdm.desktop.json");
+        std::fs::write(&firefox_path, &firefox).map_err(|err| err.to_string())?;
+        notes.push(format!("Wrote {}", firefox_path.display()));
     }
 
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_string())?;
         let base = PathBuf::from(&home).join("Library/Application Support");
-        let targets = [
+        let chromium_targets = [
             "Google/Chrome/NativeMessagingHosts",
             "Chromium/NativeMessagingHosts",
-            "Mozilla/NativeMessagingHosts",
+            "Microsoft Edge/NativeMessagingHosts",
+            "BraveSoftware/Brave-Browser/NativeMessagingHosts",
         ];
-        for relative in targets {
+        for relative in chromium_targets {
             let dir = base.join(relative);
             std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
             let path = dir.join("app.pdm.desktop.json");
-            std::fs::write(&path, &manifest).map_err(|err| err.to_string())?;
+            std::fs::write(&path, &chromium).map_err(|err| err.to_string())?;
             notes.push(format!("Wrote {}", path.display()));
         }
+        let firefox_dir = base.join("Mozilla/NativeMessagingHosts");
+        std::fs::create_dir_all(&firefox_dir).map_err(|err| err.to_string())?;
+        let firefox_path = firefox_dir.join("app.pdm.desktop.json");
+        std::fs::write(&firefox_path, &firefox).map_err(|err| err.to_string())?;
+        notes.push(format!("Wrote {}", firefox_path.display()));
     }
 
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]

@@ -73,7 +73,7 @@ jobs:
         shell: bash
         run: |
           version="${TAG#v}"
-          cargo_ver=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c "import json,sys; print(json.load(sys.stdin)['packages'][0]['version'])")
+          cargo_ver=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c "import json,sys; pkgs=json.load(sys.stdin)['packages']; print(next(p['version'] for p in pkgs if p['name']=='pdm-app'))")
           echo "tag version: $version (cargo: $cargo_ver)"
           if [ "$version" != "$cargo_ver" ]; then
             echo "::error::Tag $TAG does not match Cargo version $cargo_ver"
@@ -94,14 +94,14 @@ jobs:
           suffix="${{ matrix.asset_suffix }}"
           if [ "$suffix" = "windows-x86_64" ]; then
             cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
-            cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host.exe"
+            cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host-$suffix.exe"
             cp "target/${{ matrix.target }}/release/pdm-installer.exe" "dist-assets/pdm-installer-$suffix.exe"
             cp "target/${{ matrix.target }}/release/pdm-installer-ui.exe" "dist-assets/pdm-installer-ui-$suffix.exe"
           else
             cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
             chmod +x "dist-assets/pdm-$version-$suffix"
-            cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host"
-            chmod +x "dist-assets/pdm-native-host"
+            cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host-$suffix"
+            chmod +x "dist-assets/pdm-native-host-$suffix"
             cp "target/${{ matrix.target }}/release/pdm-installer" "dist-assets/pdm-installer-$suffix"
             chmod +x "dist-assets/pdm-installer-$suffix"
             cp "target/${{ matrix.target }}/release/pdm-installer-ui" "dist-assets/pdm-installer-ui-$suffix"
@@ -236,22 +236,35 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $version = "${{ steps.version.outputs.version }}"
+          $release = "target\${{ matrix.target }}\release"
           $stage = "stage-win"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
-          Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
-          Copy-Item "target\${{ matrix.target }}\release\pdm-installer.exe" "$stage\pdm-installer.exe"
-          Copy-Item "target\${{ matrix.target }}\release\pdm-installer-ui.exe" "$stage\pdm-installer-ui.exe"
+          Copy-Item "$release\pdm.exe" "$stage\pdm.exe"
+          Copy-Item "$release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          Copy-Item "$release\pdm-installer.exe" "$stage\pdm-installer.exe"
+          Copy-Item "$release\pdm-installer-ui.exe" "$stage\pdm-installer-ui.exe"
           Copy-Item README.md "$stage\README.md"
           Copy-Item LICENSE "$stage\LICENSE"
-          & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-windows-x86_64.json" --version $version --os windows --arch x86_64
-          & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-windows-x86_64.json" --stage $stage
+          $manifest = "dist-assets\pdm-installer-manifest-windows-x86_64.json"
+          & "$release\pdm-packager.exe" manifest --stage $stage --out $manifest --version $version --os windows --arch x86_64
+          if ($LASTEXITCODE -ne 0) { throw "pdm-packager manifest failed with exit code $LASTEXITCODE" }
+          & "$release\pdm-packager.exe" verify --manifest $manifest --stage $stage
+          if ($LASTEXITCODE -ne 0) { throw "pdm-packager verify failed with exit code $LASTEXITCODE" }
           Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-windows-x86_64-portable.zip" -Force
-          choco install wixtoolset -y --no-progress --ignore-checksums
-          $env:PATH += ";C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          candle.exe -arch x64 "-dVersion=$version" "-dSourceDir=$stage" installer\windows\pdm.wxs -out pdm.wixobj
-          light.exe -o "dist-assets\pdm-$version-windows-x86_64.msi" pdm.wixobj
+          # WiX v3 is fetched directly: the Chocolatey package name and its
+          # install path change between images, which broke this step before.
+          $wix = Join-Path $env:RUNNER_TEMP "wix314"
+          New-Item -ItemType Directory -Force -Path $wix | Out-Null
+          $wixZip = Join-Path $env:RUNNER_TEMP "wix314.zip"
+          Invoke-WebRequest -Uri "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip" -OutFile $wixZip
+          Expand-Archive -Path $wixZip -DestinationPath $wix -Force
+          & (Join-Path $wix "candle.exe") -arch x64 "-dVersion=$version" "-dSourceDir=$stage" "installer\windows\pdm.wxs" -out pdm.wixobj
+          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
+          & (Join-Path $wix "light.exe") -o "dist-assets\pdm-$version-windows-x86_64.msi" pdm.wixobj
+          if ($LASTEXITCODE -ne 0) { throw "light failed with exit code $LASTEXITCODE" }
+          Get-ChildItem dist-assets | Select-Object Name,Length
       - name: Upload assets
         uses: actions/upload-artifact@v4
         with:
@@ -404,7 +417,7 @@ jobs:
           chmod +x tools/linuxdeploy-x86_64.AppImage tools/linuxdeploy-plugin-appimage-x86_64.AppImage
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
           cp "artifacts/pdm-$version-linux-x86_64" AppDir/usr/bin/pdm
-          cp artifacts/pdm-native-host AppDir/usr/bin/pdm-native-host
+          cp "artifacts/pdm-native-host-linux-x86_64" AppDir/usr/bin/pdm-native-host
           cp artifacts/pdm-installer-linux-x86_64 AppDir/usr/bin/pdm-installer
           cp artifacts/pdm-installer-ui-linux-x86_64 AppDir/usr/bin/pdm-installer-ui
           chmod +x AppDir/usr/bin/pdm AppDir/usr/bin/pdm-native-host AppDir/usr/bin/pdm-installer AppDir/usr/bin/pdm-installer-ui
@@ -449,7 +462,7 @@ jobs:
           app="universal/PDM.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           lipo -create "artifacts/arm64/pdm-$version-macos-aarch64" "artifacts/x86_64/pdm-$version-macos-x86_64" -output "$app/Contents/MacOS/pdm"
-          lipo -create artifacts/arm64/pdm-native-host artifacts/x86_64/pdm-native-host -output "$app/Contents/MacOS/pdm-native-host"
+          lipo -create "artifacts/arm64/pdm-native-host-macos-aarch64" "artifacts/x86_64/pdm-native-host-macos-x86_64" -output "$app/Contents/MacOS/pdm-native-host"
           lipo -create artifacts/arm64/pdm-installer-macos-aarch64 artifacts/x86_64/pdm-installer-macos-x86_64 -output "$app/Contents/MacOS/pdm-installer"
           lipo -create artifacts/arm64/pdm-installer-ui-macos-aarch64 artifacts/x86_64/pdm-installer-ui-macos-x86_64 -output "$app/Contents/MacOS/pdm-installer-ui"
           chmod +x "$app/Contents/MacOS"/*

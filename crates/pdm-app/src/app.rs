@@ -8,6 +8,8 @@
 //! engine progress coalesces into at most one repaint per frame tick.
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -241,6 +243,9 @@ pub struct PdmApp {
     tray_stats_item: Option<MenuItem>,
     tray_stats_last: String,
     close_to_tray: bool,
+    /// True once the tray Quit item was used: the window may then really
+    /// close (otherwise closing only hides PDM in the tray).
+    quitting: Arc<AtomicBool>,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
@@ -454,6 +459,7 @@ impl PdmApp {
         let set_pause_time = make_input(window, cx, "07:00", "");
         let set_resume_time = make_input(window, cx, "23:00", "");
 
+        let quitting = Arc::new(AtomicBool::new(false));
         let mut app = Self {
             cmd_tx,
             events_rx,
@@ -540,6 +546,7 @@ impl PdmApp {
             tray_stats_item,
             tray_stats_last: String::new(),
             close_to_tray,
+            quitting: quitting.clone(),
             context_menu: None,
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
@@ -551,11 +558,16 @@ impl PdmApp {
             tray_popup: None,
         };
 
-        // Closing the window always sends PDM to the tray (downloads keep
-        // running in the background); only the tray Quit item exits the
-        // app. Without a tray, default close behavior is always kept.
+        // Closing the window sends PDM to the tray (downloads keep running
+        // in the background); only the tray Quit item exits the app. Without
+        // a tray, default close behavior is always kept.
         if close_to_tray {
+            let quitting = quitting.clone();
             window.on_window_should_close(cx, move |window, _cx| {
+                if quitting.load(Ordering::SeqCst) {
+                    // Quit from the tray: let the window close for real.
+                    return true;
+                }
                 window.minimize_window();
                 false
             });
@@ -883,9 +895,15 @@ impl PdmApp {
                 self.toggle_tray_popup(cx);
             }
             UiEvent::ShowWindow => {
+                // Restores the window when it is minimized (hidden in the
+                // tray), then brings it to the foreground.
                 window.activate_window();
             }
             UiEvent::QuitApp => {
+                // Allow the window to close and remove the tray icon, so
+                // quitting from the tray really ends the app.
+                self.quitting.store(true, Ordering::SeqCst);
+                crate::services::tray::shutdown_tray();
                 cx.quit();
             }
         }

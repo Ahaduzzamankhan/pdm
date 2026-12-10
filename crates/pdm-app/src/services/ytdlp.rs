@@ -146,6 +146,13 @@ fn ffmpeg_archive_url() -> Option<&'static str> {
     }
 }
 
+/// Whether a usable ffmpeg is present (provisioned in the tools dir or on
+/// PATH). Merged formats need it; downloads fall back to a single stream
+/// when it is missing.
+pub fn ffmpeg_available() -> bool {
+    tools_dir().is_some_and(|dir| dir.join(ffmpeg_binary_name()).is_file()) || ffmpeg_on_path()
+}
+
 fn ffmpeg_on_path() -> bool {
     let Some(paths) = std::env::var_os("PATH") else {
         return false;

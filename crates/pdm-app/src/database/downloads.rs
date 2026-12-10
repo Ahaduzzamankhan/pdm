@@ -128,6 +128,17 @@ pub async fn set_destination(
         .map(|_| ())
 }
 
+/// Rename the stored file name (a video download can end with a different
+/// extension than the one guessed before the download started).
+pub async fn set_file_name(pool: &SqlitePool, id: &str, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE downloads SET file_name = ? WHERE id = ?")
+        .bind(name)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
 pub async fn set_status(
     pool: &SqlitePool,
     id: &str,

@@ -1,16 +1,19 @@
 //! System tray integration.
 //!
-//! The tray icon and menu items are `!Send` in tray-icon/muda, so they are
-//! created and kept on the GPUI main thread: the icon in a `OnceLock`, the
-//! stats menu item inside the view (updated from the render tick). A
-//! polling thread only touches the global event receivers (crossbeam
-//! channels) and forwards clicks as [`Command`]s / [`UiEvent`]s.
+//! Left click opens the native system menu; right click opens the app's own
+//! (custom) popup window. The tray icon and menu items are `!Send` in
+//! tray-icon/muda, so they are created and kept on the GPUI main thread: the
+//! icon in a thread-local slot (so it can be removed on quit), the stats menu
+//! item inside the view (updated from the render tick). A polling thread only
+//! touches the global event receivers (crossbeam channels) and forwards
+//! clicks as [`Command`]s / [`UiEvent`]s.
 
+use std::cell::RefCell;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::services::{Command, UiEvent};
 
@@ -18,6 +21,12 @@ const ID_PAUSE_ALL: &str = "pause_all";
 const ID_RESUME_ALL: &str = "resume_all";
 const ID_SHOW: &str = "show";
 const ID_QUIT: &str = "quit";
+
+thread_local! {
+    /// The live tray icon. Kept here (not leaked) so `shutdown_tray` can
+    /// remove it from the taskbar when the app really quits.
+    static TRAY_ICON: RefCell<Option<TrayIcon>> = RefCell::new(None);
+}
 
 struct TrayIds {
     pause_all: MenuId,
@@ -72,13 +81,13 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
         .build()
     {
         Ok(tray) => {
-            // Left click brings the window back; the menu opens on right
-            // click (platform default for the icon itself).
-            tray.set_show_menu_on_left_click(false);
-            // TrayIcon is !Send and must live on this (main) thread for the
-            // process lifetime; forgetting it keeps the icon registered
-            // until exit instead of removing it on drop.
-            std::mem::forget(tray);
+            // Left click opens the native menu; right click must NOT open a
+            // menu — it opens the custom popup (see the event forwarder).
+            let _ = tray.set_show_menu_on_left_click(true);
+            let _ = tray.set_show_menu_on_right_click(false);
+            TRAY_ICON.with(|slot| {
+                *slot.borrow_mut() = Some(tray);
+            });
             (Some(stats), true)
         }
         Err(err) => {
@@ -86,6 +95,15 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
             (None, false)
         }
     }
+}
+
+/// Remove the tray icon. Call on the main thread when the app quits, so the
+/// icon does not stay in the taskbar behind a dead process.
+pub fn shutdown_tray() {
+    TRAY_ICON.with(|slot| {
+        // Dropping the TrayIcon unregisters it from the taskbar.
+        let _ = slot.borrow_mut().take();
+    });
 }
 
 /// Spawn the event forwarder thread. It polls the global tray/menu event
@@ -103,7 +121,7 @@ pub fn spawn_event_forwarder(cmd_tx: Sender<Command>, ui_tx: Sender<UiEvent>) {
             let menu_receiver = MenuEvent::receiver();
             let tray_receiver = TrayIconEvent::receiver();
             loop {
-                if let Ok(event) = menu_receiver.try_recv() {
+                while let Ok(event) = menu_receiver.try_recv() {
                     if event.id == ids.pause_all {
                         let _ = cmd_tx.send(Command::PauseAll);
                     } else if event.id == ids.resume_all {
@@ -114,15 +132,21 @@ pub fn spawn_event_forwarder(cmd_tx: Sender<Command>, ui_tx: Sender<UiEvent>) {
                         let _ = ui_tx.send(UiEvent::QuitApp);
                     }
                 }
-                if let Ok(TrayIconEvent::Click {
-                    button: tray_icon::MouseButton::Left,
-                    button_state: tray_icon::MouseButtonState::Up,
-                    ..
-                }) = tray_receiver.try_recv()
-                {
-                    let _ = ui_tx.send(UiEvent::TrayPopupToggle);
+                // Right click (button release) opens the custom popup. The
+                // native menu is left to the platform's left-click handling.
+                while let Ok(event) = tray_receiver.try_recv() {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: tray_icon::MouseButton::Right,
+                            button_state: tray_icon::MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        let _ = ui_tx.send(UiEvent::TrayPopupToggle);
+                    }
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(60));
             }
         })
         .expect("failed to spawn tray event thread");

@@ -22,6 +22,11 @@ use crate::error::AppError;
 use crate::models::DownloadDto;
 use crate::services::session::{AppSession, now_iso};
 
+/// Stored header marking a download row that a yt-dlp subprocess owns. Such
+/// rows must never be handed to the HTTP engine: that would write the web
+/// page (or a stream fragment) into the media file and corrupt it.
+const VIDEO_KIND_HEADER: &str = "X-PDM-Video";
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddDownloadRequest {
@@ -231,6 +236,13 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
         return Err(AppError::Invalid(
             "This download is already complete".to_string(),
         ));
+    }
+    if row.headers.contains(VIDEO_KIND_HEADER) {
+        let message = "This is a video download; add the video link again to retry it";
+        repo::set_status(&session.db, id, "failed", Some(message)).await?;
+        queue_repo::remove(&session.db, id).await?;
+        session.emit_queue().await;
+        return Err(AppError::Invalid(message.to_string()));
     }
     // A runtime left over from a paused or failed attempt must not block a new
     // worker from taking ownership of the same id.
@@ -546,6 +558,9 @@ pub async fn download_video(
         .map(|category| category.id);
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_iso();
+    // Mark the row as a yt-dlp download: the HTTP engine must never start it
+    // (that would write the web page into the video file and corrupt it).
+    let video_headers = serde_json::json!([[VIDEO_KIND_HEADER, "video"]]).to_string();
     repo::insert(
         &session.db,
         &NewDownload {
@@ -563,7 +578,7 @@ pub async fn download_video(
             status: "downloading",
             created_at: &created_at,
             mirrors: "[]",
-            headers: "[]",
+            headers: &video_headers,
             speed_limit: None,
         },
     )
@@ -573,14 +588,14 @@ pub async fn download_video(
     let task_id = id.clone();
     let task_url = url.to_string();
     let task_format = format.to_string();
-    let task_title = safe_title.clone();
+    let task_destination = destination.clone();
     let handle = tokio::spawn(async move {
         let _ = run_video_download(
             task_session.clone(),
             &task_id,
             &task_url,
             &task_format,
-            &task_title,
+            &task_destination,
             &dest_dir,
         )
         .await;
@@ -603,24 +618,61 @@ async fn run_video_download(
     id: &str,
     url: &str,
     format: &str,
-    title: &str,
+    destination: &Path,
     dest_dir: &Path,
 ) -> Result<(), String> {
     let exe = crate::services::ytdlp::ensure_ytdlp()
         .await
         .map_err(|err| err.to_string())?;
+    // Write to the exact (unique) name stored in the database. Using the raw
+    // title again would overwrite an older file with the same name and make
+    // the row point at the wrong (or half-written) file.
+    let stem = destination
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("video")
+        .to_string();
     let template = dest_dir
-        .join(format!("{title}.%(ext)s"))
+        .join(format!("{stem}.%(ext)s"))
         .display()
         .to_string();
     let ffmpeg_dir = crate::services::ytdlp::ensure_ffmpeg_location().await;
+    let has_ffmpeg = ffmpeg_dir.is_some() || crate::services::ytdlp::ffmpeg_available();
+    // A merged format (video + audio) without ffmpeg leaves a video-only or
+    // broken file, so fall back to a single stream in that case.
+    let wants_merge = format.contains('+');
+    let effective_format = if wants_merge && !has_ffmpeg {
+        "best".to_string()
+    } else {
+        format.to_string()
+    };
     let mut args: Vec<String> = vec!["--no-playlist".to_string(), "--newline".to_string()];
     if let Some(dir) = &ffmpeg_dir {
         args.push("--ffmpeg-location".to_string());
         args.push(dir.display().to_string());
     }
+    let target_ext = destination
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if target_ext == "mp4" {
+        args.push("--merge-output-format".to_string());
+        args.push("mp4".to_string());
+    }
+    // Audio picks download the native audio stream (webm/m4a). Without the
+    // real conversion step that file would be stored as ".mp3" and play
+    // broken, so ask yt-dlp/ffmpeg to convert it properly.
+    if target_ext == "mp3" && has_ffmpeg {
+        args.push("--extract-audio".to_string());
+        args.push("--audio-format".to_string());
+        args.push("mp3".to_string());
+        args.push("--audio-quality".to_string());
+        args.push("0".to_string());
+    }
     args.push("-f".to_string());
-    args.push(format.to_string());
+    args.push(effective_format);
     args.push("-o".to_string());
     args.push(template);
     args.push(url.to_string());
@@ -671,8 +723,8 @@ async fn run_video_download(
                 id: id.to_string(),
                 url: url.to_string(),
                 final_url: url.to_string(),
-                file_name: title.to_string(),
-                destination: dest_dir.display().to_string(),
+                file_name: stem.clone(),
+                destination: destination.display().to_string(),
                 status: download_engine::DownloadStatus::Downloading,
                 total_bytes: Some(total),
                 downloaded_bytes: downloaded as u64,
@@ -696,28 +748,56 @@ async fn run_video_download(
 
     let status = child.wait().await.map_err(|err| err.to_string())?;
     if status.success() {
-        let mut found: Option<(PathBuf, Option<std::time::SystemTime>)> = None;
+        // Only a finished, non-empty media file counts as success. Partial
+        // streams (.part/.ytdl) and the old file with the same stem are
+        // ignored, so a broken download cannot be reported as complete.
+        const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "webm", "mp3", "m4a", "opus", "flac"];
+        let mut found: Option<(PathBuf, u64, Option<std::time::SystemTime>)> = None;
         if let Ok(mut rd) = tokio::fs::read_dir(dest_dir).await {
             while let Ok(Some(entry)) = rd.next_entry().await {
                 let path = entry.path();
                 if !path.is_file() {
                     continue;
                 }
-                if path.file_stem().and_then(|s| s.to_str()) != Some(title) {
+                if path.file_stem().and_then(|s| s.to_str()) != Some(stem.as_str()) {
                     continue;
                 }
-                let modified = entry.metadata().await.and_then(|m| m.modified()).ok();
+                let ext = path
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
+                if !VIDEO_EXTS.contains(&ext.as_str()) {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata().await else {
+                    continue;
+                };
+                if meta.len() == 0 {
+                    continue;
+                }
+                let modified = meta.modified().ok();
                 if found
                     .as_ref()
-                    .is_none_or(|(_, current)| modified > *current)
+                    .is_none_or(|(_, _, current)| modified > *current)
                 {
-                    found = Some((path, modified));
+                    found = Some((path, meta.len(), modified));
                 }
             }
         }
-        if let Some((file, _)) = found {
-            let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
-        }
+        let Some((file, size, _)) = found else {
+            let message = "yt-dlp finished but produced no playable file".to_string();
+            let _ = repo::set_status(&session.db, id, "failed", Some(&message)).await;
+            if let Ok(Some(row)) = repo::get(&session.db, id).await {
+                let _ = repo::push_history(&session.db, &row, "failed", &now_iso()).await;
+            }
+            session.emit_queue().await;
+            return Err(message);
+        };
+        let stored_name = file_name_of(&file);
+        let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
+        let _ = repo::set_file_name(&session.db, id, &stored_name).await;
+        let _ = repo::set_progress(&session.db, id, size as i64, Some(size as i64)).await;
         let _ = repo::set_status(&session.db, id, "completed", None).await;
         let _ = repo::mark_completed(&session.db, id, &now_iso()).await;
         if let Ok(Some(row)) = repo::get(&session.db, id).await {
