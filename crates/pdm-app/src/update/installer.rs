@@ -85,7 +85,8 @@ fn spawn_executable(exe: &Path) -> Result<()> {
 fn install_windows(staged: &StagedUpdate) -> Result<()> {
     let lower = staged.asset_name.to_ascii_lowercase();
     if lower.contains("setup") {
-        // Inno Setup installer: it closes the running app itself.
+        // Custom PDM setup (embedded payload wizard): it overwrites program
+        // files in place, backing up the previous binaries first.
         std::process::Command::new(&staged.path)
             .spawn()
             .map_err(UpdateError::Io)?;

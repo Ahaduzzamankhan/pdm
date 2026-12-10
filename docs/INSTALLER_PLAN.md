@@ -21,7 +21,7 @@ the release tag must match it (`vX.Y.Z`, enforced in `release.yml`).
 
 | Platform | Runner / target | Artifacts today |
 | --- | --- | --- |
-| Windows | `windows-2022`, `x86_64-pc-windows-msvc` | `pdm-<v>-windows-x86_64.exe` (portable binary), `pdm-<v>-windows-x86_64-setup.exe` (Inno Setup 6, per-user `%LOCALAPPDATA%\Programs\PDM`, optional desktop shortcut, Start Menu group, uninstaller), `pdm-native-host.exe` |
+| Windows | `windows-2022`, `x86_64-pc-windows-msvc` | `pdm-<v>-windows-x86_64.exe` (portable binary), `pdm-<v>-windows-x86_64-setup.exe` (custom GPUI setup with compressed embedded payload, per-user `%LOCALAPPDATA%\Programs\PDM`, optional desktop shortcut, uninstall via recorded manifest), `pdm-native-host.exe` |
 | Linux | `ubuntu-24.04`, `x86_64-unknown-linux-gnu` | `pdm-<v>-linux-x86_64` (bare binary), `pdm-<v>-linux-x86_64.deb` (manual `dpkg-deb` assembly, `installer/pdm.desktop`), `pdm-native-host` |
 | macOS | `macos-15`, `aarch64-apple-darwin` + `x86_64-apple-darwin` | `pdm-<v>-macos-<arch>` binaries, `PDM.app` bundles in `.dmg` (`hdiutil`, unsigned) |
 
@@ -46,7 +46,7 @@ Resolved by `crates/pdm-app/src/services/paths.rs`:
   under the app-data dir.
 - Downloads: `~/Downloads/PDM` by default.
 
-Current installers only write program files (Inno `{app}`, deb `/usr/bin`,
+Current installers only write program files (setup install dir, deb `/usr/bin`,
 DMG app bundle), so upgrades already preserve data. Any new installer must
 keep that property and must never delete user data without explicit consent.
 
@@ -90,11 +90,13 @@ Data-preservation rules (enforced by `installer-core`):
 - **Phase 2 — Core (done):** `installer-core` + `pdm-packager` with unit
   tests (manifest validation, hash mismatch rollback, overwrite refusal,
   uninstall scope). Locally validated; CI validation on commit.
-- **Phase 3 — Windows (implemented, CI-validation pending):** Inno setup
-  and portable binary kept; portable `.zip` staged from the same tree that
-  `pdm-packager` hashes into `pdm-installer-manifest-windows-x86_64.json`;
+- **Phase 3 — Windows (implemented, CI-validation pending):** custom GPUI
+  setup with compressed embedded payload (built via `PDM_PAYLOAD_DIR`;
+  replaces Inno Setup) and portable binary kept; portable `.zip` staged
+  from the same tree that `pdm-packager` hashes into
+  `pdm-installer-manifest-windows-x86_64.json`;
   MSI via WiX v3 (`installer/windows/pdm.wxs`, per-user, MajorUpgrade,
-  unsigned — same UpgradeCode as Inno). Windows ARM64 only after a
+  unsigned; stable UpgradeCode GUID). Windows ARM64 only after a
   `windows-11-arm` runner build of GPUI is proven — not claimed until then.
 - **Phase 4 — Linux (implemented, CI-validation pending):** `.deb` kept;
   portable `.tar.zst`, RPM (`installer/linux/pdm.spec` + `rpmbuild`), and

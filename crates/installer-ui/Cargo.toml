@@ -15,6 +15,10 @@ installer-core = { path = "../installer-core" }
 installer-runtime = { path = "../installer-runtime" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tracing = "0.1"
+flate2 = "1"
+
+[build-dependencies]
+flate2 = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

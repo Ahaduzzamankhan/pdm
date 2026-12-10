@@ -35,6 +35,112 @@ const SPACE_MONO_REGULAR: &[u8] =
 const SPACE_MONO_BOLD: &[u8] = include_bytes!("../../pdm-app/assets/fonts/SpaceMono-Bold.ttf");
 const SPACE_MONO_ITALIC: &[u8] = include_bytes!("../../pdm-app/assets/fonts/SpaceMono-Italic.ttf");
 
+mod payload {
+    include!(concat!(env!("OUT_DIR"), "/payload.rs"));
+}
+
+/// Decompress the embedded payload blob (empty in dev builds without
+/// `PDM_PAYLOAD_DIR`). Format per entry: name_len u32, name, orig_len u64,
+/// comp_len u64, zlib bytes — written by `build.rs`.
+fn embedded_payload_entries() -> Vec<(String, Vec<u8>)> {
+    let blob = payload::PAYLOAD_BLOB;
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos + 4 <= blob.len() {
+        let name_len = u32::from_le_bytes(blob[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if pos + name_len + 16 > blob.len() {
+            return Vec::new();
+        }
+        let name = String::from_utf8_lossy(&blob[pos..pos + name_len]).into_owned();
+        pos += name_len;
+        let orig_len = u64::from_le_bytes(blob[pos..pos + 8].try_into().unwrap());
+        pos += 8;
+        let comp_len = u64::from_le_bytes(blob[pos..pos + 8].try_into().unwrap()) as usize;
+        pos += 8;
+        if pos + comp_len > blob.len() {
+            return Vec::new();
+        }
+        let comp = &blob[pos..pos + comp_len];
+        pos += comp_len;
+        let mut data = Vec::with_capacity(orig_len as usize);
+        {
+            use std::io::Read as _;
+            let mut decoder = flate2::read::ZlibDecoder::new(comp);
+            if decoder.read_to_end(&mut data).is_err() {
+                return Vec::new();
+            }
+        }
+        if data.len() as u64 != orig_len {
+            return Vec::new();
+        }
+        out.push((name, data));
+    }
+    out
+}
+
+/// Extract the embedded payload to a temp staging dir and build its
+/// manifest. Returns (staging dir, manifest path, manifest).
+fn extract_embedded_payload(
+    entries: &[(String, Vec<u8>)],
+) -> Option<(PathBuf, PathBuf, installer_core::Manifest)> {
+    if entries.is_empty() {
+        return None;
+    }
+    let dir = std::env::temp_dir().join(format!("pdm-installer-payload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut manifest = installer_core::Manifest::new(
+        "PDM",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+    for (name, data) in entries {
+        if !installer_core::manifest::is_safe_relative_path(name) {
+            continue;
+        }
+        let dest = installer_core::join_relative(&dir, name);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).ok()?;
+        }
+        std::fs::write(&dest, data).ok()?;
+        let base = name.rsplit('/').next().unwrap_or(name);
+        manifest.files.push(installer_core::FileEntry {
+            path: name.clone(),
+            sha256: installer_core::sha256_bytes(data),
+            size: data.len() as u64,
+            executable: matches!(
+                base,
+                "pdm"
+                    | "pdm.exe"
+                    | "pdm-native-host"
+                    | "pdm-native-host.exe"
+                    | "pdm-installer"
+                    | "pdm-installer.exe"
+                    | "pdm-installer-ui"
+                    | "pdm-installer-ui.exe"
+            ),
+        });
+    }
+    if manifest.files.is_empty() {
+        return None;
+    }
+    let manifest_path = dir.join("installer-manifest.json");
+    manifest.save(&manifest_path).ok()?;
+    Some((dir, manifest_path, manifest))
+}
+
+fn arg_flag(args: &[String], name: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == name)
+        .map(|pair| pair[1].clone())
+}
+
+fn arg_has(args: &[String], name: &str) -> bool {
+    args.iter().any(|arg| arg == name)
+}
+
 struct InstallerAssets;
 
 impl AssetSource for InstallerAssets {
@@ -397,32 +503,45 @@ impl InstallerApp {
             .ok()
             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
             .unwrap_or_default();
-        let (manifest_path, manifest, manifest_error) = match discover_manifest(&exe_dir) {
-            Some(path) => match installer_core::Manifest::load(&path) {
-                Ok(found) => {
-                    if found.os == std::env::consts::OS && found.arch == std::env::consts::ARCH {
-                        (Some(path), Some(found), None)
-                    } else {
-                        (
-                            Some(path),
+        let (payload_dir, manifest_path, manifest, manifest_error) = {
+            let embedded = embedded_payload_entries();
+            match extract_embedded_payload(&embedded) {
+                Some((dir, path, found)) => (dir, Some(path), Some(found), None),
+                None => {
+                    let discovered = match discover_manifest(&exe_dir) {
+                        Some(path) => match installer_core::Manifest::load(&path) {
+                            Ok(found) => {
+                                if found.os == std::env::consts::OS
+                                    && found.arch == std::env::consts::ARCH
+                                {
+                                    (Some(path), Some(found), None)
+                                } else {
+                                    (
+                                        Some(path),
+                                        None,
+                                        Some(format!(
+                                            "This package is built for {}-{}, not this system ({}-{}).",
+                                            found.os,
+                                            found.arch,
+                                            std::env::consts::OS,
+                                            std::env::consts::ARCH
+                                        )),
+                                    )
+                                }
+                            }
+                            Err(err) => {
+                                (Some(path), None, Some(format!("Invalid manifest: {err}")))
+                            }
+                        },
+                        None => (
                             None,
-                            Some(format!(
-                                "This package is built for {}-{}, not this system ({}-{}).",
-                                found.os,
-                                found.arch,
-                                std::env::consts::OS,
-                                std::env::consts::ARCH
-                            )),
-                        )
-                    }
+                            None,
+                            Some("No installer manifest found next to the installer.".to_string()),
+                        ),
+                    };
+                    (exe_dir.clone(), discovered.0, discovered.1, discovered.2)
                 }
-                Err(err) => (Some(path), None, Some(format!("Invalid manifest: {err}"))),
-            },
-            None => (
-                None,
-                None,
-                Some("No installer manifest found next to the installer.".to_string()),
-            ),
+            }
         };
         let required_bytes = manifest.as_ref().map_or(0, |m| m.total_bytes());
         let default_dir = default_install_dir();
@@ -441,7 +560,7 @@ impl InstallerApp {
             manifest,
             manifest_path,
             manifest_error,
-            payload_dir: exe_dir,
+            payload_dir,
             required_bytes,
             available,
             desktop_shortcut: false,
@@ -1100,6 +1219,58 @@ fn main() {
     // (install / uninstall / verify), never opening the wizard.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if !args.is_empty() {
+        // Embedded-payload setup driven silently (auto-updater): extract
+        // the payload and install without opening the wizard.
+        if args.first().map(String::as_str) == Some("install")
+            && arg_flag(&args, "--manifest").is_none()
+        {
+            let entries = embedded_payload_entries();
+            if !entries.is_empty() {
+                let target = arg_flag(&args, "--dir")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(default_install_dir);
+                let opts = installer_runtime::InstallOptions {
+                    overwrite: !arg_has(&args, "--no-overwrite"),
+                    shortcuts: !arg_has(&args, "--no-shortcuts"),
+                    desktop_shortcut: arg_has(&args, "--desktop"),
+                    register_uninstaller: !arg_has(&args, "--no-register"),
+                };
+                let code = match extract_embedded_payload(&entries) {
+                    Some((dir, manifest_path, _)) => {
+                        let mut last = 0usize;
+                        let result = installer_runtime::install_from_manifest(
+                            &manifest_path,
+                            &dir,
+                            &target,
+                            &opts,
+                            &mut |done, total| {
+                                if done != last {
+                                    println!("progress {done}/{total}");
+                                    last = done;
+                                }
+                                true
+                            },
+                        );
+                        match result {
+                            Ok(installed) => {
+                                println!("installed to {}", target.display());
+                                println!("uninstall record: {}", installed.record_file.display());
+                                0
+                            }
+                            Err(err) => {
+                                eprintln!("installation failed: {err}");
+                                1
+                            }
+                        }
+                    }
+                    None => {
+                        eprintln!("embedded payload could not be extracted");
+                        1
+                    }
+                };
+                std::process::exit(code);
+            }
+        }
         std::process::exit(installer_runtime::run_cli(&args));
     }
 

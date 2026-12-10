@@ -112,13 +112,21 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/*
           if-no-files-found: error
-      - name: Build Inno Setup installer
+      - name: Build custom PDM setup
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
-          $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
-          ISCC.exe installer\pdm.iss
+          $stage = "stage-setup"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\release\pdm.exe" "$stage\pdm.exe"
+          Copy-Item "target\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          cargo build --locked --release -p installer-runtime
+          Copy-Item "target\release\pdm-installer.exe" "$stage\pdm-installer.exe"
+          $env:PDM_PAYLOAD_DIR = (Resolve-Path $stage).Path
+          cargo build --locked --release -p installer-ui
+          New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
+          Copy-Item "target\release\pdm-installer-ui.exe" "dist-installer\PDM-Setup.exe"
+          Remove-Item Env:PDM_PAYLOAD_DIR
       - name: Upload installer artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

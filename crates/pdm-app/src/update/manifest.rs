@@ -91,8 +91,8 @@ pub fn is_newer(current: &str, latest: &str) -> Result<bool> {
     Ok(parse_version(latest)? > parse_version(current)?)
 }
 
-/// Select the release asset for a platform. Prefers the Inno Setup installer
-/// on Windows, then bare binaries matching OS and architecture.
+/// Select the release asset for a platform. Prefers the custom setup
+/// installer on Windows, then bare binaries matching OS and architecture.
 pub fn select_asset<'a>(
     manifest: &'a ReleaseManifest,
     os: &str,

@@ -4108,6 +4108,7 @@ dependencies = [
 name = "installer-ui"
 version = "0.2.1"
 dependencies = [
+ "flate2",
  "gpui-kit",
  "image",
  "installer-core",
