@@ -324,6 +324,10 @@ impl WorkerPool {
     }
 
     fn spawn(self: &Arc<Self>, engine: &Arc<Engine>, runtime: &Arc<Runtime>) {
+        // Count the worker before spawning it: a worker that finishes
+        // instantly must not decrement below zero (u32 wrap) before the
+        // increment lands.
+        self.running.fetch_add(1, Ordering::SeqCst);
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let retire = Arc::new(AtomicBool::new(false));
         self.workers.lock().expect("worker pool poisoned").push((
@@ -353,7 +357,6 @@ impl WorkerPool {
                 }
             }),
         ));
-        self.running.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Ask one worker to stop at the next chunk boundary. A retired worker
@@ -915,7 +918,11 @@ impl Engine {
                     // retirement path below still backs off if too many
                     // workers make throughput worse.
                     if running < cap && runtime.table.unclaimed() > 0 {
-                        while pool.running() < cap {
+                        // Spawn a fixed deficit computed up front: rechecking
+                        // the live counter here could churn spawns while
+                        // workers that find no claimable segment exit at once.
+                        let deficit = cap - running;
+                        for _ in 0..deficit {
                             pool.spawn(self, runtime);
                         }
                         cooldown = 1;

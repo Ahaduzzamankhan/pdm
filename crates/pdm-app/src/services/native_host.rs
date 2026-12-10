@@ -225,10 +225,24 @@ pub fn take_capture_failures() -> Vec<serde_json::Value> {
     let Some(path) = failures_path() else {
         return Vec::new();
     };
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    // Take the file by renaming it aside first: truncating in place could
+    // lose a failure appended between the read and the truncate.
+    let taken = path.with_extension("taken.jsonl");
+    let _ = std::fs::remove_file(&taken);
+    if std::fs::rename(&path, &taken).is_err() {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Vec::new();
+        };
+        let _ = std::fs::write(&path, "");
+        return text
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect();
+    }
+    let Ok(text) = std::fs::read_to_string(&taken) else {
         return Vec::new();
     };
-    let _ = std::fs::write(&path, "");
+    let _ = std::fs::remove_file(&taken);
     text.lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect()
@@ -239,13 +253,29 @@ pub fn take_capture_failures() -> Vec<serde_json::Value> {
 pub fn native_host_registered() -> bool {
     #[cfg(windows)]
     {
-        return data_dir()
-            .map(|dir| {
-                dir.join("native-host")
-                    .join("app.pdm.desktop.json")
-                    .exists()
-            })
-            .unwrap_or(false);
+        let Some(manifest) =
+            data_dir().map(|dir| dir.join("native-host").join("app.pdm.desktop.json"))
+        else {
+            return false;
+        };
+        if !manifest.exists() {
+            return false;
+        }
+        // The manifest file alone is not enough: the registry key Chrome
+        // actually reads must point at it (it can be deleted independently).
+        let output = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Google\Chrome\NativeMessagingHosts\app.pdm.desktop",
+                "/ve",
+            ])
+            .output();
+        return match output {
+            Ok(out) => {
+                String::from_utf8_lossy(&out.stdout).contains(&manifest.display().to_string())
+            }
+            Err(_) => false,
+        };
     }
     #[cfg(target_os = "linux")]
     {
