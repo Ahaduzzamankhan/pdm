@@ -133,7 +133,6 @@ pub fn run() {
     let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>();
     let tray_cmd_tx = cmd_tx.clone();
     let tray_ui_tx = ui_tx.clone();
-    let app_ui_tx = ui_tx.clone();
     services::spawn_service(cmd_rx, ui_tx);
 
     gpui_kit::application()
@@ -188,7 +187,6 @@ pub fn run() {
                         cx,
                         cmd_tx,
                         ui_rx,
-                        app_ui_tx,
                         tray_stats_item,
                         saved_theme.clone(),
                     )

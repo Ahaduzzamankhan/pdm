@@ -248,7 +248,6 @@ pub struct PdmApp {
     speed_history: VecDeque<u64>,
     speed_history_id: Option<String>,
     speed_tick: u64,
-    ui_tx: Sender<UiEvent>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -425,7 +424,6 @@ impl PdmApp {
         cx: &mut Context<Self>,
         cmd_tx: Sender<Command>,
         events_rx: Receiver<UiEvent>,
-        ui_tx: Sender<UiEvent>,
         tray_stats_item: Option<MenuItem>,
         initial_theme: Option<String>,
     ) -> Self {
@@ -454,7 +452,6 @@ impl PdmApp {
         let mut app = Self {
             cmd_tx,
             events_rx,
-            ui_tx,
             focus_handle: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             list_scroll_x: ScrollHandle::new(),
@@ -1968,7 +1965,7 @@ impl PdmApp {
                         })
                     })
                     .when(!cfg!(target_os = "windows"), |this| {
-                        this.on_click(cx.listener(move |this, _, window, _cx| match id {
+                        this.on_click(cx.listener(move |_this, _, window, _cx| match id {
                             "win-min" => window.minimize_window(),
                             "win-max" => window.zoom_window(),
                             "win-close" => window.remove_window(),
