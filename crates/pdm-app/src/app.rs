@@ -960,8 +960,8 @@ impl PdmApp {
             origin,
             size: popup_size,
         }));
-        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(move |cx| TrayPopup::new(palette, cmd_tx, ui_tx, version, speed_text, summary))
+        let opened = gpui_kit::open_window(options, cx, move |_window, cx| {
+            cx.new(move |_cx| TrayPopup::new(palette, cmd_tx, ui_tx, version, speed_text, summary))
         });
         cx.spawn(async move |this, cx| {
             if let Ok(handle) = opened.await {
