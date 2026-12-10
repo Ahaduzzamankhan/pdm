@@ -30,18 +30,20 @@
           </Directory>
         </Directory>
       </Directory>
-    </Directory>
-    <DirectoryRef Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="StartMenuDir" Name="PDM">
         <Component Id="StartMenuShortcut" Guid="*">
           <Shortcut Id="StartMenuPDM" Name="PDM"
                     Description="PDM - Public Download Manager"
                     Target="[INSTALLFOLDER]pdm.exe"
                     WorkingDirectory="INSTALLFOLDER" />
-          <RemoveFolder Id="CleanStartMenuPDM" Directory="ProgramMenuFolder" On="uninstall" />
+          <RemoveFolder Id="CleanStartMenuPDM" Directory="StartMenuDir" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\PDM" Name="StartMenuShortcut"
                          Type="string" Value="installed" KeyPath="yes" />
         </Component>
-    </DirectoryRef>
+        </Directory>
+      </Directory>
+    </Directory>
 
     <Feature Id="MainFeature" Title="PDM" Level="1">
       <ComponentRef Id="MainFiles" />
