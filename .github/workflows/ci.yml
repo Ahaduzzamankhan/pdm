@@ -112,21 +112,3 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/*
           if-no-files-found: error
-      - name: Build custom PDM setup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          cargo build --locked --release -p installer-ui
-          choco install upx -y --no-progress
-          $upx = Get-Command upx.exe -ErrorAction SilentlyContinue
-          if (-not $upx) { $upx = Get-Command "C:\ProgramData\chocolatey\bin\upx.exe" }
-          New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
-          Copy-Item "target\release\pdm-installer-ui.exe" "dist-installer\PDM-Setup.exe"
-          & $upx.Source --best --lzma "dist-installer\PDM-Setup.exe"
-      - name: Upload installer artifact
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: pdm-windows-setup
-          path: dist-installer/*
-          if-no-files-found: error

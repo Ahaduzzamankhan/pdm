@@ -1,0 +1,58 @@
+name: Installer
+
+# Builds the standalone Windows setup (UPX-compressed GPUI wizard) as its
+# own workflow so installer-only changes get a dedicated build + artifact.
+# Crate validation/smoke tests live in installer-ci.yml; the setup asset
+# attached to GitHub releases is built by release.yml from the same steps.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "crates/installer-**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/installer.yml"
+  pull_request:
+    paths:
+      - "crates/installer-**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/installer.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  setup-windows:
+    name: Build setup (Windows)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          target: x86_64-pc-windows-msvc
+      - name: Build installer wizard
+        run: cargo build --locked --release -p installer-ui --target x86_64-pc-windows-msvc
+      - name: Compress setup with UPX
+        shell: pwsh
+        run: |
+          choco install upx -y --no-progress
+          $upx = Get-Command upx.exe -ErrorAction SilentlyContinue
+          if (-not $upx) { $upx = Get-Command "C:\ProgramData\chocolatey\bin\upx.exe" }
+          New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
+          Copy-Item "target\x86_64-pc-windows-msvc\release\pdm-installer-ui.exe" "dist-installer\PDM-Setup.exe"
+          & $upx.Source --best --lzma "dist-installer\PDM-Setup.exe"
+          Get-Item "dist-installer\PDM-Setup.exe" | Select-Object Name,Length
+      - name: Upload setup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdm-windows-setup
+          path: dist-installer/*
+          if-no-files-found: error
