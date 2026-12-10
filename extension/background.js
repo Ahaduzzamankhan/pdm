@@ -194,7 +194,9 @@ api.runtime.onInstalled.addListener(() => {
 function collectMedia() {
   var out = [];
   var seen = {};
+  var FILE_EXT = /\.(zip|rar|7z|tar|gz|xz|zst|exe|msi|dmg|pkg|deb|rpm|iso|img|pdf|doc|docx|xls|xlsx|ppt|pptx|mp3|wav|flac|aac|ogg|m4a|mp4|mkv|webm|mov|avi|jpg|jpeg|png|gif|webp|svg|txt|csv|json|apk)(\?.*)?$/i;
   function add(raw, kind) {
+    if (out.length >= 50) return;
     try {
       var u = new URL(raw, location.href);
       if (!/^https?:$/.test(u.protocol) || seen[u.href]) return;
@@ -202,9 +204,13 @@ function collectMedia() {
       out.push({ url: u.href, kind: kind });
     } catch (e) {}
   }
-  document.querySelectorAll('a[href]').forEach(function (el) { add(el.href, 'link'); });
-  document.querySelectorAll('img[src]').forEach(function (el) { add(el.src, 'image'); });
   document.querySelectorAll('video[src], audio[src], source[src]').forEach(function (el) { add(el.src, 'media'); });
+  document.querySelectorAll('img[src]').forEach(function (el) {
+    if ((el.naturalWidth || 0) >= 120 || (el.naturalHeight || 0) >= 80) add(el.src, 'image');
+  });
+  document.querySelectorAll('a[href]').forEach(function (el) {
+    if (el.hasAttribute('download') || FILE_EXT.test(el.getAttribute('href') || '')) add(el.href, 'link');
+  });
   return out;
 }
 
