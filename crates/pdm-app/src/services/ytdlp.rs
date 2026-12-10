@@ -118,6 +118,6 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
         .map_err(|err| AppError::Message(format!("bad yt-dlp output: {err}")))?;
     Ok(VideoProbeDto {
         title: raw.title,
-        duration: raw.duration.map(|value| value as u64),
+        duration: raw.duration.map(|value| value as i64),
     })
 }

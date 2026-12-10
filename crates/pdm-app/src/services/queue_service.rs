@@ -5,6 +5,7 @@
 //! only reads the queue table, picks a candidate and hands it to the engine.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use download_engine::resume::{file_name_of, sanitize_file_name};
@@ -659,12 +660,12 @@ async fn run_video_download(
                 let snapshot = download_engine::DownloadSnapshot {
                     id: id.to_string(),
                     url: url.to_string(),
-                    final_url: None,
+                    final_url: url.to_string(),
                     file_name: title.to_string(),
                     destination: dest_dir.display().to_string(),
                     status: download_engine::DownloadStatus::Downloading,
-                    total_bytes: Some(total as i64),
-                    downloaded_bytes: downloaded,
+                    total_bytes: Some(total),
+                    downloaded_bytes: downloaded as u64,
                     speed: 0,
                     eta_secs: None,
                     connections: 0,

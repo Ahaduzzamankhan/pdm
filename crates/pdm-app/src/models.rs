@@ -328,5 +328,5 @@ pub fn valid_hhmm(value: &str) -> Option<String> {
 #[serde(rename_all = "camelCase")]
 pub struct VideoProbeDto {
     pub title: String,
-    pub duration: Option<u64>,
+    pub duration: Option<i64>,
 }

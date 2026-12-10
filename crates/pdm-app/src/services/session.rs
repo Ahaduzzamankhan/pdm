@@ -680,7 +680,7 @@ enum SidecarVerdict {
     Mismatch(String),
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct BackupFile {
     version: u32,
     exported_at: String,
@@ -688,7 +688,7 @@ struct BackupFile {
     downloads: Vec<BackupDownload>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct BackupDownload {
     url: String,
     final_url: Option<String>,
