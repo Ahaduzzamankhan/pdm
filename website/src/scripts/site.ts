@@ -262,13 +262,27 @@ fetchLatest();
 // (CSS hides them only under .js, set pre-paint in the head.)
 const revealEls = document.querySelectorAll<HTMLElement>(".reveal");
 if ("IntersectionObserver" in window) {
+  // Stagger: reveal queued elements one by one (cascade effect) instead of
+  // all at once, so grids like the ten feature cards appear sequentially.
+  const queue: HTMLElement[] = [];
+  let timer: number | undefined;
+  const flush = () => {
+    timer = undefined;
+    const next = queue.shift();
+    if (!next) return;
+    next.classList.add("in");
+    if (queue.length) timer = window.setTimeout(flush, 110);
+  };
   const observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
-          entry.target.classList.add("in");
+          queue.push(entry.target as HTMLElement);
           observer.unobserve(entry.target);
         }
+      }
+      if (queue.length && timer === undefined) {
+        timer = window.setTimeout(flush, 30);
       }
     },
     { threshold: 0.12 },

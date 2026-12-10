@@ -1,0 +1,43 @@
+---
+import { COMPARISON, COMPARE_COLUMNS } from "../content/site";
+
+function cellClass(key: string, value: string): string {
+  const classes: string[] = [];
+  if (key === "pdm") classes.push("pdm");
+  if (value === "Yes" || value.startsWith("Yes")) classes.push("yes");
+  if (value === "Verify") classes.push("verify");
+  return classes.join(" ");
+}
+---
+
+<section id="compare">
+  <div class="kicker reveal">02 — Compare</div>
+  <h2 class="reveal">How PDM stacks up</h2>
+  <p class="section-sub reveal">The important rows, honestly. “Verify” means the competitor's support wasn't confirmed when this comparison was written — PDM's column is first-hand.</p>
+  <div class="compare-wrap reveal">
+    <table class="compare">
+      <thead>
+        <tr>
+          <th>Feature</th>
+          {
+            COMPARE_COLUMNS.map((col) => (
+              <th class={col.key === "pdm" ? "pdm" : undefined}>{col.label}</th>
+            ))
+          }
+        </tr>
+      </thead>
+      <tbody>
+        {
+          COMPARISON.map((row) => (
+            <tr>
+              <td class="feat">{row.feature}</td>
+              {COMPARE_COLUMNS.map((col) => (
+                <td class={cellClass(col.key, row[col.key])}>{row[col.key]}</td>
+              ))}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

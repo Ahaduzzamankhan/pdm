@@ -4,4 +4,9 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
   site: 'https://ahaduzzamankhan.github.io',
   base: '/pdm',
+  vite: {
+    // Keep classic (max-width: …) media queries instead of the CSS range
+    // syntax, so older browsers apply the responsive breakpoints too.
+    build: { cssMinify: false },
+  },
 });

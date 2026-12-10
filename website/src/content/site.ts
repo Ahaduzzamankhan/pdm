@@ -21,6 +21,7 @@ export const SITE = {
 
 export const NAV_LINKS = [
   { label: "Features", href: "#features" },
+  { label: "Compare", href: "#compare" },
   { label: "Shortcuts", href: "#shortcuts" },
   { label: "Requirements", href: "#requirements" },
   { label: "FAQ", href: "#faq" },
@@ -147,6 +148,37 @@ export const REQUIREMENTS: RequirementCard[] = [
       "Unsigned build — right-click → Open on first launch if needed",
     ],
   },
+];
+
+export const COMPARE_COLUMNS = [
+  { key: "pdm", label: "PDM" },
+  { key: "idm", label: "IDM" },
+  { key: "abdm", label: "AB DM" },
+  { key: "gopeed", label: "Gopeed" },
+  { key: "xdm", label: "XDM" },
+  { key: "motrix", label: "Motrix" },
+  { key: "persepolis", label: "Persepolis" },
+] as const;
+
+export type CompareKey = (typeof COMPARE_COLUMNS)[number]["key"];
+
+export interface CompareRow extends Record<CompareKey, string> {
+  feature: string;
+}
+
+/** Top-10 rows from the full PDM-vs-competitors comparison. "Verify" =
+ *  not confirmed when the comparison was written. */
+export const COMPARISON: CompareRow[] = [
+  { feature: "Open source", pdm: "Yes", idm: "No", abdm: "Yes", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
+  { feature: "Price", pdm: "Free", idm: "Trial/paid", abdm: "Free", gopeed: "Free", xdm: "Free", motrix: "Free", persepolis: "Free" },
+  { feature: "Cross-platform (Win/Linux/macOS)", pdm: "Yes", idm: "Windows only", abdm: "Yes", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
+  { feature: "Multi-connection HTTP", pdm: "Yes", idm: "Yes", abdm: "Yes", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
+  { feature: "Segment stealing", pdm: "Yes", idm: "Dynamic splitting", abdm: "Verify", gopeed: "Verify", xdm: "Verify", motrix: "aria2", persepolis: "aria2" },
+  { feature: "Resume support", pdm: "Yes", idm: "Yes", abdm: "Yes", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
+  { feature: "Mirror downloads", pdm: "Yes", idm: "Limited", abdm: "Verify", gopeed: "Verify", xdm: "Verify", motrix: "Yes (aria2)", persepolis: "Yes (aria2)" },
+  { feature: "Browser extension", pdm: "Yes", idm: "Yes", abdm: "Yes", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
+  { feature: "Automatic interception", pdm: "Yes", idm: "Yes", abdm: "Yes", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
+  { feature: "Speed limiting", pdm: "Yes", idm: "Yes", abdm: "Verify", gopeed: "Yes", xdm: "Yes", motrix: "Yes", persepolis: "Yes" },
 ];
 
 export const FAQ: { q: string; a: string }[] = [
