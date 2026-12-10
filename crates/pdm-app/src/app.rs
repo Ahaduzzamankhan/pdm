@@ -44,6 +44,7 @@ gpui_kit::actions!(
         RefreshDownloads,
         SelectAllVisible,
         ToggleDetails,
+        ToggleSidebar,
     ]
 );
 
@@ -67,6 +68,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-a", SelectAllVisible, Some(CONTEXT)),
         KeyBinding::new("cmd-a", SelectAllVisible, Some(CONTEXT)),
         KeyBinding::new("ctrl-i", ToggleDetails, Some(CONTEXT)),
+        KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
+        KeyBinding::new("cmd-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("f5", RefreshDownloads, Some(CONTEXT)),
     ]);
 }
@@ -152,6 +155,7 @@ pub struct PdmApp {
     events_rx: Receiver<UiEvent>,
     focus_handle: FocusHandle,
     scroll: ScrollHandle,
+    list_scroll_x: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 
     downloads: Vec<DownloadDto>,
@@ -175,6 +179,7 @@ pub struct PdmApp {
     selection: Vec<String>,
     focused_id: Option<String>,
     show_details: bool,
+    show_sidebar: bool,
 
     search_focus_pending: bool,
 
@@ -368,6 +373,7 @@ impl PdmApp {
             events_rx,
             focus_handle: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            list_scroll_x: ScrollHandle::new(),
             _subscriptions: Vec::new(),
             downloads: Vec::new(),
             settings: AppSettings::default(),
@@ -393,6 +399,7 @@ impl PdmApp {
             selection: Vec::new(),
             focused_id: None,
             show_details: false,
+            show_sidebar: true,
             search_focus_pending: false,
             show_add: false,
             add_url: add_url.clone(),
@@ -1504,6 +1511,10 @@ impl Render for PdmApp {
                 this.show_details = !this.show_details;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this: &mut Self, _: &ToggleSidebar, _, cx| {
+                this.show_sidebar = !this.show_sidebar;
+                cx.notify();
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -1521,25 +1532,37 @@ impl Render for PdmApp {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(self.render_sidebar(
-                        &palette,
-                        all,
-                        downloading,
-                        queued,
-                        paused,
-                        completed,
-                        failed,
-                        cx,
-                    ))
+                    .when(self.show_sidebar, |this| {
+                        this.child(self.render_sidebar(
+                            &palette,
+                            all,
+                            downloading,
+                            queued,
+                            paused,
+                            completed,
+                            failed,
+                            cx,
+                        ))
+                    })
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
+                            .id("list-scroll-x")
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .child(self.render_list_header(&palette, visible.len(), cx))
-                            .child(self.render_list(&palette, &visible, cx)),
+                            .overflow_x_scroll()
+                            .lock_scroll_axis()
+                            .track_scroll(&self.list_scroll_x)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w(px(820.0))
+                                    .h_full()
+                                    .min_h_0()
+                                    .child(self.render_list_header(&palette, visible.len(), cx))
+                                    .child(self.render_list(&palette, &visible, cx)),
+                            ),
                     )
                     .when(self.show_details, |this| {
                         this.child(self.render_details(&palette, cx))
@@ -1976,13 +1999,33 @@ impl PdmApp {
             .overflow_y_scroll()
             .child(
                 div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette.faint)
+                    .flex()
+                    .flex_row()
+                    .items_center()
                     .px_2()
                     .pt_1()
                     .pb_1()
-                    .child("LIBRARY"),
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.faint)
+                            .child("LIBRARY"),
+                    )
+                    .child(
+                        Button::new("collapse-sidebar")
+                            .rounded(px(6.0))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .icon(AssetIcon::PanelLeftClose)
+                            .tooltip("Collapse sidebar (Ctrl+B)")
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.show_sidebar = false;
+                                cx.notify();
+                            })),
+                    ),
             )
             .child(self.nav_item(
                 palette,
@@ -2181,6 +2224,23 @@ impl PdmApp {
                     .px_3()
                     .py_2()
                     .child(
+                        Button::new("toggle-sidebar")
+                            .rounded(px(6.0))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .icon(if self.show_sidebar {
+                                AssetIcon::PanelLeftClose
+                            } else {
+                                AssetIcon::PanelLeftOpen
+                            })
+                            .tooltip("Toggle sidebar (Ctrl+B)")
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.show_sidebar = !this.show_sidebar;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
                         div()
                             .flex()
                             .flex_col()
@@ -2265,7 +2325,8 @@ impl PdmApp {
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(150.0))
+                        .truncate()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.faint)
@@ -2309,16 +2370,18 @@ impl PdmApp {
                         .text_color(palette.faint)
                         .child("Size"),
                 )
-                .child(
-                    div()
-                        .w(px(148.0))
-                        .flex_shrink_0()
-                        .text_right()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint)
-                        .child("Added"),
-                ),
+                .when(!self.show_details, |this| {
+                    this.child(
+                        div()
+                            .w(px(148.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.faint)
+                            .child("Added"),
+                    )
+                }),
         )
         .into_any_element()
     }
@@ -2598,7 +2661,7 @@ impl PdmApp {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(150.0))
                     .flex()
                     .flex_col()
                     .gap_0()
@@ -2733,16 +2796,18 @@ impl PdmApp {
                     .text_color(palette.text)
                     .child(format::format_bytes(item.total_bytes)),
             )
-            .child(
-                div()
-                    .w(px(148.0))
-                    .flex_shrink_0()
-                    .text_right()
-                    .truncate()
-                    .text_sm()
-                    .text_color(palette.faint)
-                    .child(format::format_date(&item.created_at)),
-            )
+            .when(!self.show_details, |this| {
+                this.child(
+                    div()
+                        .w(px(148.0))
+                        .flex_shrink_0()
+                        .text_right()
+                        .truncate()
+                        .text_sm()
+                        .text_color(palette.faint)
+                        .child(format::format_date(&item.created_at)),
+                )
+            })
             .child(row_actions)
             .into_any_element()
     }
@@ -2823,6 +2888,75 @@ impl PdmApp {
             .into_any_element()
     }
 
+    /// Stacked label/value block for long text (paths, URLs): the value gets
+    /// the full panel width instead of the narrow column beside a label, and
+    /// a copy button puts the full text on the clipboard. `single_line`
+    /// ellipsizes instead of wrapping (used for URLs, which can be huge
+    /// signed links).
+    fn detail_text_block(
+        &self,
+        palette: &Palette,
+        label: &str,
+        value: &str,
+        single_line: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let copy_value = value.to_string();
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.faint)
+                            .child(label.to_string()),
+                    )
+                    .child(
+                        div().flex_shrink_0().child(
+                            Button::new(SharedString::from(format!(
+                                "copy-{}",
+                                label.to_ascii_lowercase()
+                            )))
+                            .rounded(px(6.0))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .icon(AssetIcon::Copy)
+                            .tooltip("Copy")
+                            .on_click(cx.listener(
+                                move |this: &mut Self, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        copy_value.clone(),
+                                    ));
+                                    this.push_notice(NoticeKind::Success, "Copied to clipboard");
+                                },
+                            )),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_family("Space Mono")
+                    .text_xs()
+                    .text_color(palette.text)
+                    .when(single_line, |d| d.truncate())
+                    .child(value.to_string()),
+            )
+            .into_any_element()
+    }
+
     fn render_details(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(item) = self.focused_download().cloned() else {
             return div().w(px(0.0)).into_any_element();
@@ -2875,6 +3009,7 @@ impl PdmApp {
                             .flex_col()
                             .child(
                                 div()
+                                    .truncate()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(palette.text)
@@ -3041,11 +3176,13 @@ impl PdmApp {
         }
 
         panel = panel
-            .child(field_row(palette, "Destination", &item.destination))
-            .child(field_row(
+            .child(self.detail_text_block(palette, "Destination", &item.destination, false, cx))
+            .child(self.detail_text_block(
                 palette,
                 "URL",
                 item.final_url.as_deref().unwrap_or(&item.url),
+                true,
+                cx,
             ));
 
         if !item.segments.is_empty() {

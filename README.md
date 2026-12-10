@@ -94,6 +94,7 @@ downloads go straight to PDM), or right-click any link/video/image →
 | `Delete` | Remove selected |
 | `Ctrl+A` | Select all visible |
 | `Ctrl+I` | Show/hide details panel |
+| `Ctrl+B` | Show/hide sidebar |
 | `Ctrl+,` | Settings |
 | `F5` | Refresh |
 | `Esc` | Close dialog |
