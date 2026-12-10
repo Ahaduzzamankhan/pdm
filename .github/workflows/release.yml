@@ -234,10 +234,6 @@ jobs:
           & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-windows-x86_64.json" --version $version --os windows --arch x86_64
           & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-windows-x86_64.json" --stage $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-windows-x86_64-portable.zip" -Force
-          choco install wixtoolset -y --no-progress --ignore-checksums
-          $env:PATH += ";C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          candle.exe -arch x64 "-dVersion=$version" "-dSourceDir=$stage" installer\windows\pdm.wxs -out pdm.wixobj
-          light.exe -o "dist-assets\pdm-$version-windows-x86_64.msi" pdm.wixobj
       - name: Upload assets
         uses: actions/upload-artifact@v4
         with:
