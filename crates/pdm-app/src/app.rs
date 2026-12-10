@@ -227,6 +227,7 @@ pub struct PdmApp {
     tray_stats_last: String,
     close_to_tray: bool,
     context_menu: Option<(String, Point<Pixels>)>,
+    deferred_events: Vec<UiEvent>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -436,6 +437,7 @@ impl PdmApp {
             tray_stats_last: String::new(),
             close_to_tray,
             context_menu: None,
+            deferred_events: Vec::new(),
         };
 
         // Closing the window while downloads are active minimizes it to
@@ -481,16 +483,20 @@ impl PdmApp {
         });
         app._subscriptions.push(add_url_sub);
 
-        // Coalesced repaint tick: pending service events are drained in
-        // `render`, so one notify per tick repaints at most one frame even
-        // when progress events arrive in bursts.
+        // Event-driven repaint tick: poll the service channel and only
+        // notify (repaint) when events actually arrived or a toast is due
+        // to expire. Idle windows cost ~nothing instead of a full render
+        // + deep-clone pass eight times a second. Events are applied in
+        // `render` (which has the Window some handlers need).
         let _tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(120))
                     .await;
-                let _ = this.update(cx, |_, cx| {
-                    cx.notify();
+                let _ = this.update(cx, |this, cx| {
+                    if this.poll_events() {
+                        cx.notify();
+                    }
                 });
             }
         });
@@ -521,189 +527,206 @@ impl PdmApp {
 
     // ---------------------------------------------------------------- events
 
+    /// Drain the service channel into the deferred queue without touching
+    /// the window. Returns true when a repaint is worthwhile.
+    fn poll_events(&mut self) -> bool {
+        while let Ok(event) = self.events_rx.try_recv() {
+            self.deferred_events.push(event);
+        }
+        !self.deferred_events.is_empty()
+            || self
+                .notices
+                .first()
+                .is_some_and(|notice| notice.at.elapsed() >= Duration::from_secs(6))
+    }
+
     fn drain_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notices
             .retain(|notice| notice.at.elapsed() < Duration::from_secs(6));
+        let queued = std::mem::take(&mut self.deferred_events);
+        for event in queued {
+            self.apply_event(event, window, cx);
+        }
         while let Ok(event) = self.events_rx.try_recv() {
-            match event {
-                UiEvent::Loaded {
-                    downloads,
-                    settings,
-                    categories,
-                    queue,
-                    info,
-                } => {
-                    self.downloads = downloads;
-                    self.settings = settings;
-                    self.settings_theme = self.settings.theme.clone();
-                    self.categories = categories;
-                    self.queue = queue;
-                    self.info = Some(info);
-                    self.loading = false;
-                    self.loaded_once = true;
-                    self.prune_selection();
-                    self.apply_theme(window, cx);
-                }
-                UiEvent::Engine(event) => self.apply_engine_event(&event),
-                UiEvent::Queue(queue) => self.queue = queue,
-                UiEvent::ProbeResult(result) => {
-                    self.probing = false;
-                    match result {
-                        Ok(probe) => {
-                            let name = probe.file_name.clone();
-                            self.probe = Some(probe);
-                            self.add_error = None;
-                            set_input(&self.add_name.clone(), &name, window, cx);
-                        }
-                        Err(err) => {
-                            self.probe = None;
-                            self.add_error = Some(err);
-                        }
-                    }
-                }
-                UiEvent::AddResult(result) => {
-                    self.adding = false;
-                    match result {
-                        Ok(dto) => {
-                            self.show_add = false;
-                            self.add_error = None;
-                            self.probe = None;
-                            set_input(&self.add_url.clone(), "", window, cx);
-                            set_input(&self.add_name.clone(), "", window, cx);
-                            set_input(&self.add_schedule.clone(), "", window, cx);
-                            set_input(&self.add_mirrors.clone(), "", window, cx);
-                            let id = dto.id.clone();
-                            self.push_notice(
-                                NoticeKind::Success,
-                                format!("Added {}", dto.file_name),
-                            );
-                            self.merge_download(dto);
-                            self.selection = vec![id.clone()];
-                            self.focused_id = Some(id);
-                        }
-                        Err(err) => {
-                            self.add_error = Some(err);
-                        }
-                    }
-                }
-                UiEvent::SettingsSaved(result) => {
-                    let was_open = self.show_settings;
-                    self.saving_settings = false;
-                    match result {
-                        Ok(settings) => {
-                            self.settings = settings;
-                            self.show_settings = false;
-                            self.settings_error = None;
-                            self.sync_settings_inputs(window, cx);
-                            self.apply_theme(window, cx);
-                            if was_open {
-                                self.push_notice(NoticeKind::Success, "Settings saved");
-                            }
-                            self.send(Command::Load);
-                        }
-                        Err(err) => {
-                            self.settings_error = Some(err);
-                        }
-                    }
-                }
-                UiEvent::History(rows) => {
-                    self.history = rows;
-                }
-                UiEvent::DirectoryPicked { target, path } => {
-                    if let Some(path) = path {
-                        match target {
-                            PickTarget::AddDirectory => {
-                                set_input(&self.add_dir.clone(), &path, window, cx)
-                            }
-                            PickTarget::SettingsDirectory => {
-                                set_input(&self.set_dir.clone(), &path, window, cx)
-                            }
-                        }
-                    }
-                }
-                UiEvent::Notice(notice) => {
-                    self.push_notice(notice.kind, notice.message);
-                }
-                UiEvent::Update(event) => match event {
-                    UpdateUiEvent::Checking => {
-                        self.update_state = UpdateUiState::Checking;
-                    }
-                    UpdateUiEvent::UpToDate { latest } => {
-                        self.update_latest_version = latest;
-                        self.update_state = UpdateUiState::UpToDate;
-                    }
-                    UpdateUiEvent::Available {
-                        version,
-                        notes,
-                        asset_name,
-                        size,
-                    } => {
-                        self.update_latest_version = version;
-                        self.update_notes = notes.chars().take(600).collect();
-                        self.update_asset_name = asset_name;
-                        self.update_size = size;
-                        self.update_downloaded = 0;
-                        self.update_total = size;
-                        self.update_speed = 0;
-                        self.update_last_progress = None;
-                        self.update_error.clear();
-                        self.update_state = UpdateUiState::Available;
-                    }
-                    UpdateUiEvent::Progress { downloaded, total } => {
-                        if let Some((previous, at)) = self.update_last_progress {
-                            let elapsed_ms = at.elapsed().as_millis() as i64;
-                            if elapsed_ms >= 100 && downloaded >= previous {
-                                self.update_speed =
-                                    (downloaded - previous) as i64 * 1000 / elapsed_ms;
-                            }
-                        }
-                        self.update_last_progress = Some((downloaded, Instant::now()));
-                        self.update_downloaded = downloaded;
-                        if total > 0 {
-                            self.update_total = total;
-                        }
-                        self.update_state = UpdateUiState::Downloading;
-                    }
-                    UpdateUiEvent::Verifying => {
-                        self.update_state = UpdateUiState::Verifying;
-                    }
-                    UpdateUiEvent::ReadyToInstall {
-                        version,
-                        asset_name,
-                    } => {
-                        self.update_latest_version = version;
-                        self.update_asset_name = asset_name;
-                        self.update_state = UpdateUiState::Ready;
-                    }
-                    UpdateUiEvent::DownloadCancelled => {
-                        self.update_speed = 0;
-                        self.update_last_progress = None;
-                        self.update_downloaded = 0;
-                        self.update_state = UpdateUiState::Available;
-                    }
-                    UpdateUiEvent::RestartRequired => {
-                        self.update_state = UpdateUiState::Installing;
-                        cx.quit();
-                    }
-                    UpdateUiEvent::Failed { message } => {
-                        self.update_error = message;
-                        self.update_speed = 0;
-                        self.update_state = UpdateUiState::Failed;
-                    }
-                },
-                UiEvent::NativeHostResult(result) => match result {
-                    Ok(message) => self.push_notice(NoticeKind::Success, message),
-                    Err(message) => self.push_notice(NoticeKind::Error, message),
-                },
-                UiEvent::ShowWindow => {
-                    window.activate_window();
-                }
-                UiEvent::QuitApp => {
-                    cx.quit();
-                }
-            }
+            self.apply_event(event, window, cx);
         }
         self.update_tray_stats();
+    }
+
+    fn apply_event(&mut self, event: UiEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            UiEvent::Loaded {
+                downloads,
+                settings,
+                categories,
+                queue,
+                info,
+            } => {
+                self.downloads = downloads;
+                self.settings = settings;
+                self.settings_theme = self.settings.theme.clone();
+                self.categories = categories;
+                self.queue = queue;
+                self.info = Some(info);
+                self.loading = false;
+                self.loaded_once = true;
+                self.prune_selection();
+                self.apply_theme(window, cx);
+            }
+            UiEvent::Engine(event) => self.apply_engine_event(&event),
+            UiEvent::Queue(queue) => self.queue = queue,
+            UiEvent::ProbeResult(result) => {
+                self.probing = false;
+                match result {
+                    Ok(probe) => {
+                        let name = probe.file_name.clone();
+                        self.probe = Some(probe);
+                        self.add_error = None;
+                        set_input(&self.add_name.clone(), &name, window, cx);
+                    }
+                    Err(err) => {
+                        self.probe = None;
+                        self.add_error = Some(err);
+                    }
+                }
+            }
+            UiEvent::AddResult(result) => {
+                self.adding = false;
+                match result {
+                    Ok(dto) => {
+                        self.show_add = false;
+                        self.add_error = None;
+                        self.probe = None;
+                        set_input(&self.add_url.clone(), "", window, cx);
+                        set_input(&self.add_name.clone(), "", window, cx);
+                        set_input(&self.add_schedule.clone(), "", window, cx);
+                        set_input(&self.add_mirrors.clone(), "", window, cx);
+                        let id = dto.id.clone();
+                        self.push_notice(NoticeKind::Success, format!("Added {}", dto.file_name));
+                        self.merge_download(dto);
+                        self.selection = vec![id.clone()];
+                        self.focused_id = Some(id);
+                    }
+                    Err(err) => {
+                        self.add_error = Some(err);
+                    }
+                }
+            }
+            UiEvent::SettingsSaved(result) => {
+                let was_open = self.show_settings;
+                self.saving_settings = false;
+                match result {
+                    Ok(settings) => {
+                        self.settings = settings;
+                        self.show_settings = false;
+                        self.settings_error = None;
+                        self.sync_settings_inputs(window, cx);
+                        self.apply_theme(window, cx);
+                        if was_open {
+                            self.push_notice(NoticeKind::Success, "Settings saved");
+                        }
+                        self.send(Command::Load);
+                    }
+                    Err(err) => {
+                        self.settings_error = Some(err);
+                    }
+                }
+            }
+            UiEvent::History(rows) => {
+                self.history = rows;
+            }
+            UiEvent::DirectoryPicked { target, path } => {
+                if let Some(path) = path {
+                    match target {
+                        PickTarget::AddDirectory => {
+                            set_input(&self.add_dir.clone(), &path, window, cx)
+                        }
+                        PickTarget::SettingsDirectory => {
+                            set_input(&self.set_dir.clone(), &path, window, cx)
+                        }
+                    }
+                }
+            }
+            UiEvent::Notice(notice) => {
+                self.push_notice(notice.kind, notice.message);
+            }
+            UiEvent::Update(event) => match event {
+                UpdateUiEvent::Checking => {
+                    self.update_state = UpdateUiState::Checking;
+                }
+                UpdateUiEvent::UpToDate { latest } => {
+                    self.update_latest_version = latest;
+                    self.update_state = UpdateUiState::UpToDate;
+                }
+                UpdateUiEvent::Available {
+                    version,
+                    notes,
+                    asset_name,
+                    size,
+                } => {
+                    self.update_latest_version = version;
+                    self.update_notes = notes.chars().take(600).collect();
+                    self.update_asset_name = asset_name;
+                    self.update_size = size;
+                    self.update_downloaded = 0;
+                    self.update_total = size;
+                    self.update_speed = 0;
+                    self.update_last_progress = None;
+                    self.update_error.clear();
+                    self.update_state = UpdateUiState::Available;
+                }
+                UpdateUiEvent::Progress { downloaded, total } => {
+                    if let Some((previous, at)) = self.update_last_progress {
+                        let elapsed_ms = at.elapsed().as_millis() as i64;
+                        if elapsed_ms >= 100 && downloaded >= previous {
+                            self.update_speed = (downloaded - previous) as i64 * 1000 / elapsed_ms;
+                        }
+                    }
+                    self.update_last_progress = Some((downloaded, Instant::now()));
+                    self.update_downloaded = downloaded;
+                    if total > 0 {
+                        self.update_total = total;
+                    }
+                    self.update_state = UpdateUiState::Downloading;
+                }
+                UpdateUiEvent::Verifying => {
+                    self.update_state = UpdateUiState::Verifying;
+                }
+                UpdateUiEvent::ReadyToInstall {
+                    version,
+                    asset_name,
+                } => {
+                    self.update_latest_version = version;
+                    self.update_asset_name = asset_name;
+                    self.update_state = UpdateUiState::Ready;
+                }
+                UpdateUiEvent::DownloadCancelled => {
+                    self.update_speed = 0;
+                    self.update_last_progress = None;
+                    self.update_downloaded = 0;
+                    self.update_state = UpdateUiState::Available;
+                }
+                UpdateUiEvent::RestartRequired => {
+                    self.update_state = UpdateUiState::Installing;
+                    cx.quit();
+                }
+                UpdateUiEvent::Failed { message } => {
+                    self.update_error = message;
+                    self.update_speed = 0;
+                    self.update_state = UpdateUiState::Failed;
+                }
+            },
+            UiEvent::NativeHostResult(result) => match result {
+                Ok(message) => self.push_notice(NoticeKind::Success, message),
+                Err(message) => self.push_notice(NoticeKind::Error, message),
+            },
+            UiEvent::ShowWindow => {
+                window.activate_window();
+            }
+            UiEvent::QuitApp => {
+                cx.quit();
+            }
+        }
     }
 
     fn update_tray_stats(&mut self) {
@@ -918,38 +941,43 @@ impl PdmApp {
 
     // ---------------------------------------------------------------- queries
 
-    fn visible(&self) -> Vec<DownloadDto> {
+    /// Indices into `self.downloads` after filter/search/sort. Indices
+    /// (not cloned DTOs) keep per-frame rendering allocation-free.
+    fn visible_indices(&self) -> Vec<usize> {
         let needle = self.search_query.trim().to_lowercase();
-        let mut items: Vec<DownloadDto> = self
+        let mut indices: Vec<usize> = self
             .downloads
             .iter()
-            .filter(|item| self.filter.matches(item))
-            .filter(|item| {
+            .enumerate()
+            .filter(|(_, item)| self.filter.matches(item))
+            .filter(|(_, item)| {
                 self.category_filter
                     .map(|id| item.category_id == Some(id))
                     .unwrap_or(true)
             })
-            .filter(|item| matches_search(item, &needle))
-            .cloned()
+            .filter(|(_, item)| format::matches_search(item, &needle))
+            .map(|(index, _)| index)
             .collect();
 
         let direction = if self.sort_ascending { 1 } else { -1 };
         let key = self.sort_key;
-        items.sort_by(|a, b| {
+        let downloads = &self.downloads;
+        indices.sort_by(|&a, &b| {
+            let (x, y) = (&downloads[a], &downloads[b]);
             let ord = match key {
-                SortKey::Name => a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()),
-                SortKey::Size => (a.total_bytes.unwrap_or(-1)).cmp(&b.total_bytes.unwrap_or(-1)),
-                SortKey::Status => status_rank(&a.status).cmp(&status_rank(&b.status)),
-                SortKey::Progress => format::progress_of(a.downloaded_bytes, a.total_bytes)
-                    .partial_cmp(&format::progress_of(b.downloaded_bytes, b.total_bytes))
+                SortKey::Name => x.file_name.to_lowercase().cmp(&y.file_name.to_lowercase()),
+                SortKey::Size => (x.total_bytes.unwrap_or(-1)).cmp(&y.total_bytes.unwrap_or(-1)),
+                SortKey::Status => status_rank(&x.status).cmp(&status_rank(&y.status)),
+                SortKey::Progress => format::progress_of(x.downloaded_bytes, x.total_bytes)
+                    .partial_cmp(&format::progress_of(y.downloaded_bytes, y.total_bytes))
                     .unwrap_or(std::cmp::Ordering::Equal),
-                SortKey::Speed => a.speed.cmp(&b.speed),
-                SortKey::DateAdded => a.created_at.cmp(&b.created_at),
+                SortKey::Speed => x.speed.cmp(&y.speed),
+                SortKey::DateAdded => x.created_at.cmp(&y.created_at),
             };
-            let ord = ord.then_with(|| a.id.cmp(&b.id));
+            let ord = ord.then_with(|| x.id.cmp(&y.id));
             if direction < 0 { ord.reverse() } else { ord }
         });
-        items
+        indices
     }
 
     fn counts(&self) -> (usize, usize, usize, usize, usize, usize) {
@@ -1261,8 +1289,11 @@ impl PdmApp {
             modifiers.control
         };
         if modifiers.shift {
-            let visible = self.visible();
-            let ids: Vec<String> = visible.iter().map(|d| d.id.clone()).collect();
+            let visible = self.visible_indices();
+            let ids: Vec<String> = visible
+                .iter()
+                .map(|index| self.downloads[*index].id.clone())
+                .collect();
             if let (Some(clicked), Some(anchor)) = (
                 ids.iter().position(|x| x == id),
                 self.focused_id
@@ -1291,15 +1322,6 @@ impl PdmApp {
         self.show_details = true;
         cx.notify();
     }
-}
-
-/// Search predicate: case-insensitive substring over filename, URL, and
-/// destination. `needle` must already be trimmed and lowercased.
-fn matches_search(item: &DownloadDto, needle: &str) -> bool {
-    needle.is_empty()
-        || item.file_name.to_lowercase().contains(needle)
-        || item.url.to_lowercase().contains(needle)
-        || item.destination.to_lowercase().contains(needle)
 }
 
 fn status_rank(status: &str) -> i32 {
@@ -1430,7 +1452,7 @@ impl Render for PdmApp {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         let palette = Palette::from_theme(cx);
-        let visible = self.visible();
+        let visible = self.visible_indices();
         let (all, downloading, queued, paused, completed, failed) = self.counts();
 
         let root = div()
@@ -1468,10 +1490,13 @@ impl Render for PdmApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this: &mut Self, _: &SelectAllVisible, _, cx| {
-                let visible = this.visible();
-                this.selection = visible.iter().map(|d| d.id.clone()).collect();
-                if let Some(first) = visible.first() {
-                    this.focused_id = Some(first.id.clone());
+                let visible = this.visible_indices();
+                this.selection = visible
+                    .iter()
+                    .map(|index| this.downloads[*index].id.clone())
+                    .collect();
+                if let Some(&first) = visible.first() {
+                    this.focused_id = Some(this.downloads[first].id.clone());
                 }
                 cx.notify();
             }))
@@ -1513,7 +1538,7 @@ impl Render for PdmApp {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .child(self.render_list_header(&palette, &visible, cx))
+                            .child(self.render_list_header(&palette, visible.len(), cx))
                             .child(self.render_list(&palette, &visible, cx)),
                     )
                     .when(self.show_details, |this| {
@@ -2128,7 +2153,7 @@ impl PdmApp {
     fn render_list_header(
         &self,
         palette: &Palette,
-        visible: &[DownloadDto],
+        visible_count: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let title = self
@@ -2168,7 +2193,7 @@ impl PdmApp {
                             )
                             .child(div().text_xs().text_color(palette.faint).child(format!(
                                 "{} of {} download{}",
-                                visible.len(),
+                                visible_count,
                                 self.downloads.len(),
                                 if self.downloads.len() == 1 { "" } else { "s" }
                             ))),
@@ -2301,7 +2326,7 @@ impl PdmApp {
     fn render_list(
         &self,
         palette: &Palette,
-        visible: &[DownloadDto],
+        visible: &[usize],
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.loading && !self.loaded_once {
@@ -2409,8 +2434,8 @@ impl PdmApp {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
-        for item in visible {
-            list = list.child(self.render_row(palette, item, cx));
+        for &index in visible {
+            list = list.child(self.render_row(palette, &self.downloads[index], cx));
         }
         list.into_any_element()
     }
@@ -3583,7 +3608,7 @@ impl PdmApp {
                         this.settings_theme = value.to_string();
                         cx.notify();
                     }))
-        };
+            };
 
         let dir_row = div()
             .flex()
@@ -4602,50 +4627,4 @@ fn checkbox_visual(palette: &Palette, checked: bool) -> AnyElement {
             this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(13.0)))
         })
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_download() -> DownloadDto {
-        DownloadDto {
-            id: "1".to_string(),
-            url: "https://example.com/releases/Ubuntu-24.04.iso".to_string(),
-            final_url: None,
-            file_name: "Ubuntu-24.04.iso".to_string(),
-            destination: "/home/user/Downloads/PDM/Ubuntu-24.04.iso".to_string(),
-            directory: "/home/user/Downloads/PDM".to_string(),
-            category_id: None,
-            category: None,
-            total_bytes: Some(1024),
-            downloaded_bytes: 10,
-            status: "paused".to_string(),
-            error: None,
-            supports_ranges: true,
-            connections: 8,
-            active_connections: 0,
-            speed: 0,
-            eta_secs: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            started_at: None,
-            completed_at: None,
-            scheduled_at: None,
-            queued: false,
-            segments: Vec::new(),
-            mirrors: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn search_matches_filename_url_and_destination_case_insensitively() {
-        let item = sample_download();
-        assert!(matches_search(&item, ""));
-        assert!(matches_search(&item, "ubuntu"));
-        assert!(matches_search(&item, "24.04.iso"));
-        assert!(matches_search(&item, "example.com"));
-        assert!(matches_search(&item, "downloads/pdm"));
-        assert!(!matches_search(&item, "windows"));
-        assert!(!matches_search(&item, "fedora"));
-    }
 }

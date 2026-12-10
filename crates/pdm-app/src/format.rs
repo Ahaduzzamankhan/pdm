@@ -99,6 +99,15 @@ pub fn average_speed(
     format_speed(downloaded / elapsed)
 }
 
+/// Search predicate: case-insensitive substring over filename, URL, and
+/// destination. `needle` must already be trimmed and lowercased.
+pub fn matches_search(item: &crate::models::DownloadDto, needle: &str) -> bool {
+    needle.is_empty()
+        || item.file_name.to_lowercase().contains(needle)
+        || item.url.to_lowercase().contains(needle)
+        || item.destination.to_lowercase().contains(needle)
+}
+
 pub fn progress_of(downloaded: i64, total: Option<i64>) -> f64 {
     match total {
         Some(total) if total > 0 => (downloaded as f64 / total as f64).clamp(0.0, 1.0),
@@ -193,5 +202,42 @@ mod tests {
         assert!(is_active("downloading"));
         assert!(can_resume("paused"));
         assert!(!can_resume("completed"));
+    }
+
+    #[test]
+    fn search_matches_filename_url_and_destination() {
+        let item = crate::models::DownloadDto {
+            id: "1".to_string(),
+            url: "https://example.com/releases/Ubuntu-24.04.iso".to_string(),
+            final_url: None,
+            file_name: "Ubuntu-24.04.iso".to_string(),
+            destination: "/home/user/Downloads/PDM/Ubuntu-24.04.iso".to_string(),
+            directory: "/home/user/Downloads/PDM".to_string(),
+            category_id: None,
+            category: None,
+            total_bytes: Some(1024),
+            downloaded_bytes: 10,
+            status: "paused".to_string(),
+            error: None,
+            supports_ranges: true,
+            connections: 8,
+            active_connections: 0,
+            speed: 0,
+            eta_secs: None,
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            started_at: None,
+            completed_at: None,
+            scheduled_at: None,
+            queued: false,
+            segments: Vec::new(),
+            mirrors: Vec::new(),
+        };
+        assert!(matches_search(&item, ""));
+        assert!(matches_search(&item, "ubuntu"));
+        assert!(matches_search(&item, "24.04.iso"));
+        assert!(matches_search(&item, "example.com"));
+        assert!(matches_search(&item, "downloads/pdm"));
+        assert!(!matches_search(&item, "windows"));
+        assert!(!matches_search(&item, "fedora"));
     }
 }

@@ -181,6 +181,9 @@ pub fn spawn_service(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
         .name("pdm-service".to_string())
         .spawn(move || {
             let runtime = match tokio::runtime::Builder::new_multi_thread()
+                // Downloads are network-bound; 4 polling threads are plenty
+                // and keep the idle footprint (thread stacks) small.
+                .worker_threads(4)
                 .enable_all()
                 .build()
             {
