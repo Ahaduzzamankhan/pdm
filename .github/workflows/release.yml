@@ -214,16 +214,23 @@ jobs:
           cargo build --locked --release -p installer-packager
           ./target/release/pdm-packager manifest --stage dmg-stage --out "dist-assets/pdm-installer-manifest-$suffix.json" --version "$version" --os macos --arch "$arch"
           ./target/release/pdm-packager verify --manifest "dist-assets/pdm-installer-manifest-$suffix.json" --stage dmg-stage
-      - name: Build custom PDM setup (compressed wizard, online payload)
+      - name: Build Inno Setup installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
-          choco install upx -y --no-progress
-          $upx = Get-Command upx.exe -ErrorAction SilentlyContinue
-          if (-not $upx) { $upx = Get-Command "C:\ProgramData\chocolatey\bin\upx.exe" }
-          Copy-Item "target\${{ matrix.target }}\release\pdm-installer-ui.exe" "dist-assets\pdm-$version-windows-x86_64-setup.exe"
-          & $upx.Source --best --lzma "dist-assets\pdm-$version-windows-x86_64-setup.exe"
+          $stage = "stage-inno"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          Copy-Item README.md "$stage\README.md"
+          Copy-Item LICENSE "$stage\LICENSE"
+          choco install innosetup -y --no-progress
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) { $iscc = Get-Command "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc.Source "/DAppVersion=$version" "/DStageDir=$((Resolve-Path $stage).Path)" "installer\inno\pdm.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed: $LASTEXITCODE" }
+          Copy-Item "installer\inno\Output\pdm-setup.exe" "dist-assets\pdm-$version-windows-x86_64-setup.exe"
           Get-Item "dist-assets\pdm-$version-windows-x86_64-setup.exe" | Select-Object Name,Length
       - name: Package portable zip, manifest and MSI
         if: runner.os == 'Windows'
