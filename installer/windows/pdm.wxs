@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PDM MSI (WiX v3). Build from repo root:
+    candle.exe -dVersion=<version> -dSourceDir=<stage dir> installer\windows\pdm.wxs
+    light.exe -out pdm-<version>-windows-x86_64.msi pdm.wixobj
+  Per-user install (no admin), MajorUpgrade, Start Menu shortcut.
+  The Product/@UpgradeCode matches the Inno Setup AppId so both
+  installers are treated as the same product line.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="PDM" Language="1033" Version="$(var.Version)"
+           Manufacturer="PDM"
+           UpgradeCode="8F2C4A61-5D3E-4B7A-9C2D-1E6F0A3B5D72">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             Description="PDM - Public Download Manager" Manufacturer="PDM" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of PDM is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="PDM">
+            <Component Id="MainFiles" Guid="*">
+              <File Id="PdmExe" Name="pdm.exe" Source="$(var.SourceDir)\pdm.exe" KeyPath="yes" />
+              <File Id="HostExe" Name="pdm-native-host.exe" Source="$(var.SourceDir)\pdm-native-host.exe" />
+              <File Id="InstallerExe" Name="pdm-installer.exe" Source="$(var.SourceDir)\pdm-installer.exe" />
+              <File Id="InstallerUiExe" Name="pdm-installer-ui.exe" Source="$(var.SourceDir)\pdm-installer-ui.exe" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <DirectoryRef Id="ProgramMenuFolder">
+        <Component Id="StartMenuShortcut" Guid="*">
+          <Shortcut Id="StartMenuPDM" Name="PDM"
+                    Description="PDM - Public Download Manager"
+                    Target="[INSTALLFOLDER]pdm.exe"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="CleanStartMenuPDM" Directory="ProgramMenuFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\PDM" Name="StartMenuShortcut"
+                         Type="string" Value="installed" KeyPath="yes" />
+        </Component>
+      </DirectoryRef>
+    </Directory>
+
+    <Feature Id="MainFeature" Title="PDM" Level="1">
+      <ComponentRef Id="MainFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Product>
+</Wix>

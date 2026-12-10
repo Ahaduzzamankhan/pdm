@@ -1,0 +1,12 @@
+[package]
+name = "installer-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PDM installer platform integration: shortcuts, uninstaller registration, XDG and app-bundle handling"
+
+[dependencies]
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

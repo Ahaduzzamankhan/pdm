@@ -84,6 +84,8 @@ jobs:
         env:
           PDM_UPDATE_PUBKEY_HEX: ${{ vars.PDM_UPDATE_PUBKEY_HEX }}
         run: cargo build --locked --release -p pdm-app --target ${{ matrix.target }}
+      - name: Build installer tools
+        run: cargo build --locked --release -p installer-packager -p installer-runtime -p installer-ui --target ${{ matrix.target }}
       - name: Package assets
         shell: bash
         run: |
@@ -93,11 +95,17 @@ jobs:
           if [ "$suffix" = "windows-x86_64" ]; then
             cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
             cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host.exe"
+            cp "target/${{ matrix.target }}/release/pdm-installer.exe" "dist-assets/pdm-installer-$suffix.exe"
+            cp "target/${{ matrix.target }}/release/pdm-installer-ui.exe" "dist-assets/pdm-installer-ui-$suffix.exe"
           else
             cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
             chmod +x "dist-assets/pdm-$version-$suffix"
             cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host"
             chmod +x "dist-assets/pdm-native-host"
+            cp "target/${{ matrix.target }}/release/pdm-installer" "dist-assets/pdm-installer-$suffix"
+            chmod +x "dist-assets/pdm-installer-$suffix"
+            cp "target/${{ matrix.target }}/release/pdm-installer-ui" "dist-assets/pdm-installer-ui-$suffix"
+            chmod +x "dist-assets/pdm-installer-ui-$suffix"
           fi
       - name: Package Debian installer
         if: runner.os == 'Linux'
@@ -127,6 +135,30 @@ jobs:
            downloads, resume, queues and automatic updates.
           EOF
           dpkg-deb --root-owner-group --build "$root" "dist-assets/pdm-$version-linux-x86_64.deb"
+      - name: Package portable tar.zst, RPM and manifest
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          sudo apt-get install -y zstd rpm
+          cargo build --locked --release -p installer-packager
+          stage="stage-portable"
+          mkdir -p "$stage"
+          cp "target/${{ matrix.target }}/release/pdm" "$stage/pdm"
+          cp "target/${{ matrix.target }}/release/pdm-native-host" "$stage/pdm-native-host"
+          cp "target/${{ matrix.target }}/release/pdm-installer" "$stage/pdm-installer"
+          cp "target/${{ matrix.target }}/release/pdm-installer-ui" "$stage/pdm-installer-ui"
+          cp installer/pdm.desktop "$stage/pdm.desktop"
+          cp crates/pdm-app/assets/icons/icon.png "$stage/icon.png"
+          chmod +x "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm-installer" "$stage/pdm-installer-ui"
+          ./target/release/pdm-packager manifest --stage "$stage" --out "dist-assets/pdm-installer-manifest-linux-x86_64.json" --version "$version" --os linux --arch x86_64
+          ./target/release/pdm-packager verify --manifest "dist-assets/pdm-installer-manifest-linux-x86_64.json" --stage "$stage"
+          tar --zstd -cf "dist-assets/pdm-$version-linux-x86_64.tar.zst" -C "$stage" .
+          mkdir -p rpmbuild/BUILD rpmbuild/RPMS rpmbuild/SOURCES rpmbuild/SPECS rpmbuild/SRPMS
+          cp "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm-installer" "$stage/pdm-installer-ui" "$stage/pdm.desktop" "$stage/icon.png" rpmbuild/SOURCES/
+          cp installer/linux/pdm.spec rpmbuild/SPECS/
+          rpmbuild --define "_topdir $PWD/rpmbuild" --define "_version $version" -bb rpmbuild/SPECS/pdm.spec
+          cp rpmbuild/RPMS/x86_64/*.rpm "dist-assets/pdm-$version-linux-x86_64.rpm"
       - name: Package macOS DMG installer
         if: runner.os == 'macOS'
         shell: bash
@@ -140,6 +172,10 @@ jobs:
           chmod +x "$app/Contents/MacOS/pdm"
           cp "target/${{ matrix.target }}/release/pdm-native-host" "$app/Contents/MacOS/pdm-native-host"
           chmod +x "$app/Contents/MacOS/pdm-native-host"
+          cp "target/${{ matrix.target }}/release/pdm-installer" "$app/Contents/MacOS/pdm-installer"
+          chmod +x "$app/Contents/MacOS/pdm-installer"
+          cp "target/${{ matrix.target }}/release/pdm-installer-ui" "$app/Contents/MacOS/pdm-installer-ui"
+          chmod +x "$app/Contents/MacOS/pdm-installer-ui"
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -168,6 +204,16 @@ jobs:
           iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "PDM" -srcfolder "$stage" -ov -format UDZO "dist-assets/pdm-$version-$suffix.dmg"
+      - name: Generate macOS installer manifest
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          suffix="${{ matrix.asset_suffix }}"
+          arch="${suffix##*-}"
+          cargo build --locked --release -p installer-packager
+          ./target/release/pdm-packager manifest --stage dmg-stage --out "dist-assets/pdm-installer-manifest-$suffix.json" --version "$version" --os macos --arch "$arch"
+          ./target/release/pdm-packager verify --manifest "dist-assets/pdm-installer-manifest-$suffix.json" --stage dmg-stage
       - name: Build Inno Setup installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -182,6 +228,26 @@ jobs:
           ISCC.exe /DAppVersion=${{ steps.version.outputs.version }} /Odist-installer installer\pdm.iss
           $setup = Get-ChildItem dist-installer\*.exe | Select-Object -First 1
           Copy-Item $setup.FullName "dist-assets\pdm-${{ steps.version.outputs.version }}-windows-x86_64-setup.exe"
+      - name: Package portable zip, manifest and MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $stage = "stage-win"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-installer.exe" "$stage\pdm-installer.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-installer-ui.exe" "$stage\pdm-installer-ui.exe"
+          Copy-Item README.md "$stage\README.md"
+          Copy-Item LICENSE "$stage\LICENSE"
+          & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-windows-x86_64.json" --version $version --os windows --arch x86_64
+          & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-windows-x86_64.json" --stage $stage
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-windows-x86_64-portable.zip" -Force
+          choco install wixtoolset -y --no-progress --ignore-checksums
+          $env:PATH += ";C:\Program Files (x86)\WiX Toolset v3.14\bin"
+          candle.exe -arch x64 -dVersion=$version -dSourceDir="$stage" installer\windows\pdm.wxs -out pdm.wixobj
+          light.exe -o "dist-assets\pdm-$version-windows-x86_64.msi" pdm.wixobj
       - name: Upload assets
         uses: actions/upload-artifact@v4
         with:
@@ -308,3 +374,121 @@ jobs:
             gh release create "$TAG" --title "PDM $TAG" --generate-notes --verify-tag
           fi
           gh release upload "$TAG" release-assets/pdm-* release-assets/checksums.txt release-assets/update-manifest.json --clobber
+
+  appimage:
+    name: AppImage (Linux x86_64)
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ env.TAG }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Download Linux release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux-x86_64
+          path: artifacts
+      - name: Build AppImage
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          sudo apt-get update
+          sudo apt-get install -y fuse libfuse2 file desktop-file-utils
+          mkdir -p tools
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O tools/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage -O tools/linuxdeploy-plugin-appimage-x86_64.AppImage
+          chmod +x tools/linuxdeploy-x86_64.AppImage tools/linuxdeploy-plugin-appimage-x86_64.AppImage
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
+          cp "artifacts/pdm-$version-linux-x86_64" AppDir/usr/bin/pdm
+          cp artifacts/pdm-native-host AppDir/usr/bin/pdm-native-host
+          cp artifacts/pdm-installer-linux-x86_64 AppDir/usr/bin/pdm-installer
+          cp artifacts/pdm-installer-ui-linux-x86_64 AppDir/usr/bin/pdm-installer-ui
+          chmod +x AppDir/usr/bin/pdm AppDir/usr/bin/pdm-native-host AppDir/usr/bin/pdm-installer AppDir/usr/bin/pdm-installer-ui
+          cp installer/pdm.desktop AppDir/usr/share/applications/pdm.desktop
+          cp crates/pdm-app/assets/icons/icon.png AppDir/usr/share/icons/hicolor/512x512/apps/pdm.png
+          cp crates/pdm-app/assets/icons/icon.png AppDir/pdm.png
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export PATH="$PWD/tools:$PATH"
+          ./tools/linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
+          ls -la *.AppImage
+          mv *.AppImage "pdm-$version-linux-x86_64.AppImage"
+      - name: Upload AppImage to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          gh release upload "$TAG" "pdm-$version-linux-x86_64.AppImage" --clobber
+
+  universal-macos:
+    name: Universal DMG + PKG (macOS)
+    needs: [build, publish]
+    runs-on: macos-15
+    env:
+      TAG: ${{ env.TAG }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Download macOS arm64 assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos-aarch64
+          path: artifacts/arm64
+      - name: Download macOS x86_64 assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos-x86_64
+          path: artifacts/x86_64
+      - name: Build universal app, DMG and PKG
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          app="universal/PDM.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create "artifacts/arm64/pdm-$version-macos-aarch64" "artifacts/x86_64/pdm-$version-macos-x86_64" -output "$app/Contents/MacOS/pdm"
+          lipo -create artifacts/arm64/pdm-native-host artifacts/x86_64/pdm-native-host -output "$app/Contents/MacOS/pdm-native-host"
+          lipo -create artifacts/arm64/pdm-installer-macos-aarch64 artifacts/x86_64/pdm-installer-macos-x86_64 -output "$app/Contents/MacOS/pdm-installer"
+          lipo -create artifacts/arm64/pdm-installer-ui-macos-aarch64 artifacts/x86_64/pdm-installer-ui-macos-x86_64 -output "$app/Contents/MacOS/pdm-installer-ui"
+          chmod +x "$app/Contents/MacOS"/*
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>PDM</string>
+            <key>CFBundleDisplayName</key><string>PDM</string>
+            <key>CFBundleIdentifier</key><string>app.pdm.desktop</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleExecutable</key><string>pdm</string>
+            <key>CFBundleIconFile</key><string>icon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>15.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          mkdir -p icon.iconset
+          for size in 16 32 64 128 256 512; do
+            sips -z $size $size crates/pdm-app/assets/icons/icon.png --out "icon.iconset/icon_${size}x${size}.png" >/dev/null
+          done
+          for size in 16 32 64 128 256; do
+            sips -z $((size * 2)) $((size * 2)) crates/pdm-app/assets/icons/icon.png --out "icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
+          mkdir -p dmg-stage pkgroot
+          cp -R "$app" dmg-stage/PDM.app
+          cp -R "$app" pkgroot/PDM.app
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "PDM" -srcfolder dmg-stage -ov -format UDZO "pdm-$version-macos-universal.dmg"
+          pkgbuild --root pkgroot --identifier app.pdm.desktop --version "$version" --install-location /Applications "pdm-$version-macos-universal.pkg"
+      - name: Upload universal artifacts to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          gh release upload "$TAG" "pdm-$version-macos-universal.dmg" "pdm-$version-macos-universal.pkg" --clobber

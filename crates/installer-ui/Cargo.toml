@@ -1,0 +1,20 @@
+[package]
+name = "installer-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PDM GPUI installer wizard (mirrors the app's design tokens; doubles as the silent installer CLI)"
+
+[[bin]]
+name = "pdm-installer-ui"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit = "=0.13.0"
+installer-core = { path = "../installer-core" }
+installer-runtime = { path = "../installer-runtime" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tracing = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

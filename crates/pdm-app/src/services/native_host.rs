@@ -91,14 +91,13 @@ pub fn write_pid_file() {
 
 /// Command builder that never flashes a console window: the app and host
 /// are GUI-subsystem processes, so console children (reg, tasklist) would
-/// otherwise pop a black cmd window on screen.
+/// otherwise pop a black cmd window on screen. Windows-only: every caller
+/// is in a `#[cfg(windows)]` block.
+#[cfg(windows)]
 fn quiet_command(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
     let mut cmd = std::process::Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd
 }
 

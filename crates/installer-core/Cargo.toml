@@ -1,0 +1,15 @@
+[package]
+name = "installer-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PDM installer core: manifests, SHA-256 verification, install plans, atomic apply/rollback, uninstall"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
