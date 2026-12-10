@@ -73,7 +73,7 @@ jobs:
             artifact: pdm-linux-x86_64
             binary: pdm
             target: x86_64-unknown-linux-gnu
-          - os: macos-15
+          - os: macos-latest
             artifact: pdm-macos-aarch64
             binary: pdm
             target: aarch64-apple-darwin
