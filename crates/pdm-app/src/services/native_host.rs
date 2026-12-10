@@ -18,7 +18,7 @@ use crate::services::paths::AppPaths;
 /// Chrome extension ID derived from the public key pinned in
 /// `extension/manifest.json` (`key` field). The native host allowlist and
 /// the extension must agree or Chrome refuses the connection.
-pub const EXTENSION_ID: &str = "hknaoeiegfeffloojoknnmjeklafmibm";
+pub const EXTENSION_ID: &str = "gknaoeiegfefelnoiojnmmjejlafmiam";
 /// Firefox add-on ID (`browser_specific_settings.gecko.id`).
 pub const FIREFOX_EXTENSION_ID: &str = "download@pdm.app";
 pub const HOST_NAME: &str = "app.pdm.desktop";

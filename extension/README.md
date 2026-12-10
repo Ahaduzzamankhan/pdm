@@ -39,6 +39,6 @@ Captured cookies are only sent to the original host, never to mirrors.
 The extension is plain Manifest V3 (no build step): `manifest.json`,
 `background.js` (service worker), `popup.html`/`popup.js`, `icons/`.
 The pinned `key` in the manifest fixes the Chrome extension ID
-(`hknaoeiegfeffloojoknnmjeklafmibm`) so the native host allowlist in
+(`gknaoeiegfefelnoiojnmmjejlafmiam`) so the native host allowlist in
 `crates/pdm-app/src/services/native_host.rs` (`EXTENSION_ID`) stays valid.
 If you regenerate the key, update both places together.
