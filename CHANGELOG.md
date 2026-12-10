@@ -25,14 +25,21 @@ Changes since v0.2.0.
 - **Legacy-download fallback**: if PDM cannot take a captured download, the
   browser download simply continues; if a captured download later fails in
   PDM, the extension restarts it as a browser download automatically.
+- **Custom tray popup**: left-clicking the tray icon opens a small PDM-styled
+  panel (live speed, active/queued/paused counts, Pause all / Resume all /
+  Show PDM / Quit PDM). Closing the window (X, Alt+F4, or the titlebar close)
+  always minimizes to the tray so downloads keep running; Quit from the tray
+  is the exit. The native right-click menu remains as fallback.
 - **Collapsible sidebar** (Ctrl/Cmd+B, list-header panel button, or the
   sidebar header button).
 - **Fast-start downloads**: workers burst to the full connection count
   after the first throughput sample instead of ramping up one worker every
   few seconds; speed meter reports the measured 1-second rate directly.
-- Website: Product Hunt launch popup, real app screenshots (dark/light),
-  SEO meta/Open Graph/JSON-LD, FAQ section, `robots.txt` and
-  `sitemap.xml`.
+- Website: rebuilt with Astro (structured components/content), Product Hunt
+  launch popup, real app screenshots (dark/light), SEO meta/Open
+  Graph/JSON-LD, FAQ section, `robots.txt` and `sitemap.xml`.
+- Windows release installer: per-user Inno Setup build (portable zip and
+  other platform packages unchanged).
 
 ### Changed
 
@@ -50,9 +57,12 @@ Changes since v0.2.0.
 
 ### Fixed
 
-- Pause accounting (bytes/flush on pause), X-button now quits when idle
-  and minimizes to tray only while downloads are active, and small-text
-  blur from a theme font-size override.
+- Pause accounting (bytes/flush on pause) and small-text blur from a theme
+  font-size override.
+- yt-dlp video downloads: no console window flashes on Windows
+  (CREATE_NO_WINDOW), ffmpeg is auto-provisioned on first use when missing
+  so merged video+audio formats download instead of failing, and progress
+  updates stream live from piped output.
 - Download search (filename/URL/destination) and the theme segmented
   control's selected state.
 - Browser extension ID mismatch in the native-host allowlist (the pinned
@@ -67,6 +77,11 @@ Changes since v0.2.0.
 - Worker-pool counter race (count incremented after spawn), burst-spawn
   churn risk, capture-failures file take race, and native-host registration
   check that ignored a deleted registry key.
+- Extension injection: startup registration now also verifies the native-host
+  manifest allows the pinned extension ID, so stale manifests from older
+  builds are rewritten instead of silently blocking the browser connection;
+  the extensions-page opener tries Chrome install locations before
+  Edge/Brave/Firefox.
 
 [Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.1...HEAD
 [0.2.1]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.0...v0.2.1
