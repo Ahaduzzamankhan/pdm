@@ -26,6 +26,17 @@ fn restore_window(window: &Window) {
         }
     }
 }
+fn toggle_maximize(window: &Window) {
+    if window.is_maximized() {
+        #[cfg(windows)]
+        restore_window(window);
+        #[cfg(not(windows))]
+        window.zoom_window();
+    } else {
+        window.zoom_window();
+    }
+}
+
 use super::palette::Palette;
 use super::widgets::{icon_element, mono_element};
 
@@ -43,7 +54,7 @@ impl PdmApp {
                 .window_control_area(WindowControlArea::Drag)
                 .on_mouse_down(MouseButton::Left, |event, window, _cx| {
                     if event.click_count >= 2 {
-                        window.zoom_window();
+                        toggle_maximize(window);
                     } else {
                         window.start_window_move();
                     }
@@ -96,18 +107,9 @@ impl PdmApp {
                     // if it doesn't, the button still works.
                     .on_click(cx.listener(move |this, _, window, _cx| match id {
                         "win-min" => window.minimize_window(),
-                        "win-max" => {
-                            if window.is_maximized() {
-                                #[cfg(windows)]
-                                restore_window(window);
-                                #[cfg(not(windows))]
-                                window.zoom_window();
-                            } else {
-                                window.zoom_window();
-                            }
-                        }
+                        "win-max" => toggle_maximize(window),
                         "win-close" => {
-                            if this.close_to_tray {
+                            if this.close_to_tray.load(std::sync::atomic::Ordering::SeqCst) {
                                 if !this.tray_hint_shown {
                                     this.tray_hint_shown = true;
                                     this.push_notice(
@@ -115,8 +117,10 @@ impl PdmApp {
                                         "PDM keeps running in the tray — downloads continue. Right-click the tray icon and choose Quit PDM to exit.",
                                     );
                                 }
+                                this.capture_window_bounds(window);
                                 window.minimize_window();
                             } else {
+                                this.capture_window_bounds(window);
                                 window.remove_window();
                             }
                         }

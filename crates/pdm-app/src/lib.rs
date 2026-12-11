@@ -14,7 +14,8 @@ pub mod update;
 use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, mpsc};
 
 use gpui::prelude::*;
 use gpui::*;
@@ -85,10 +86,11 @@ fn install_panic_hook(log_dir: PathBuf) {
 }
 
 /// Run the application. Blocks until every window closes.
-/// Read the saved theme preference synchronously so the first frame can be
-/// painted in the right theme (no light flash while settings load async).
-/// Best-effort: any failure falls back to the system appearance.
-fn saved_theme_preference() -> Option<String> {
+/// Read saved settings synchronously so the first frame can be painted in
+/// the right theme and at the restored window geometry (no light flash or
+/// repositioning while settings load async). Best-effort: any failure
+/// falls back to defaults.
+fn saved_startup_settings() -> Option<crate::models::AppSettings> {
     let paths = services::paths::AppPaths::resolve().ok()?;
     if !paths.database.exists() {
         return None;
@@ -104,7 +106,7 @@ fn saved_theme_preference() -> Option<String> {
         };
         let loaded = crate::database::settings::load(&pool).await;
         pool.close().await;
-        loaded.ok().flatten().map(|settings| settings.theme)
+        loaded.ok().flatten()
     })
 }
 
@@ -113,6 +115,13 @@ pub fn run() {
     // so this must happen before any logging or output setup.
     if std::env::args().any(|arg| arg == "--native-host") {
         std::process::exit(services::native_host::run_native_host());
+    }
+    // Single instance: a second launch would create a duplicate tray icon
+    // and race the downloads DB. Exit quietly; the running instance is
+    // reachable from its tray icon.
+    if services::native_host::gui_running() {
+        tracing::warn!("another PDM instance is already running; exiting");
+        return;
     }
     services::native_host::write_pid_file();
     // Logging first: the service thread writes here from the start.
@@ -147,6 +156,15 @@ pub fn run() {
             if tray_ok {
                 services::tray::spawn_event_forwarder(tray_cmd_tx, tray_ui_tx);
             }
+            let saved_settings = saved_startup_settings();
+            let saved_theme = saved_settings.as_ref().map(|s| s.theme.clone());
+            let close_to_tray = Arc::new(AtomicBool::new(
+                tray_ok
+                    && saved_settings
+                        .as_ref()
+                        .map(|s| s.close_behavior != "exit")
+                        .unwrap_or(true),
+            ));
             // `init` starts the light theme; the view constructor applies
             // the saved preference (read synchronously below) before the
             // first frame so there is no light flash on dark installs.
@@ -162,10 +180,30 @@ pub fn run() {
                 }),
                 ..Default::default()
             };
-            options.window_bounds = Some(WindowBounds::centered(size(px(1280.0), px(800.0)), cx));
+            let saved_bounds = saved_settings.as_ref().and_then(|s| {
+                match (s.window_x, s.window_y, s.window_width, s.window_height) {
+                    (Some(x), Some(y), Some(w), Some(h)) => Some(Bounds {
+                        origin: point(px(x as f32), px(y as f32)),
+                        size: size(px(w as f32), px(h as f32)),
+                    }),
+                    _ => None,
+                }
+            });
+            options.window_bounds = Some(
+                match (
+                    saved_bounds,
+                    saved_settings
+                        .as_ref()
+                        .map(|s| s.window_maximized)
+                        .unwrap_or(false),
+                ) {
+                    (Some(bounds), true) => WindowBounds::Maximized(bounds),
+                    (Some(bounds), false) => WindowBounds::Windowed(bounds),
+                    _ => WindowBounds::centered(size(px(1280.0), px(800.0)), cx),
+                },
+            );
             options.window_min_size = Some(size(px(880.0), px(560.0)));
 
-            let saved_theme = saved_theme_preference();
             match cx.open_window(options, move |window, cx| {
                 tracing::info!("building main window");
                 cx.new(move |cx| {
@@ -176,6 +214,7 @@ pub fn run() {
                         ui_rx,
                         tray_stats_item,
                         tray_ok,
+                        close_to_tray.clone(),
                         saved_theme.clone(),
                     )
                 })

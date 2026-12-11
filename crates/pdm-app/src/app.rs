@@ -8,7 +8,11 @@
 //! engine progress coalesces into at most one repaint per frame tick.
 
 use std::collections::{HashSet, VecDeque};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc,
+    mpsc::{Receiver, Sender},
+};
 use std::time::{Duration, Instant};
 
 use download_engine::{EngineEvent, EnginePhase};
@@ -243,7 +247,8 @@ pub struct PdmApp {
     logged_first_render: bool,
     tray_stats_item: Option<MenuItem>,
     tray_stats_last: String,
-    close_to_tray: bool,
+    tray_available: bool,
+    close_to_tray: Arc<AtomicBool>,
     tray_hint_shown: bool,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
@@ -319,7 +324,8 @@ impl PdmApp {
         cmd_tx: Sender<Command>,
         events_rx: Receiver<UiEvent>,
         tray_stats_item: Option<MenuItem>,
-        close_to_tray: bool,
+        tray_available: bool,
+        close_to_tray: Arc<AtomicBool>,
         initial_theme: Option<String>,
     ) -> Self {
         let search_input = make_input(window, cx, "Search downloads…", "");
@@ -430,6 +436,7 @@ impl PdmApp {
             logged_first_render: false,
             tray_stats_item,
             tray_stats_last: String::new(),
+            tray_available,
             close_to_tray,
             tray_hint_shown: false,
             context_menu: None,
@@ -445,10 +452,15 @@ impl PdmApp {
         // Closing the window minimizes to the tray (downloads keep
         // running in the background); only the tray Quit item exits the
         // app. Without a tray, default close behavior (quit) is kept.
-        if close_to_tray {
+        if tray_available {
+            let flag = close_to_tray.clone();
             window.on_window_should_close(cx, move |window, _cx| {
-                window.minimize_window();
-                false
+                if flag.load(Ordering::SeqCst) {
+                    window.minimize_window();
+                    false
+                } else {
+                    true
+                }
             });
         }
 
@@ -602,6 +614,7 @@ impl PdmApp {
                 self.downloads = downloads;
                 self.settings = settings;
                 self.settings_theme = self.settings.theme.clone();
+                self.sync_close_to_tray();
                 self.categories = categories;
                 self.queue = queue;
                 self.info = Some(info);
@@ -668,6 +681,7 @@ impl PdmApp {
                 match result {
                     Ok(settings) => {
                         self.settings = settings;
+                        self.sync_close_to_tray();
                         self.show_settings = false;
                         self.settings_error = None;
                         self.sync_settings_inputs(window, cx);
@@ -774,6 +788,7 @@ impl PdmApp {
                 window.activate_window();
             }
             UiEvent::QuitApp => {
+                self.capture_window_bounds(window);
                 cx.quit();
             }
         }
@@ -837,6 +852,29 @@ impl PdmApp {
         self.settings = next.clone();
         self.send(Command::SaveSettings(next));
         cx.notify();
+    }
+
+    fn sync_close_to_tray(&self) {
+        self.close_to_tray.store(
+            self.tray_available && self.settings.close_behavior != "exit",
+            Ordering::SeqCst,
+        );
+    }
+
+    fn capture_window_bounds(&mut self, window: &Window) {
+        let (bounds, maximized) = match window.window_bounds() {
+            WindowBounds::Maximized(bounds) => (bounds, true),
+            WindowBounds::Fullscreen(bounds) | WindowBounds::Windowed(bounds) => (bounds, false),
+        };
+        let mut next = self.settings.clone();
+        next.window_x = Some(bounds.origin.x.0 as i64);
+        next.window_y = Some(bounds.origin.y.0 as i64);
+        next.window_width = Some(bounds.size.width.0 as i64);
+        next.window_height = Some(bounds.size.height.0 as i64);
+        next.window_maximized = maximized;
+        self.settings = next.clone();
+        self.send(Command::SaveSettings(next));
+        self.sync_close_to_tray();
     }
 
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -135,7 +135,7 @@ fn pid_alive(pid: u32) -> bool {
     }
 }
 
-fn gui_running() -> bool {
+pub fn gui_running() -> bool {
     let Some(dir) = data_dir() else {
         return false;
     };

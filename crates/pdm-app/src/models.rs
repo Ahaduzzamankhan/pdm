@@ -132,6 +132,15 @@ pub struct AppSettings {
     pub schedule_pause_time: String,
     /// Daily auto-resume time `HH:MM` (empty = off).
     pub schedule_resume_time: String,
+    /// Window close button behavior: `tray` (minimize to tray, default)
+    /// or `exit` (quit the application).
+    pub close_behavior: String,
+    /// Last window geometry, restored at startup. `None` = default placement.
+    pub window_x: Option<i64>,
+    pub window_y: Option<i64>,
+    pub window_width: Option<i64>,
+    pub window_height: Option<i64>,
+    pub window_maximized: bool,
 }
 
 impl Default for AppSettings {
@@ -154,6 +163,12 @@ impl Default for AppSettings {
             scan_after_download: false,
             schedule_pause_time: String::new(),
             schedule_resume_time: String::new(),
+            close_behavior: "tray".to_string(),
+            window_x: None,
+            window_y: None,
+            window_width: None,
+            window_height: None,
+            window_maximized: false,
         }
     }
 }
@@ -214,6 +229,35 @@ impl AppSettings {
             ),
             ("schedule_pause_time", self.schedule_pause_time.clone()),
             ("schedule_resume_time", self.schedule_resume_time.clone()),
+            ("close_behavior", self.close_behavior.clone()),
+            (
+                "window_x",
+                self.window_x
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+            ),
+            (
+                "window_y",
+                self.window_y
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+            ),
+            (
+                "window_width",
+                self.window_width
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+            ),
+            (
+                "window_height",
+                self.window_height
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+            ),
+            (
+                "window_maximized",
+                if self.window_maximized { "1" } else { "0" }.to_string(),
+            ),
         ]
     }
 
@@ -269,6 +313,18 @@ impl AppSettings {
             }
             "schedule_pause_time" => self.schedule_pause_time = value.to_string(),
             "schedule_resume_time" => self.schedule_resume_time = value.to_string(),
+            "close_behavior" => {
+                if matches!(value, "tray" | "exit") {
+                    self.close_behavior = value.to_string();
+                }
+            }
+            "window_x" => self.window_x = value.parse::<i64>().ok(),
+            "window_y" => self.window_y = value.parse::<i64>().ok(),
+            "window_width" => self.window_width = value.parse::<i64>().ok(),
+            "window_height" => self.window_height = value.parse::<i64>().ok(),
+            "window_maximized" => {
+                self.window_maximized = value == "1" || value == "true";
+            }
             _ => {}
         }
     }
@@ -284,6 +340,15 @@ impl AppSettings {
             .clamp(self.max_connections.max(2), MAX_TOTAL_CONNECTIONS);
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".to_string();
+        }
+        if !matches!(self.close_behavior.as_str(), "tray" | "exit") {
+            self.close_behavior = "tray".to_string();
+        }
+        if let Some(width) = self.window_width {
+            self.window_width = Some(width.clamp(880, 7680));
+        }
+        if let Some(height) = self.window_height {
+            self.window_height = Some(height.clamp(560, 4320));
         }
         self.global_speed_limit = self.global_speed_limit.filter(|value| *value > 0);
         if let Some(last) = &self.last_update_check
