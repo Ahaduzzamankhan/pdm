@@ -191,25 +191,49 @@ api.runtime.onInstalled.addListener(() => {
   });
 });
 
+// Shared with popup.js (keep the two copies identical). Classifies each
+// hit (video/audio/image/file) and carries a filename hint + page referer
+// for the capture payload.
 function collectMedia() {
   var out = [];
   var seen = {};
-  var FILE_EXT = /\.(zip|rar|7z|tar|gz|xz|zst|exe|msi|dmg|pkg|deb|rpm|iso|img|pdf|doc|docx|xls|xlsx|ppt|pptx|mp3|wav|flac|aac|ogg|m4a|mp4|mkv|webm|mov|avi|jpg|jpeg|png|gif|webp|svg|txt|csv|json|apk)(\?.*)?$/i;
-  function add(raw, kind) {
+  var VIDEO = /\.(mp4|mkv|webm|mov|avi|m4v|wmv|flv|ts)(\?.*)?$/i;
+  var AUDIO = /\.(mp3|wav|flac|aac|ogg|m4a|opus)(\?.*)?$/i;
+  var IMAGE = /\.(jpg|jpeg|png|gif|webp|svg|bmp|ico|avif)(\?.*)?$/i;
+  var FILE = /\.(zip|rar|7z|tar|gz|xz|zst|exe|msi|dmg|pkg|deb|rpm|iso|img|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|json|apk)(\?.*)?$/i;
+  function kindFor(url, fallback) {
+    var path = url.split(/[?#]/)[0];
+    if (VIDEO.test(path)) return "video";
+    if (AUDIO.test(path)) return "audio";
+    if (IMAGE.test(path)) return "image";
+    if (FILE.test(path)) return "file";
+    return fallback;
+  }
+  function nameFor(url) {
+    var path = url.split(/[?#]/)[0];
+    var parts = path.split("/").filter(Boolean);
+    if (!parts.length) return null;
+    try { return decodeURIComponent(parts[parts.length - 1]); } catch (e) { return parts[parts.length - 1]; }
+  }
+  function add(raw, fallback) {
     if (out.length >= 50) return;
     try {
       var u = new URL(raw, location.href);
       if (!/^https?:$/.test(u.protocol) || seen[u.href]) return;
       seen[u.href] = 1;
-      out.push({ url: u.href, kind: kind });
+      out.push({ url: u.href, kind: kindFor(u.href, fallback), filename: nameFor(u.href), referer: location.href });
     } catch (e) {}
   }
-  document.querySelectorAll('video[src], audio[src], source[src]').forEach(function (el) { add(el.src, 'media'); });
-  document.querySelectorAll('img[src]').forEach(function (el) {
-    if ((el.naturalWidth || 0) >= 120 || (el.naturalHeight || 0) >= 80) add(el.src, 'image');
+  document.querySelectorAll("video[src], audio[src], source[src]").forEach(function (el) {
+    var tag = (el.tagName || "").toLowerCase();
+    add(el.src || el.currentSrc, tag === "audio" ? "audio" : "video");
   });
-  document.querySelectorAll('a[href]').forEach(function (el) {
-    if (el.hasAttribute('download') || FILE_EXT.test(el.getAttribute('href') || '')) add(el.href, 'link');
+  document.querySelectorAll("img[src]").forEach(function (el) {
+    if ((el.naturalWidth || 0) >= 120 || (el.naturalHeight || 0) >= 80) add(el.src, "image");
+  });
+  document.querySelectorAll("a[href]").forEach(function (el) {
+    var href = el.getAttribute("href") || "";
+    if (el.hasAttribute("download") || FILE.test(href) || VIDEO.test(href) || AUDIO.test(href)) add(el.href, "file");
   });
   return out;
 }
@@ -225,7 +249,7 @@ async function captureMediaFromTab(tabId, referer) {
   const items = (results && results[0] && results[0].result) || [];
   let sent = 0;
   for (const item of items) {
-    if (await capture(item.url, null, referer || null)) sent += 1;
+    if (await capture(item.url, item.filename || null, item.referer || referer || null)) sent += 1;
   }
   return sent;
 }

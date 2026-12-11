@@ -3,42 +3,87 @@
 <head>
 <meta charset="utf-8">
 <style>
-  :root { color-scheme: dark; }
+  /* Obsidian tokens — mirrors the app's pdm-ui dark theme. */
+  :root {
+    color-scheme: dark;
+    --bg: #121317; --surface: #16181E; --border: #262A33;
+    --text: #E2E8F0; --muted: #94A3B8;
+    --primary: #3B82F6; --primary-fg: #FFFFFF;
+    --hover: #1B1D24; --success: #10B981; --danger: #F43F5E;
+  }
   body {
-    margin: 0; width: 300px; padding: 16px;
-    background: #262426; color: #ece5d8;
+    margin: 0; width: 340px; padding: 14px;
+    background: var(--bg); color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 13px;
   }
   .row { display: flex; align-items: center; gap: 10px; }
   .row img { width: 28px; height: 28px; border-radius: 6px; }
   .title { font-weight: 700; font-size: 14px; }
-  .sub { color: #a79b8d; font-size: 11.5px; }
+  .sub { color: var(--muted); font-size: 11.5px; }
   .toggle-row {
     display: flex; align-items: center; gap: 10px;
-    border: 1px solid #403c40; background: #2e2a2e; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
     padding: 10px 12px; margin-top: 14px; cursor: pointer;
   }
   .toggle-row .grow { flex: 1; }
-  .toggle-row .hint { color: #a79b8d; font-size: 11.5px; }
+  .toggle-row .hint { color: var(--muted); font-size: 11.5px; }
   .box {
     width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0;
-    border: 1px solid #403c40; background: #262426;
-    display: grid; place-items: center; color: #10151c; font-size: 12px; font-weight: 700;
+    border: 1px solid var(--border); background: var(--bg);
+    display: grid; place-items: center; color: var(--primary-fg); font-size: 12px; font-weight: 700;
   }
-  .box.on { background: #6ea8d8; border-color: #6ea8d8; }
-  .status { margin-top: 12px; font-family: "Space Mono", ui-monospace, monospace; font-size: 11.5px; color: #a79b8d; }
-  .status .ok { color: #8fae7c; }
-  .status .bad { color: #d96a57; }
+  .box.on { background: var(--primary); border-color: var(--primary); }
+  .status { margin-top: 12px; font-family: "Space Mono", ui-monospace, monospace; font-size: 11.5px; color: var(--muted); }
+  .status .ok { color: var(--success); }
+  .status .bad { color: var(--danger); }
   button {
     width: 100%; margin-top: 12px; padding: 8px 0;
-    border-radius: 6px; border: 1px solid #6ea8d8;
-    background: #6ea8d8; color: #10151c; font-weight: 700; font-size: 13px; cursor: pointer;
+    border-radius: 6px; border: 1px solid var(--primary);
+    background: var(--primary); color: var(--primary-fg); font-weight: 700; font-size: 13px; cursor: pointer;
   }
-  button.secondary { background: #2e2a2e; color: #ece5d8; border-color: #403c40; }
+  button.secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
   button:hover { filter: brightness(1.08); }
-  .foot { margin-top: 12px; color: #a79b8d; font-size: 11.5px; line-height: 1.5; }
-  a { color: #6ea8d8; }
+  button:disabled { opacity: .45; cursor: default; filter: none; }
+
+  /* media picker */
+  #media-panel { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip {
+    width: auto; margin: 0; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+    font-size: 11.5px; font-weight: 600;
+  }
+  .chip.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+  .media-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .media-row {
+    display: flex; align-items: center; gap: 8px; padding: 5px 6px;
+    border-radius: 6px; cursor: pointer;
+  }
+  .media-row:hover { background: var(--hover); }
+  .media-row input { flex-shrink: 0; accent-color: var(--primary); }
+  .media-row .dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+  .dot.video { background: #3B82F6; }
+  .dot.audio { background: #A78BFA; }
+  .dot.image { background: #F59E0B; }
+  .dot.file { background: #94A3B8; }
+  .media-row .fname {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: "Space Mono", ui-monospace, monospace; font-size: 11.5px;
+  }
+  .media-row .fhost { color: var(--muted); font-size: 10.5px; flex-shrink: 0; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .media-row.sent { opacity: .45; }
+  .media-empty { color: var(--muted); font-size: 12px; padding: 10px 4px; text-align: center; }
+  .media-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .media-actions .mini {
+    width: auto; margin: 0; padding: 4px 10px; font-size: 11.5px;
+    background: transparent; border-color: var(--border); color: var(--muted); font-weight: 600;
+  }
+  .media-actions .count { flex: 1; text-align: right; color: var(--muted); font-family: "Space Mono", ui-monospace, monospace; font-size: 11.5px; }
+  .media-actions #send-btn { width: auto; margin: 0; padding: 7px 14px; font-size: 12.5px; }
+
+  .foot { margin-top: 12px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  a { color: var(--primary); }
 </style>
 </head>
 <body>
@@ -61,8 +106,20 @@
 
   <div class="status" id="status">checking connection…</div>
 
+  <button id="scan-btn">Review media on this page</button>
+
+  <div id="media-panel" hidden>
+    <div class="chips" id="filter-chips"></div>
+    <div class="media-list" id="media-list"></div>
+    <div class="media-actions">
+      <button class="mini secondary" id="select-all">All</button>
+      <button class="mini secondary" id="select-none">None</button>
+      <span class="count" id="sel-count"></span>
+      <button id="send-btn" disabled>Send to PDM</button>
+    </div>
+  </div>
+
   <button id="open-pdm" class="secondary">Open PDM</button>
-  <button id="grab-all" class="secondary">Download all media on this page</button>
 
   <p class="foot">
     Tip: right-click any link, video or image → <strong>Download with PDM</strong>.<br>
