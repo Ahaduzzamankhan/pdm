@@ -284,7 +284,54 @@ impl PdmApp {
             .collect();
         let all_visible_selected =
             !visible_ids.is_empty() && visible_ids.iter().all(|id| self.selection.contains(id));
-        let mut row = div()
+        // Sort controls live on the title row, right-aligned.
+        let keys = [
+            SortKey::Name,
+            SortKey::Size,
+            SortKey::Status,
+            SortKey::Progress,
+            SortKey::Speed,
+            SortKey::DateAdded,
+        ];
+        let mut sort_row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .child(div().text_xs().text_color(palette.faint).child("Sort:"));
+        for key in keys {
+            let active = self.sort_key == key;
+            let label = if active {
+                format!(
+                    "{} {}",
+                    key.label(),
+                    if self.sort_ascending { "↑" } else { "↓" }
+                )
+            } else {
+                key.label().to_string()
+            };
+            sort_row = sort_row.child(
+                Button::new(SharedString::from(format!("sort-{}", key.label())))
+                    .rounded(px(6.0))
+                    .xsmall()
+                    .compact()
+                    .when(active, |b| b.secondary().rounded(px(999.0)))
+                    .when(!active, |b| b.ghost())
+                    .label(label)
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        if this.sort_key == key {
+                            this.sort_ascending = !this.sort_ascending;
+                        } else {
+                            this.sort_key = key;
+                            this.sort_ascending = key == SortKey::Name;
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let row = div()
             .id("list-header")
             .flex()
             .flex_col()
@@ -328,8 +375,10 @@ impl PdmApp {
                         div()
                             .flex()
                             .flex_col()
+                            .min_w_0()
                             .child(
                                 div()
+                                    .truncate()
                                     .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(palette.text)
@@ -366,8 +415,8 @@ impl PdmApp {
                                 ),
                         )
                     })
-                    .when(!self.selection.is_empty(), |this| {
-                        let count = self.selection.len();
+                    .when(self.checked_count() > 0, |this| {
+                        let count = self.checked_count();
                         this.child(
                             div()
                                 .flex_shrink_0()
@@ -402,56 +451,9 @@ impl PdmApp {
                                 ),
                         )
                     })
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .child(sort_row),
             );
-
-        let keys = [
-            SortKey::Name,
-            SortKey::Size,
-            SortKey::Status,
-            SortKey::Progress,
-            SortKey::Speed,
-            SortKey::DateAdded,
-        ];
-        let mut sort_row = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
-            .px_3()
-            .pb_2()
-            .child(div().text_xs().text_color(palette.faint).child("Sort:"));
-        for key in keys {
-            let active = self.sort_key == key;
-            let label = if active {
-                format!(
-                    "{} {}",
-                    key.label(),
-                    if self.sort_ascending { "↑" } else { "↓" }
-                )
-            } else {
-                key.label().to_string()
-            };
-            sort_row = sort_row.child(
-                Button::new(SharedString::from(format!("sort-{}", key.label())))
-                    .rounded(px(6.0))
-                    .xsmall()
-                    .compact()
-                    .when(active, |b| b.secondary())
-                    .when(!active, |b| b.ghost())
-                    .label(label)
-                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                        if this.sort_key == key {
-                            this.sort_ascending = !this.sort_ascending;
-                        } else {
-                            this.sort_key = key;
-                            this.sort_ascending = key == SortKey::Name;
-                        }
-                        cx.notify();
-                    })),
-            );
-        }
-        row = row.child(sort_row);
 
         // Column captions
         row.child(
@@ -459,7 +461,7 @@ impl PdmApp {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_3()
+                .gap_2()
                 .px_3()
                 .py_1()
                 .border_t_1()
@@ -495,7 +497,8 @@ impl PdmApp {
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(150.0))
+                        .flex_grow(2.5)
+                        .min_w_0()
                         .truncate()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)

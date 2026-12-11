@@ -7,7 +7,7 @@
 //! channel (see `services::mod`) and are drained at the top of `render`, so
 //! engine progress coalesces into at most one repaint per frame tick.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,9 @@ gpui::actions!(
         SelectAllVisible,
         ToggleDetails,
         ToggleSidebar,
+        FocusPrevRow,
+        FocusNextRow,
+        ToggleFocusedRow,
     ]
 );
 
@@ -71,6 +74,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("cmd-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("f5", RefreshDownloads, Some(CONTEXT)),
+        KeyBinding::new("up", FocusPrevRow, Some(CONTEXT)),
+        KeyBinding::new("down", FocusNextRow, Some(CONTEXT)),
+        KeyBinding::new("space", ToggleFocusedRow, Some(CONTEXT)),
     ]);
 }
 
@@ -250,6 +256,8 @@ pub struct PdmApp {
     notices: Vec<Notice>,
     logged_first_render: bool,
     prev_maximized: bool,
+    checksums: HashMap<String, String>,
+    checksum_pending: Option<String>,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
@@ -441,6 +449,8 @@ impl PdmApp {
             notices: Vec::new(),
             logged_first_render: false,
             prev_maximized: false,
+            checksums: HashMap::new(),
+            checksum_pending: None,
             context_menu: None,
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
@@ -1174,6 +1184,22 @@ impl PdmApp {
         self.downloads.iter().find(|d| &d.id == id)
     }
 
+    /// Ids the user explicitly checked (checkboxes), restricted to rows
+    /// that still exist. Unlike `effective_selection` this never falls
+    /// back to the focused row: counters and toolbar enablement must
+    /// reflect checked rows only.
+    fn checked_selection(&self) -> Vec<String> {
+        self.selection
+            .iter()
+            .filter(|id| self.downloads.iter().any(|d| &d.id == *id))
+            .cloned()
+            .collect()
+    }
+
+    fn checked_count(&self) -> usize {
+        self.checked_selection().len()
+    }
+
     fn effective_selection(&self) -> Vec<String> {
         if !self.selection.is_empty() {
             self.selection.clone()
@@ -1185,21 +1211,21 @@ impl PdmApp {
     }
 
     fn selection_can_pause(&self) -> bool {
-        let ids = self.effective_selection();
+        let ids = self.checked_selection();
         self.downloads
             .iter()
             .any(|d| ids.contains(&d.id) && format::is_active(&d.status))
     }
 
     fn selection_can_resume(&self) -> bool {
-        let ids = self.effective_selection();
+        let ids = self.checked_selection();
         self.downloads
             .iter()
             .any(|d| ids.contains(&d.id) && format::can_resume(&d.status))
     }
 
     fn selection_can_cancel(&self) -> bool {
-        let ids = self.effective_selection();
+        let ids = self.checked_selection();
         self.downloads.iter().any(|d| {
             ids.contains(&d.id)
                 && (format::is_active(&d.status) || d.status == "queued" || d.queued)
@@ -1503,6 +1529,7 @@ impl PdmApp {
     }
 
     fn row_clicked(&mut self, id: &str, modifiers: Modifiers, cx: &mut Context<Self>) {
+        let was_focused = self.focused_id.as_deref() == Some(id);
         let secondary = if cfg!(target_os = "macos") {
             modifiers.platform
         } else {
@@ -1539,9 +1566,107 @@ impl PdmApp {
             self.selection = vec![id.to_string()];
         }
         self.focused_id = Some(id.to_string());
-        self.show_details = true;
+        // Clicking a row opens the inspector; clicking the already-focused
+        // row toggles it closed.
+        self.show_details = if was_focused {
+            !self.show_details
+        } else {
+            true
+        };
         cx.notify();
     }
+
+    /// True when a text input owns keyboard focus (arrow/space/delete must
+    /// edit text, not drive the table).
+    fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
+        let inputs: [&Entity<InputState>; 16] = [
+            &self.search_input,
+            &self.add_url,
+            &self.add_name,
+            &self.add_dir,
+            &self.add_connections,
+            &self.add_schedule,
+            &self.add_mirrors,
+            &self.add_speed,
+            &self.set_dir,
+            &self.set_max_concurrent,
+            &self.set_max_connections,
+            &self.set_max_total,
+            &self.set_speed,
+            &self.set_proxy,
+            &self.set_pause_time,
+            &self.set_resume_time,
+        ];
+        inputs
+            .iter()
+            .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    fn move_focus(&mut self, delta: i32, window: &Window, cx: &mut Context<Self>) {
+        if self.text_input_focused(window, cx) {
+            return;
+        }
+        let visible = self.visible_indices();
+        if visible.is_empty() {
+            return;
+        }
+        let current = self.focused_id.as_ref().and_then(|focused| {
+            visible
+                .iter()
+                .position(|index| &self.downloads[*index].id == focused)
+        });
+        let next = match current {
+            Some(pos) => (pos as i32 + delta).clamp(0, visible.len() as i32 - 1) as usize,
+            None if delta >= 0 => 0,
+            None => visible.len() - 1,
+        };
+        self.focused_id = Some(self.downloads[visible[next]].id.clone());
+        self.scroll.scroll_to_item(next);
+        cx.notify();
+    }
+
+    fn toggle_focused_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.text_input_focused(window, cx)
+            || self.show_add
+            || self.show_settings
+            || self.show_history
+            || self.show_confirm_delete
+        {
+            return;
+        }
+        let Some(id) = self.focused_id.clone() else {
+            return;
+        };
+        if let Some(pos) = self.selection.iter().position(|x| x == &id) {
+            self.selection.remove(pos);
+        } else {
+            self.selection.push(id);
+        }
+        cx.notify();
+    }
+}
+
+/// SHA-256 of a completed file, computed on a background thread for the
+/// inspector's checksum row.
+fn compute_file_sha256(path: &str) -> Result<String, String> {
+    use std::io::Read;
+
+    use sha2::{Digest, Sha256};
+
+    let mut file =
+        std::fs::File::open(path).map_err(|err| format!("could not open file: {err}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| format!("could not read file: {err}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// Best-effort: open the extensions page of an installed Chromium browser
@@ -1703,6 +1828,21 @@ impl Render for PdmApp {
                 this.show_sidebar = !this.show_sidebar;
                 cx.notify();
             }))
+            .on_action(
+                cx.listener(|this: &mut Self, _: &FocusPrevRow, window, cx| {
+                    this.move_focus(-1, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _: &FocusNextRow, window, cx| {
+                    this.move_focus(1, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _: &ToggleFocusedRow, window, cx| {
+                    this.toggle_focused_selection(window, cx);
+                }),
+            )
             .size_full()
             .flex()
             .flex_col()
@@ -2014,7 +2154,6 @@ impl PdmApp {
                 Button::new(SharedString::from(format!("row-open-{}", item.id)))
                     .rounded(px(6.0))
                     .ghost()
-                    .xsmall()
                     .compact()
                     .icon(AssetIcon::FolderOpen)
                     .tooltip("Show in folder")
@@ -2024,6 +2163,50 @@ impl PdmApp {
                     })),
             );
         }
+
+        // Completed rows get a muted bar so active downloads stand out.
+        let bar_color = if item.status == "completed" {
+            status_color.opacity(0.45)
+        } else {
+            status_color
+        };
+        // Inactive rows (completed/paused/queued/failed) show one centered
+        // dash instead of stacked speed/ETA dashes.
+        let speed_cell: AnyElement = if format::is_active(&item.status) {
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap_0()
+                .child(mono_element(
+                    format::format_speed(item.speed),
+                    palette.primary,
+                    px(13.0),
+                    FontWeight::MEDIUM,
+                ))
+                .child(mono_element(
+                    match item.eta_secs {
+                        Some(eta) => format!("{} left", format::format_eta(Some(eta))),
+                        None => "—".to_string(),
+                    },
+                    palette.faint,
+                    px(11.0),
+                    FontWeight::NORMAL,
+                ))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(mono_element(
+                    "—",
+                    palette.faint,
+                    px(13.0),
+                    FontWeight::NORMAL,
+                ))
+                .into_any_element()
+        };
 
         let meta: AnyElement = if item.status == "failed" {
             div()
@@ -2086,14 +2269,19 @@ impl PdmApp {
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
+            .gap_2()
             .px_3()
             .py_2()
             .min_h(px(62.0))
             .border_b_1()
             .border_color(palette.border)
-            .when(is_focused, |this| this.bg(palette.selected))
-            .when(!is_focused, |this| this.hover(|s| s.bg(palette.hover)))
+            .when(is_focused, |this| {
+                this.bg(palette.selected)
+                    .border_color(palette.primary.opacity(0.45))
+            })
+            .when(!is_focused, |this| {
+                this.hover(|s| s.bg(palette.hover).border_color(palette.faint))
+            })
             .cursor_pointer()
             .on_click(
                 cx.listener(move |this: &mut Self, event: &ClickEvent, window, cx| {
@@ -2144,7 +2332,8 @@ impl PdmApp {
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(150.0))
+                    .flex_grow(2.5)
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap_0()
@@ -2200,7 +2389,7 @@ impl PdmApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(progress_bar(palette, fraction, status_color, px(6.0)))
+                    .child(progress_bar(palette, fraction, bar_color, px(6.0)))
                     .child(
                         div()
                             .flex()
@@ -2239,34 +2428,9 @@ impl PdmApp {
                     .w(px(92.0))
                     .flex_shrink_0()
                     .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap_0()
-                    .child(mono_element(
-                        format::format_speed(item.speed),
-                        if format::is_active(&item.status) {
-                            palette.primary
-                        } else {
-                            palette.faint
-                        },
-                        px(13.0),
-                        if format::is_active(&item.status) {
-                            FontWeight::MEDIUM
-                        } else {
-                            FontWeight::NORMAL
-                        },
-                    ))
-                    .child(mono_element(
-                        match item.eta_secs {
-                            Some(eta) if format::is_active(&item.status) => {
-                                format!("{} left", format::format_eta(Some(eta)))
-                            }
-                            _ => "—".to_string(),
-                        },
-                        palette.faint,
-                        px(11.0),
-                        FontWeight::NORMAL,
-                    )),
+                    .items_center()
+                    .justify_center()
+                    .child(speed_cell),
             )
             .child(
                 div()
@@ -2312,7 +2476,7 @@ impl PdmApp {
             .global_speed_limit
             .map(format::format_speed)
             .unwrap_or_else(|| "unlimited".to_string());
-        let selected = self.effective_selection().len();
+        let selected = self.checked_count();
         let left = format!(
             "{} active · {} · queue {} pending / {} running (max {}) · limit {}",
             active,
@@ -2322,18 +2486,14 @@ impl PdmApp {
             self.queue.max_concurrent,
             limit
         );
-        let right = if selected > 0 {
-            format!("{selected} selected")
-        } else {
-            "Ready".to_string()
-        };
         div()
             .id("status-bar")
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
-            .h(px(30.0))
+            .justify_between()
+            .gap_2()
+            .h(px(28.0))
             .flex_shrink_0()
             .px_3()
             .border_t_1()
@@ -2355,6 +2515,7 @@ impl PdmApp {
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .whitespace_nowrap()
                     .font_family("Space Mono")
                     .text_xs()
                     .text_color(palette.faint)
@@ -2372,14 +2533,19 @@ impl PdmApp {
                         this.cycle_speed_limit(cx);
                     })),
             )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(palette.faint)
-                    .child(right),
-            )
+            .when(selected > 0, |this| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .truncate()
+                        .whitespace_nowrap()
+                        .font_family("Space Mono")
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.faint)
+                        .child(format!("{selected} selected")),
+                )
+            })
             .into_any_element()
     }
 
@@ -2546,7 +2712,16 @@ impl PdmApp {
                         FontWeight::MEDIUM,
                     )),
             )
-            .child(progress_bar(palette, fraction, status_color, px(8.0)))
+            .child(progress_bar(
+                palette,
+                fraction,
+                if item.status == "completed" {
+                    status_color.opacity(0.45)
+                } else {
+                    status_color
+                },
+                px(8.0),
+            ))
             .child(
                 div()
                     .flex()
@@ -2701,6 +2876,71 @@ impl PdmApp {
                 cx,
             ));
 
+        if item.status == "completed" {
+            let hash_id = detail_id.clone();
+            let hash_dest = item.destination.clone();
+            let hash_value = self.checksums.get(&item.id).cloned();
+            let hash_pending = self.checksum_pending.as_deref() == Some(item.id.as_str());
+            let hash_child: AnyElement = match &hash_value {
+                Some(hash) => div()
+                    .truncate()
+                    .whitespace_nowrap()
+                    .font_family("Space Mono")
+                    .text_xs()
+                    .text_color(palette.text)
+                    .child(hash.clone())
+                    .into_any_element(),
+                None if hash_pending => {
+                    text_element("Computing…", palette.faint, px(12.0), FontWeight::NORMAL)
+                }
+                None => Button::new("detail-hash")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .label("Compute SHA-256")
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        cx.stop_propagation();
+                        this.checksum_pending = Some(hash_id.clone());
+                        let path = hash_dest.clone();
+                        let id = hash_id.clone();
+                        cx.spawn(async move |this, cx| {
+                            let result = cx
+                                .background_executor()
+                                .spawn(async move { compute_file_sha256(&path) })
+                                .await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.checksum_pending = None;
+                                match result {
+                                    Ok(hash) => {
+                                        this.checksums.insert(id, hash);
+                                    }
+                                    Err(err) => this.push_notice(NoticeKind::Error, err),
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            };
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .pt_1()
+                    .child(text_element(
+                        "Checksum (SHA-256)",
+                        palette.faint,
+                        px(11.0),
+                        FontWeight::SEMIBOLD,
+                    ))
+                    .child(hash_child),
+            );
+        }
+
         if !item.segments.is_empty() {
             panel = panel.child(
                 div()
@@ -2761,7 +3001,6 @@ impl PdmApp {
             Button::new("detail-open-folder")
                 .rounded(px(6.0))
                 .secondary()
-                .small()
                 .icon(AssetIcon::FolderOpen)
                 .label("Open folder")
                 .on_click(cx.listener(move |this: &mut Self, _, _, cx| {

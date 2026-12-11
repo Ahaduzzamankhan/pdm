@@ -325,7 +325,7 @@ impl PdmApp {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let has_selection = !self.effective_selection().is_empty();
+        let has_selection = self.checked_count() > 0;
         let search = div()
             .flex()
             .flex_row()
@@ -415,7 +415,6 @@ impl PdmApp {
                 Button::new("act-refresh")
                     .rounded(px(6.0))
                     .ghost()
-                    .small()
                     .icon(AssetIcon::RefreshCw)
                     .tooltip("Refresh (F5)")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -430,7 +429,6 @@ impl PdmApp {
                         Button::new("act-telemetry")
                             .rounded(px(6.0))
                             .ghost()
-                            .small()
                             .compact()
                             .selected(self.show_telemetry)
                             .icon(AssetIcon::Gauge)
@@ -532,7 +530,6 @@ impl PdmApp {
                 Button::new("act-details")
                     .rounded(px(6.0))
                     .ghost()
-                    .small()
                     .selected(self.show_details)
                     .icon(AssetIcon::Info)
                     .tooltip("Toggle details (Ctrl+I)")
