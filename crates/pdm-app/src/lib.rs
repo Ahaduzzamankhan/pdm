@@ -160,7 +160,6 @@ pub fn run() {
                     appears_transparent: true,
                     traffic_light_position: Some(point(px(12.0), px(15.0))),
                 }),
-                app_owns_titlebar_drag: true,
                 ..Default::default()
             };
             options.window_bounds = Some(WindowBounds::centered(size(px(1280.0), px(800.0)), cx));

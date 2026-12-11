@@ -23,7 +23,6 @@ use gpui::prelude::*;
 use gpui::*;
 use pdm_ui::{Button, IconName as AssetIcon, Input, InputState};
 
-const APP_ICON_PNG: &[u8] = include_bytes!("../../pdm-app/assets/icons/icon.png");
 const SPACE_MONO_REGULAR: &[u8] =
     include_bytes!("../../pdm-app/assets/fonts/SpaceMono-Regular.ttf");
 const SPACE_MONO_BOLD: &[u8] = include_bytes!("../../pdm-app/assets/fonts/SpaceMono-Bold.ttf");
