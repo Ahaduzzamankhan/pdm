@@ -189,6 +189,25 @@ pub fn run() {
                     _ => None,
                 }
             });
+            // Clamp into the primary display: saved bounds may come from a
+            // larger or disconnected monitor, which would leave the window
+            // (and its caption buttons) partially off-screen.
+            let saved_bounds = saved_bounds.map(|bounds| {
+                let Some(display) = cx.primary_display() else {
+                    return bounds;
+                };
+                let area = display.bounds();
+                let width = f32::from(bounds.size.width).min(f32::from(area.size.width));
+                let height = f32::from(bounds.size.height).min(f32::from(area.size.height));
+                let max_x = f32::from(area.origin.x) + f32::from(area.size.width) - width;
+                let max_y = f32::from(area.origin.y) + f32::from(area.size.height) - height;
+                let origin_x = f32::from(bounds.origin.x).clamp(f32::from(area.origin.x), max_x);
+                let origin_y = f32::from(bounds.origin.y).clamp(f32::from(area.origin.y), max_y);
+                Bounds {
+                    origin: point(px(origin_x), px(origin_y)),
+                    size: size(px(width), px(height)),
+                }
+            });
             options.window_bounds = Some(
                 match (
                     saved_bounds,

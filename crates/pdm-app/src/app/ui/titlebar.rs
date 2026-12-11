@@ -9,30 +9,140 @@ use crate::services::{Command, NoticeKind};
 
 use super::super::{Filter, PdmApp};
 
-/// Restore a maximized window. Upstream gpui's Windows `zoom()` only ever
-/// issues SW_MAXIMIZE (no toggle), so un-maximizing goes through Win32.
+/// HWND extraction shared by the Win32 helpers below.
 #[cfg(windows)]
-fn restore_window(window: &Window) {
+fn window_hwnd(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> {
     use raw_window_handle::HasWindowHandle;
-    if let Ok(handle) = HasWindowHandle::window_handle(window)
-        && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
-    {
-        let hwnd = handle.hwnd.get() as windows_sys::Win32::Foundation::HWND;
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                hwnd,
-                windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
-            );
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        raw_window_handle::RawWindowHandle::Win32(handle) => {
+            Some(handle.hwnd.get() as windows_sys::Win32::Foundation::HWND)
         }
+        _ => None,
     }
 }
+
+/// The window's normal (un-maximized) bounds in logical pixels, taken from
+/// `WINDOWPLACEMENT.rcNormalPosition`. GPUI reports the *maximized* rect
+/// while maximized; persisting that as the restore size makes the next
+/// restore oversized, pushing the caption buttons off-screen.
+#[cfg(windows)]
+pub(crate) fn normal_window_bounds(window: &Window) -> Option<Bounds<Pixels>> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT};
+
+    let hwnd = window_hwnd(window)?;
+    let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    if unsafe { GetWindowPlacement(hwnd, &mut placement) } == 0 {
+        return None;
+    }
+    let rect = placement.rcNormalPosition;
+    let scale = window.scale_factor();
+    if scale <= 0.0 {
+        return None;
+    }
+    let to_logical = |value: i32| px(value as f32 / scale);
+    Some(Bounds {
+        origin: point(to_logical(rect.left), to_logical(rect.top)),
+        size: size(
+            to_logical(rect.right - rect.left),
+            to_logical(rect.bottom - rect.top),
+        ),
+    })
+}
+
+/// Clamp a windowed window fully inside its monitor's work area.
+///
+/// Saved/restored placements can come from a larger or disconnected display;
+/// without this the titlebar caption buttons (right edge) end up off-screen
+/// and the window cannot be closed from its own titlebar.
+#[cfg(windows)]
+pub(crate) fn clamp_window_to_work_area(window: &Window) {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, IsIconic, IsZoomed, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOZORDER,
+        SetWindowPos,
+    };
+
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
+    unsafe {
+        if IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 {
+            return;
+        }
+        let mut rect: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return;
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return;
+        }
+        let work = info.rcWork;
+        let width = (rect.right - rect.left).min(work.right - work.left);
+        let height = (rect.bottom - rect.top).min(work.bottom - work.top);
+        let left = rect.left.clamp(work.left, work.right - width);
+        let top = rect.top.clamp(work.top, work.bottom - height);
+        if left == rect.left
+            && top == rect.top
+            && width == rect.right - rect.left
+            && height == rect.bottom - rect.top
+        {
+            return;
+        }
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            left,
+            top,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS,
+        );
+    }
+}
+
+/// Toggle maximized state. Upstream GPUI's Windows `zoom()` only ever issues
+/// SW_MAXIMIZE (no toggle), so both directions go through Win32 explicitly.
 fn toggle_maximize(window: &Window) {
     if window.is_maximized() {
         #[cfg(windows)]
-        restore_window(window);
+        {
+            if let Some(hwnd) = window_hwnd(window) {
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                        hwnd,
+                        windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+                    );
+                }
+                clamp_window_to_work_area(window);
+            }
+        }
         #[cfg(not(windows))]
         window.zoom_window();
     } else {
+        #[cfg(windows)]
+        {
+            if let Some(hwnd) = window_hwnd(window) {
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                        hwnd,
+                        windows_sys::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE,
+                    );
+                }
+            } else {
+                window.zoom_window();
+            }
+        }
+        #[cfg(not(windows))]
         window.zoom_window();
     }
 }
@@ -52,7 +162,10 @@ impl PdmApp {
         let drag_zone = |id: &'static str, this: Div| {
             this.id(id)
                 .window_control_area(WindowControlArea::Drag)
-                .on_mouse_down(MouseButton::Left, |event, window, _cx| {
+                .on_mouse_down(MouseButton::Left, |event, window, cx| {
+                    // Consume the event so the platform does not also handle
+                    // the same double-click as a maximize toggle.
+                    cx.stop_propagation();
                     if event.click_count >= 2 {
                         toggle_maximize(window);
                     } else {
@@ -92,9 +205,9 @@ impl PdmApp {
                     .child(icon_element(icon, palette.text, px(15.0)))
                     // On Windows the platform hit-test must classify these
                     // as caption buttons; unmarked areas become drag regions
-                    // and swallow the click (the maximize button then looks
-                    // stuck once maximized). The OS handles the action there,
-                    // so no click handler is registered on Windows.
+                    // and swallow the click. The click handler below consumes
+                    // the event so the platform does not also run its own
+                    // caption action (which double-toggles maximize).
                     .when(cfg!(target_os = "windows"), |this| {
                         this.window_control_area(match id {
                             "win-min" => WindowControlArea::Min,
@@ -102,29 +215,31 @@ impl PdmApp {
                             _ => WindowControlArea::Close,
                         })
                     })
-                    // Click handler on every platform as a fallback: if the
-                    // OS caption hit-test claims the click, this never fires;
-                    // if it doesn't, the button still works.
-                    .on_click(cx.listener(move |this, _, window, _cx| match id {
-                        "win-min" => window.minimize_window(),
-                        "win-max" => toggle_maximize(window),
-                        "win-close" => {
-                            if this.close_to_tray.load(std::sync::atomic::Ordering::SeqCst) {
-                                if !this.tray_hint_shown {
-                                    this.tray_hint_shown = true;
-                                    this.push_notice(
-                                        NoticeKind::Info,
-                                        "PDM keeps running in the tray — downloads continue. Right-click the tray icon and choose Quit PDM to exit.",
-                                    );
+                    // Click handler on every platform; it consumes the event
+                    // so exactly one action runs (this one).
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        match id {
+                            "win-min" => window.minimize_window(),
+                            "win-max" => toggle_maximize(window),
+                            "win-close" => {
+                                if this.close_to_tray.load(std::sync::atomic::Ordering::SeqCst) {
+                                    if !this.tray_hint_shown {
+                                        this.tray_hint_shown = true;
+                                        this.push_notice(
+                                            NoticeKind::Info,
+                                            "PDM keeps running in the tray — downloads continue. Right-click the tray icon and choose Quit PDM to exit.",
+                                        );
+                                    }
+                                    this.capture_window_bounds(window);
+                                    window.minimize_window();
+                                } else {
+                                    this.capture_window_bounds(window);
+                                    window.remove_window();
                                 }
-                                this.capture_window_bounds(window);
-                                window.minimize_window();
-                            } else {
-                                this.capture_window_bounds(window);
-                                window.remove_window();
                             }
+                            _ => window.remove_window(),
                         }
-                        _ => window.remove_window(),
                     }))
         };
 

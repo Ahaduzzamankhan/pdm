@@ -470,6 +470,11 @@ impl PdmApp {
             });
         }
 
+        // A restored placement from another/larger display can leave the
+        // caption buttons off-screen; clamp it back into the work area.
+        #[cfg(windows)]
+        ui::titlebar::clamp_window_to_work_area(window);
+
         // Search field: mirror text into view state on every change.
         let search_sub = cx.subscribe(&search_input, |this: &mut Self, input, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -877,6 +882,36 @@ impl PdmApp {
             WindowBounds::Fullscreen(bounds) | WindowBounds::Windowed(bounds) => (bounds, false),
         };
         let mut next = self.settings.clone();
+        // Persisted bounds are the *restore* size. While maximized GPUI
+        // reports the maximized rect, so substitute the true normal rect
+        // (Win32 placement on Windows; last saved normal bounds elsewhere)
+        // instead of storing a monitor-sized rect as the restore size.
+        let bounds = if maximized {
+            let previous = match (
+                next.window_x,
+                next.window_y,
+                next.window_width,
+                next.window_height,
+            ) {
+                (Some(x), Some(y), Some(w), Some(h)) => Some(Bounds {
+                    origin: point(px(x as f32), px(y as f32)),
+                    size: size(px(w as f32), px(h as f32)),
+                }),
+                _ => None,
+            };
+            #[cfg(windows)]
+            {
+                ui::titlebar::normal_window_bounds(window)
+                    .or(previous)
+                    .unwrap_or(bounds)
+            }
+            #[cfg(not(windows))]
+            {
+                previous.unwrap_or(bounds)
+            }
+        } else {
+            bounds
+        };
         next.window_x = Some(f32::from(bounds.origin.x) as i64);
         next.window_y = Some(f32::from(bounds.origin.y) as i64);
         next.window_width = Some(f32::from(bounds.size.width) as i64);
