@@ -53,7 +53,7 @@ pub struct AddRequest {
 
 pub enum Command {
     Load,
-    Probe(String),
+    Probe(String, u64),
     Add(AddRequest),
     Start(Vec<String>),
     Pause(Vec<String>),
@@ -80,7 +80,7 @@ pub enum Command {
     InstallNativeHost,
     CancelUpdate,
     InstallUpdate,
-    ProbeVideo(String),
+    ProbeVideo(String, u64),
     DownloadVideo {
         url: String,
         format: String,
@@ -171,8 +171,8 @@ pub enum UiEvent {
     },
     Engine(EngineEvent),
     Queue(QueueInfo),
-    ProbeResult(Result<ProbeDto, String>),
-    VideoProbe(Result<crate::models::VideoProbeDto, String>),
+    ProbeResult(u64, Result<ProbeDto, String>),
+    VideoProbe(u64, Result<crate::models::VideoProbeDto, String>),
     AddResult(Result<DownloadDto, String>),
     SettingsSaved(Result<AppSettings, String>),
     History(Vec<HistoryDto>),
@@ -635,23 +635,35 @@ async fn handle(
 ) {
     match cmd {
         Command::Load => send_loaded(session, ui_tx).await,
-        Command::Probe(url) => {
-            let result = async {
-                let probe = session.engine.probe(url.trim()).await?;
-                Ok::<ProbeDto, AppError>(ProbeDto {
-                    url: probe.requested_url,
-                    final_url: probe.final_url,
-                    file_name: probe.file_name,
-                    content_type: probe.content_type,
-                    total_bytes: probe.total_bytes.map(|value| value as i64),
-                    supports_ranges: probe.supports_ranges,
-                })
-            }
-            .await
-            .map_err(|err: AppError| err.to_string());
-            let _ = ui_tx.send(UiEvent::ProbeResult(result));
+        Command::Probe(url, seq) => {
+            // Spawned + time-boxed: a slow server must never stall the
+            // service loop (and with it every other command) behind it.
+            let session = session.clone();
+            let ui_tx = ui_tx.clone();
+            tokio::spawn(async move {
+                let result = async {
+                    let probe = tokio::time::timeout(
+                        std::time::Duration::from_secs(45),
+                        session.engine.probe(url.trim()),
+                    )
+                    .await
+                    .map_err(|_| AppError::Message("probe timed out".to_string()))?
+                    .map_err(AppError::from)?;
+                    Ok::<ProbeDto, AppError>(ProbeDto {
+                        url: probe.requested_url,
+                        final_url: probe.final_url,
+                        file_name: probe.file_name,
+                        content_type: probe.content_type,
+                        total_bytes: probe.total_bytes.map(|value| value as i64),
+                        supports_ranges: probe.supports_ranges,
+                    })
+                }
+                .await
+                .map_err(|err: AppError| err.to_string());
+                let _ = ui_tx.send(UiEvent::ProbeResult(seq, result));
+            });
         }
-        Command::ProbeVideo(url) => {
+        Command::ProbeVideo(url, seq) => {
             let ui_tx = ui_tx.clone();
             tokio::spawn(async move {
                 if crate::services::ytdlp::binary_path().is_none() {
@@ -660,7 +672,7 @@ async fn handle(
                 let result = crate::services::ytdlp::probe_video(url.trim())
                     .await
                     .map_err(|err| err.to_string());
-                let _ = ui_tx.send(UiEvent::VideoProbe(result));
+                let _ = ui_tx.send(UiEvent::VideoProbe(seq, result));
             });
         }
         Command::DownloadVideo { url, format, title } => {

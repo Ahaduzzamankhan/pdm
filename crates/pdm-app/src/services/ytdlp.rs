@@ -94,11 +94,28 @@ async fn download_to_file(url: &str, dest: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
+static YTDLP_LAST_FAILURE: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+
+fn ytdlp_failure_cell() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
+    YTDLP_LAST_FAILURE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
 /// Return the yt-dlp binary path, downloading the official standalone
-/// build on first use.
+/// build on first use. Failed downloads back off for 2 minutes so a
+/// stalling connection cannot make every probe spin again from zero.
 pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
     if let Some(path) = binary_path() {
         return Ok(path);
+    }
+    if let Ok(slot) = ytdlp_failure_cell().lock()
+        && let Some(failed_at) = *slot
+        && failed_at.elapsed() < Duration::from_secs(120)
+    {
+        return Err(AppError::Message(
+            "video engine download failed recently — check your connection and try again in a bit"
+                .to_string(),
+        ));
     }
     let dir = tools_dir().ok_or_else(|| {
         AppError::Invalid("could not determine the application data folder".to_string())
@@ -110,7 +127,15 @@ pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
         binary_name()
     );
     let temp = dir.join(".yt-dlp.tmp");
-    download_to_file(&url, &temp).await?;
+    if let Err(err) = download_to_file(&url, &temp).await {
+        if let Ok(mut slot) = ytdlp_failure_cell().lock() {
+            *slot = Some(std::time::Instant::now());
+        }
+        return Err(err);
+    }
+    if let Ok(mut slot) = ytdlp_failure_cell().lock() {
+        *slot = None;
+    }
     let _ = tokio::fs::remove_file(&dest).await;
     tokio::fs::rename(&temp, &dest).await?;
     #[cfg(unix)]
@@ -312,15 +337,40 @@ struct RawProbe {
 }
 
 pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
-    let exe = ensure_ytdlp().await?;
+    // Bounded end to end: preparing the binary (first-run download) and
+    // the probe itself each get 60s — "probing" can never spin for minutes.
+    let exe = match tokio::time::timeout(Duration::from_secs(60), ensure_ytdlp()).await {
+        Ok(Ok(path)) => path,
+        Ok(Err(err)) => return Err(err),
+        Err(_) => {
+            return Err(AppError::Message(
+                "timed out preparing the video engine (check your connection, then try again)"
+                    .to_string(),
+            ));
+        }
+    };
     let output = tokio::time::timeout(
-        Duration::from_secs(180),
+        Duration::from_secs(60),
         quiet_command(&exe)
-            .args(["--dump-json", "--no-playlist", url])
+            .args([
+                "--dump-json",
+                "--no-playlist",
+                "--socket-timeout",
+                "15",
+                "--retries",
+                "2",
+                "--extractor-retries",
+                "2",
+                "--js-runtimes",
+                "deno,node",
+                url,
+            ])
             .output(),
     )
     .await
-    .map_err(|_| AppError::Message("yt-dlp probe timed out".to_string()))?
+    .map_err(|_| {
+        AppError::Message("yt-dlp probe timed out (YouTube took too long — try again)".to_string())
+    })?
     .map_err(|err| AppError::Message(format!("failed to run yt-dlp: {err}")))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);

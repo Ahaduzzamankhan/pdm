@@ -204,6 +204,7 @@ pub struct PdmApp {
     video_probe: Option<crate::models::VideoProbeDto>,
     video_format: String,
     probing: bool,
+    probe_seq: u64,
     probe: Option<ProbeDto>,
     add_error: Option<String>,
     adding: bool,
@@ -402,6 +403,7 @@ impl PdmApp {
             video_probe: None,
             video_format: "bv*+ba/best".to_string(),
             probing: false,
+            probe_seq: 0,
             probe: None,
             add_error: None,
             adding: false,
@@ -492,17 +494,10 @@ impl PdmApp {
         });
         app._subscriptions.push(search_sub);
 
-        // Add-URL field: Enter probes the URL.
-        let add_url_sub = cx.subscribe(&add_url, |this: &mut Self, input, event, cx| {
+        // Add-URL field: Enter probes the URL (video-aware via submit_probe).
+        let add_url_sub = cx.subscribe(&add_url, |this: &mut Self, _input, event, cx| {
             if matches!(event, InputEvent::PressEnter) {
-                let url = input.read(cx).value().to_string();
-                if !url.trim().is_empty() {
-                    this.probing = true;
-                    this.probe = None;
-                    this.add_error = None;
-                    this.send(Command::Probe(url));
-                    cx.notify();
-                }
+                this.submit_probe(cx);
             }
         });
         app._subscriptions.push(add_url_sub);
@@ -668,7 +663,10 @@ impl PdmApp {
             }
             UiEvent::Engine(event) => self.apply_engine_event(&event),
             UiEvent::Queue(queue) => self.queue = queue,
-            UiEvent::VideoProbe(result) => {
+            UiEvent::VideoProbe(seq, result) => {
+                if seq != self.probe_seq {
+                    return; // stale (cancelled or superseded probe)
+                }
                 self.probing = false;
                 match result {
                     Ok(probe) => {
@@ -681,7 +679,10 @@ impl PdmApp {
                     }
                 }
             }
-            UiEvent::ProbeResult(result) => {
+            UiEvent::ProbeResult(seq, result) => {
+                if seq != self.probe_seq {
+                    return; // stale (cancelled or superseded probe)
+                }
                 self.probing = false;
                 match result {
                     Ok(probe) => {
@@ -1451,11 +1452,14 @@ impl PdmApp {
         }
         self.probing = true;
         self.add_error = None;
+        self.probe_seq += 1;
+        let seq = self.probe_seq;
         if is_video_site(&url) {
             self.video_probe = None;
-            self.send(Command::ProbeVideo(url));
+            self.send(Command::ProbeVideo(url, seq));
         } else {
-            self.send(Command::Probe(url));
+            self.probe = None;
+            self.send(Command::Probe(url, seq));
         }
         cx.notify();
     }
@@ -3395,11 +3399,25 @@ impl PdmApp {
                                 .secondary()
                                 .small()
                                 .loading(self.probing)
-                                .label("Probe")
+                                .label(if self.probing { "Probing…" } else { "Probe" })
                                 .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                                     this.submit_probe(cx);
                                 })),
                         )
+                        .when(self.probing, |this| {
+                            this.child(
+                                Button::new("add-probe-cancel")
+                                    .rounded(px(6.0))
+                                    .ghost()
+                                    .small()
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.probing = false;
+                                        this.probe_seq += 1;
+                                        cx.notify();
+                                    })),
+                            )
+                        })
                         .into_any_element(),
                 ),
             )
