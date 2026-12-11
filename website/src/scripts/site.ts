@@ -80,8 +80,20 @@ function renderDownloads(): void {
   const find = (test: (a: ReleaseAsset) => boolean): ReleaseAsset | null =>
     assets.find(test) ?? null;
   const byKey = {
+    // Architecture must be part of every Windows match: the release ships
+    // both x86_64 and ARM64 installers, and a bare /setup/ match returns
+    // whichever the API lists first (arm64) for everyone.
     windowsSetup: find(
-      (a) => /windows/i.test(a.name) && /setup/i.test(a.name),
+      (a) =>
+        /windows/i.test(a.name) &&
+        /x86_64/i.test(a.name) &&
+        /setup/i.test(a.name),
+    ),
+    windowsSetupArm: find(
+      (a) =>
+        /windows/i.test(a.name) &&
+        /arm64/i.test(a.name) &&
+        /setup/i.test(a.name),
     ),
     windowsPortable: find(
       (a) =>
@@ -89,6 +101,12 @@ function renderDownloads(): void {
         /x86_64/i.test(a.name) &&
         /\.exe$/i.test(a.name) &&
         !/setup/i.test(a.name),
+    ),
+    windowsPortableArm: find(
+      (a) =>
+        /windows/i.test(a.name) &&
+        /arm64/i.test(a.name) &&
+        /portable/i.test(a.name),
     ),
     linux:
       find((a) => /linux/i.test(a.name) && /\.deb$/i.test(a.name)) ||
@@ -98,9 +116,11 @@ function renderDownloads(): void {
         (a) =>
           /macos/i.test(a.name) && /aarch64/i.test(a.name) && /\.dmg$/i.test(a.name),
       ) || find((a) => /macos/i.test(a.name) && /aarch64/i.test(a.name)),
-    macosIntel: find(
-      (a) => /macos/i.test(a.name) && /x86_64/i.test(a.name),
-    ),
+    macosIntel:
+      find(
+        (a) =>
+          /macos/i.test(a.name) && /x86_64/i.test(a.name) && /\.dmg$/i.test(a.name),
+      ) || find((a) => /macos/i.test(a.name) && /x86_64/i.test(a.name)),
   };
 
   const primary = document.getElementById("dl-primary") as HTMLAnchorElement | null;
@@ -125,8 +145,10 @@ function renderDownloads(): void {
       (primaryAsset && /\.deb$/i.test(primaryAsset.name)
         ? "Debian package · x86_64"
         : "Binary · x86_64 · chmod +x") + fmtSize(primaryAsset?.size);
-    addOther("Windows installer", byKey.windowsSetup);
-    addOther("Windows portable", byKey.windowsPortable);
+    addOther("Windows installer (x86_64)", byKey.windowsSetup);
+    addOther("Windows installer (ARM64)", byKey.windowsSetupArm);
+    addOther("Windows portable (x86_64)", byKey.windowsPortable);
+    addOther("Windows portable (ARM64)", byKey.windowsPortableArm);
     addOther("macOS (Apple silicon)", byKey.macosArm);
     addOther("macOS (Intel)", byKey.macosIntel);
   } else if (os === "macos") {
@@ -142,15 +164,35 @@ function renderDownloads(): void {
       intel ? "macOS (Apple silicon)" : "macOS (Intel)",
       intel ? byKey.macosArm : byKey.macosIntel,
     );
-    addOther("Windows installer", byKey.windowsSetup);
+    addOther("Windows installer (x86_64)", byKey.windowsSetup);
+    addOther("Windows installer (ARM64)", byKey.windowsSetupArm);
     addOther("Linux", byKey.linux);
   } else {
-    // Windows, and the safe default for unknown platforms.
-    primaryAsset = byKey.windowsSetup || byKey.windowsPortable;
+    // Windows, and the safe default for unknown platforms. Prefer the
+    // visitor's detected architecture; default to x86_64. The label always
+    // reflects the asset actually selected.
+    const arm = arch === "aarch64";
+    primaryAsset = arm
+      ? byKey.windowsSetupArm || byKey.windowsSetup
+      : byKey.windowsSetup || byKey.windowsSetupArm;
     primaryText = "Download for Windows";
-    primaryDetail = "Setup installer · x86_64" + fmtSize(primaryAsset?.size);
+    const primaryArch =
+      primaryAsset && /arm64/i.test(primaryAsset.name) ? "ARM64" : "x86_64";
+    primaryDetail =
+      (primaryAsset && /portable/i.test(primaryAsset.name)
+        ? "Portable zip"
+        : "Setup installer") +
+      ` · ${primaryArch}` +
+      fmtSize(primaryAsset?.size);
+    addOther(
+      arm ? "Windows installer (x86_64)" : "Windows installer (ARM64)",
+      arm ? byKey.windowsSetup : byKey.windowsSetupArm,
+    );
     if (byKey.windowsPortable && byKey.windowsPortable !== primaryAsset) {
-      addOther("Windows portable", byKey.windowsPortable);
+      addOther("Windows portable (x86_64)", byKey.windowsPortable);
+    }
+    if (byKey.windowsPortableArm && byKey.windowsPortableArm !== primaryAsset) {
+      addOther("Windows portable (ARM64)", byKey.windowsPortableArm);
     }
     addOther("Linux", byKey.linux);
     addOther("macOS (Apple silicon)", byKey.macosArm);
