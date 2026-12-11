@@ -6,6 +6,7 @@
 //! Capabilities are computed from response headers, not from the scheme.
 
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -22,19 +23,28 @@ use reqwest::header::{
 use reqwest::{Client, StatusCode};
 use url::Url;
 
+mod http3;
+
 pub struct HttpAdapter {
     client: Client,
+    http3: Arc<http3::Http3Support>,
 }
 
 impl HttpAdapter {
     pub fn new(config: &NetworkConfig) -> Result<Self, ProtocolError> {
         let client = pdm_network::build_http_client(config)
             .map_err(|err| ProtocolError::Network(err.to_string()))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            http3: Arc::new(http3::Http3Support::default()),
+        })
     }
 
     pub fn from_client(client: Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            http3: Arc::new(http3::Http3Support::default()),
+        }
     }
 
     pub fn client(&self) -> &Client {
@@ -66,6 +76,14 @@ impl ProtocolAdapter for HttpAdapter {
     }
 
     async fn inspect(&self, target: &TransferTarget) -> Result<ResourceInfo, ProtocolError> {
+        if let Some(host) = target.url.host_str() {
+            if target.url.scheme() == "https" && self.http3.marked(host) {
+                match self.http3.inspect(target).await {
+                    Ok(info) => return Ok(info),
+                    Err(_) => self.http3.mark(host, false),
+                }
+            }
+        }
         let response = self
             .request(target)
             .header(RANGE, "bytes=0-0")
@@ -80,6 +98,18 @@ impl ProtocolAdapter for HttpAdapter {
         let headers = response.headers().clone();
         // Only headers matter for inspection.
         drop(response);
+        if final_url.scheme() == "https" {
+            if let Some(host) = final_url.host_str() {
+                let advertises_h3 = headers
+                    .get("alt-svc")
+                    .and_then(|value| value.to_str().ok())
+                    .map(|value| value.to_ascii_lowercase().contains("h3"))
+                    .unwrap_or(false);
+                if advertises_h3 {
+                    self.http3.mark(host, true);
+                }
+            }
+        }
 
         let file_name = headers
             .get(CONTENT_DISPOSITION)
@@ -186,6 +216,14 @@ impl ProtocolAdapter for HttpAdapter {
             Some(range) => Some(validate_range(range, None)?),
             None => None,
         };
+        if let Some(host) = target.url.host_str() {
+            if target.url.scheme() == "https" && self.http3.marked(host) {
+                match self.http3.open(target, requested, cancel.clone()).await {
+                    Ok(stream) => return Ok(stream),
+                    Err(_) => self.http3.mark(host, false),
+                }
+            }
+        }
         let mut request = self.request(target).header(ACCEPT_ENCODING, "identity");
         if let Some(range) = requested {
             request = request.header(RANGE, format!("bytes={}-{}", range.start, range.end));

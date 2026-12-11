@@ -3,19 +3,27 @@ name = "pdm-transport-http"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "HTTP/1.1 and HTTP/2 protocol adapter for the PDM Universal Protocol Engine"
+description = "HTTP/1.1, HTTP/2 and HTTP/3 protocol adapter for the PDM Universal Protocol Engine"
 
 [dependencies]
 async-trait = "0.1"
+base64 = "0.22"
 bytes = "1"
+h3 = "0.0.9"
+h3-quinn = "0.0.12"
+http = "1"
 futures-core = "0.3"
 futures-util = "0.3"
 pdm-core = { path = "../pdm-core" }
 pdm-network = { path = "../pdm-network" }
 pdm-protocol = { path = "../pdm-protocol" }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "http2", "socks"] }
-tokio = { version = "1", features = ["time"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio = { version = "1", features = ["net", "sync", "time"] }
+tokio-stream = "0.1"
 url = "2"
+webpki-roots = "1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
