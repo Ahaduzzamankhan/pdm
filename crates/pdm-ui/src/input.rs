@@ -817,7 +817,8 @@ impl RenderOnce for Input {
                             .w(px(12.0))
                             .h(px(12.0)),
                     )
-                    .on_click(move |_, window, cx| {
+                    .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                        cx.stop_propagation();
                         entity.update(cx, |state, cx| {
                             state.set_value(String::new(), window, cx);
                         });

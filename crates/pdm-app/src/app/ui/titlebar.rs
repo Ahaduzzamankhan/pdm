@@ -45,6 +45,34 @@ pub(crate) fn toggle_maximize(window: &Window) {
     window.zoom_window();
 }
 
+/// The window's normal (un-maximized) bounds in logical pixels from Win32
+/// `WINDOWPLACEMENT.rcNormalPosition`. GPUI reports the maximized rect
+/// while maximized, which must not be persisted as the restore size.
+#[cfg(windows)]
+pub(crate) fn normal_window_bounds(window: &Window) -> Option<Bounds<Pixels>> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT};
+
+    let hwnd = window_hwnd(window)?;
+    let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    if unsafe { GetWindowPlacement(hwnd, &mut placement) } == 0 {
+        return None;
+    }
+    let rect = placement.rcNormalPosition;
+    let scale = window.scale_factor();
+    if scale <= 0.0 {
+        return None;
+    }
+    let to_logical = |value: i32| px(value as f32 / scale);
+    Some(Bounds {
+        origin: point(to_logical(rect.left), to_logical(rect.top)),
+        size: size(
+            to_logical(rect.right - rect.left),
+            to_logical(rect.bottom - rect.top),
+        ),
+    })
+}
+
 /// Clamp a windowed window fully inside its monitor's work area.
 ///
 /// Saved/restored placements can come from a larger or disconnected display;
@@ -118,15 +146,26 @@ impl PdmApp {
         let drag_zone = |id: &'static str, this: Div| {
             this.id(id)
                 .window_control_area(WindowControlArea::Drag)
-                .on_mouse_down(MouseButton::Left, |_event, window, cx| {
-                    // Consume the event; dragging is handled here only.
-                    // (Double-click intentionally does not maximize.)
+                .on_mouse_down(MouseButton::Left, |event, window, cx| {
+                    // Consume the event so the platform does not also handle
+                    // the same double-click as a maximize toggle.
                     cx.stop_propagation();
-                    window.start_window_move();
+                    if event.click_count >= 2 {
+                        toggle_maximize(window);
+                    } else {
+                        window.start_window_move();
+                    }
                 })
         };
 
         let maximized = window.is_maximized();
+        // Just restored from maximized: the normal rect may be partially
+        // off-screen; pull it fully into the work area once.
+        #[cfg(windows)]
+        if self.prev_maximized && !maximized {
+            clamp_window_to_work_area(window);
+        }
+        self.prev_maximized = maximized;
         let window_control =
             |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
                 div()
@@ -154,36 +193,23 @@ impl PdmApp {
                         }
                     })
                     .child(icon_element(icon, palette.text, px(15.0)))
-                    // On Windows the platform hit-test must classify these
-                    // as caption buttons; unmarked areas become drag regions
-                    // and swallow the click. The click handler below consumes
-                    // the event so the platform does not also run its own
-                    // caption action.
-                    // Minimize and close use the platform caption hit test.
-                    // The maximize button must stay a normal client area: as a
-                    // caption button Windows swallowed the click without
-                    // maximizing, so the button did nothing.
-                    .when(cfg!(target_os = "windows") && id == "win-min", |this| {
-                        this.window_control_area(WindowControlArea::Min)
-                    })
-                    .when(cfg!(target_os = "windows") && id == "win-close", |this| {
-                        this.window_control_area(WindowControlArea::Close)
-                    })
-                    // The maximize button always uses the click listener.
-                    // toggle_maximize calls ShowWindowAsync, so GPUI's layout
-                    // and the native window size stay in step.
-                    .when(!cfg!(target_os = "windows") || id == "win-max", |this| {
-                        this.on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            match id {
-                                "win-min" => window.minimize_window(),
-                                "win-max" => toggle_maximize(window),
-                                _ => this.request_close(window, cx),
-                            }
-                            // Repaint the caption icon for the new state.
-                            cx.notify();
-                        }))
-                    })
+                    // All caption buttons are plain client-area controls with
+                    // click handlers (no WindowControlArea classification).
+                    // The platform caption hit-test path proved unreliable:
+                    // clicks were swallowed or double-acted depending on
+                    // GPUI's NC mouse handling. Client clicks take the same
+                    // proven path as every other button in the app, and
+                    // stop_propagation keeps the platform out of it.
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        match id {
+                            "win-min" => window.minimize_window(),
+                            "win-max" => toggle_maximize(window),
+                            _ => this.request_close(window, cx),
+                        }
+                        // Repaint the caption icon for the new state.
+                        cx.notify();
+                    }))
             };
 
         div()

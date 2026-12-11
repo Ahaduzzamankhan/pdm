@@ -249,6 +249,7 @@ pub struct PdmApp {
 
     notices: Vec<Notice>,
     logged_first_render: bool,
+    prev_maximized: bool,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
@@ -439,6 +440,7 @@ impl PdmApp {
             delete_files: false,
             notices: Vec::new(),
             logged_first_render: false,
+            prev_maximized: false,
             context_menu: None,
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
@@ -877,12 +879,36 @@ impl PdmApp {
     }
 
     fn capture_window_bounds(&mut self, window: &Window) {
-        // The window cannot be maximized, so window_bounds() is the plain
-        // windowed rect (startup also clamps it to the primary display).
+        // Persisted bounds are the *restore* size. While maximized GPUI
+        // reports the maximized rect, so substitute the true normal rect
+        // (Win32 placement on Windows; last saved bounds elsewhere) instead
+        // of storing a monitor-sized rect as the restore size.
         let bounds = match window.window_bounds() {
-            WindowBounds::Maximized(bounds)
-            | WindowBounds::Fullscreen(bounds)
-            | WindowBounds::Windowed(bounds) => bounds,
+            WindowBounds::Maximized(bounds) => {
+                let previous = match (
+                    self.settings.window_x,
+                    self.settings.window_y,
+                    self.settings.window_width,
+                    self.settings.window_height,
+                ) {
+                    (Some(x), Some(y), Some(w), Some(h)) => Some(Bounds {
+                        origin: point(px(x as f32), px(y as f32)),
+                        size: size(px(w as f32), px(h as f32)),
+                    }),
+                    _ => None,
+                };
+                #[cfg(windows)]
+                {
+                    ui::titlebar::normal_window_bounds(window)
+                        .or(previous)
+                        .unwrap_or(bounds)
+                }
+                #[cfg(not(windows))]
+                {
+                    previous.unwrap_or(bounds)
+                }
+            }
+            WindowBounds::Fullscreen(bounds) | WindowBounds::Windowed(bounds) => bounds,
         };
         let mut next = self.settings.clone();
         next.window_x = Some(f32::from(bounds.origin.x) as i64);

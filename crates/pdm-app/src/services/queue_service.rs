@@ -570,6 +570,14 @@ pub async fn download_video(
     let destination = unique_destination(&dest_dir, &file_name);
     let destination_string = destination.display().to_string();
     let stored_name = file_name_of(&destination);
+    // yt-dlp must write to the unique destination stem, not the bare title:
+    // otherwise concurrent same-title downloads (and pre-existing files)
+    // share one template/.part and corrupt each other.
+    let unique_stem = destination
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(&safe_title)
+        .to_string();
     let category_id = categories::match_extension(&session.db, &stored_name)
         .await?
         .map(|category| category.id);
@@ -602,7 +610,7 @@ pub async fn download_video(
     let task_id = id.clone();
     let task_url = url.to_string();
     let task_format = format.to_string();
-    let task_title = safe_title.clone();
+    let task_title = unique_stem;
     let handle = tokio::spawn(async move {
         let _ = run_video_download(
             task_session.clone(),
@@ -661,7 +669,16 @@ async fn run_video_download(
     };
     args.push("-f".to_string());
     args.push(selected_format);
-    if has_ffmpeg {
+    if format.starts_with("ba") {
+        // Audio-only: convert to MP3 when ffmpeg is available so the file
+        // matches its .mp3 name. Without ffmpeg, yt-dlp downloads the best
+        // native audio (e.g. m4a), which the completion scan then adopts.
+        if has_ffmpeg {
+            args.push("-x".to_string());
+            args.push("--audio-format".to_string());
+            args.push("mp3".to_string());
+        }
+    } else if has_ffmpeg {
         args.push("--merge-output-format".to_string());
         args.push("mp4".to_string());
     }

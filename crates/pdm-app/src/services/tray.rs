@@ -22,6 +22,10 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 /// close callback can read it without borrowing the view.
 static CLOSE_HIDES: AtomicBool = AtomicBool::new(true);
 
+/// True only after the tray icon was successfully created. Close-to-tray
+/// hiding must never engage without a tray (the window would be lost).
+static INITIALIZED: AtomicBool = AtomicBool::new(false);
+
 pub fn exit_requested() -> bool {
     EXIT_REQUESTED.load(Ordering::SeqCst)
 }
@@ -46,7 +50,7 @@ pub fn set_close_hides(value: bool) {
 /// taskbar). Hides when the preference says so; otherwise asks the view
 /// to exit in an orderly way.
 pub fn handle_close_request() {
-    if close_hides_to_tray() {
+    if close_hides_to_tray() && INITIALIZED.load(Ordering::SeqCst) {
         hide_main();
     } else {
         request_exit();
@@ -550,6 +554,7 @@ pub fn init(main_hwnd: isize, commands: Sender<Command>) -> bool {
     }
     match win::start(main_hwnd, commands) {
         Ok(handle) => {
+            INITIALIZED.store(true, Ordering::SeqCst);
             *slot = Some(handle);
             true
         }
@@ -589,6 +594,7 @@ pub fn notify(title: &str, body: &str) {
 
 /// Remove the icon and stop the tray thread. Called on the exit path.
 pub fn shutdown() {
+    INITIALIZED.store(false, Ordering::SeqCst);
     if let Ok(mut slot) = controller().lock() {
         slot.take();
     }
