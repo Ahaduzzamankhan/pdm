@@ -402,13 +402,15 @@ mod tests {
 
     #[test]
     fn close_behavior_and_window_roundtrip() {
-        let mut settings = AppSettings::default();
-        settings.close_behavior = "exit".to_string();
-        settings.window_x = Some(120);
-        settings.window_y = Some(-40);
-        settings.window_width = Some(1440);
-        settings.window_height = Some(900);
-        settings.window_maximized = true;
+        let settings = AppSettings {
+            close_behavior: "exit".to_string(),
+            window_x: Some(120),
+            window_y: Some(-40),
+            window_width: Some(1440),
+            window_height: Some(900),
+            window_maximized: true,
+            ..Default::default()
+        };
 
         let mut restored = AppSettings::default();
         for (key, value) in settings.entries() {
