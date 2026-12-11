@@ -70,15 +70,6 @@ impl Palette {
     }
 }
 
-pub(crate) fn hex_color(value: u32) -> Hsla {
-    Hsla::from(Rgba {
-        r: ((value >> 16) & 0xff) as f32 / 255.0,
-        g: ((value >> 8) & 0xff) as f32 / 255.0,
-        b: (value & 0xff) as f32 / 255.0,
-        a: 1.0,
-    })
-}
-
 pub(crate) fn overlay_color() -> Hsla {
     Hsla {
         h: 0.0,
