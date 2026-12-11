@@ -439,8 +439,8 @@ if (heroCanvas && heroCanvas.parentElement) {
           .trim() || "#2563eb";
       return dark
         ? {
-            stream: "rgba(148,163,184,0.20)",
-            streamDim: "rgba(148,163,184,0.07)",
+            stream: "rgba(148,163,184,0.15)",
+            streamDim: "rgba(148,163,184,0.05)",
             blue: primary,
             edge: "rgba(148,163,184,0.55)",
             faceTop: "rgba(148,163,184,0.10)",
@@ -448,8 +448,8 @@ if (heroCanvas && heroCanvas.parentElement) {
             grid: "rgba(148,163,184,0.32)",
           }
         : {
-            stream: "rgba(100,116,139,0.22)",
-            streamDim: "rgba(100,116,139,0.09)",
+            stream: "rgba(100,116,139,0.16)",
+            streamDim: "rgba(100,116,139,0.07)",
             blue: primary,
             edge: "rgba(100,116,139,0.55)",
             faceTop: "rgba(100,116,139,0.10)",
@@ -509,11 +509,11 @@ if (heroCanvas && heroCanvas.parentElement) {
       heroCanvas.width = Math.max(1, Math.round(W * dpr));
       heroCanvas.height = Math.max(1, Math.round(H * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const bw = Math.min(Math.max(W * 0.2, 140), 215);
+      const bw = Math.min(Math.max(W * 0.2, 140), 200);
       const bh = bw * 0.6;
       block = {
         x: Math.min(W * 0.72, Math.max(bw * 0.7, W - bw * 0.62)),
-        y: H * 0.4,
+        y: H * 0.46,
         w: bw,
         h: bh,
         ox: bw * 0.3,
@@ -629,7 +629,7 @@ if (heroCanvas && heroCanvas.parentElement) {
           ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
           ctx.fillStyle = isStalled
             ? "rgba(148,163,184,0.35)"
-            : withAlpha(pal.blue, 0.7);
+            : withAlpha(pal.blue, 0.6);
           ctx.fill();
         }
       }
