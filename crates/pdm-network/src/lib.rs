@@ -1,0 +1,211 @@
+//! Network safety helpers shared by every transport.
+//!
+//! Rules enforced here:
+//! * Only transfer schemes are accepted.
+//! * TLS certificate verification is always on; there is no opt-out.
+//! * Redirects are limited and cannot silently turn HTTPS into HTTP.
+//! * Credentials in URLs and sensitive header values are redacted in logs.
+
+use std::time::Duration;
+
+use reqwest::redirect::Policy;
+use thiserror::Error;
+use url::Url;
+
+#[derive(Debug, Error)]
+pub enum NetworkError {
+    #[error("URL is not valid: {0}")]
+    InvalidUrl(String),
+    #[error("scheme {0} is not supported")]
+    UnsupportedScheme(String),
+    #[error("URL has no host")]
+    MissingHost,
+    #[error("HTTP client could not be built: {0}")]
+    Client(String),
+}
+
+/// Client settings. TLS verification is not configurable.
+#[derive(Debug, Clone)]
+pub struct NetworkConfig {
+    pub user_agent: String,
+    pub connect_timeout: Duration,
+    pub read_timeout: Duration,
+    pub pool_max_idle_per_host: usize,
+    pub pool_idle_timeout: Duration,
+    pub tcp_keepalive: Duration,
+    pub proxy: Option<String>,
+    pub max_redirects: usize,
+    /// Segmented HTTP downloads use one socket per stream, so HTTP/1.1 is
+    /// forced unless a caller explicitly asks for negotiated versions.
+    pub force_http1: bool,
+}
+
+impl Default for NetworkConfig {
+    fn default() -> Self {
+        Self {
+            user_agent: "PDM/0.2 (Universal Protocol Engine)".to_string(),
+            connect_timeout: Duration::from_secs(15),
+            read_timeout: Duration::from_secs(30),
+            pool_max_idle_per_host: 32,
+            pool_idle_timeout: Duration::from_secs(60),
+            tcp_keepalive: Duration::from_secs(30),
+            proxy: None,
+            max_redirects: 10,
+            force_http1: true,
+        }
+    }
+}
+
+/// Validate a URL and return it in normalized form. Credentials are allowed
+/// only when the caller will use them as authentication; they are never
+/// logged in the clear.
+pub fn validate_url(raw: &str) -> Result<Url, NetworkError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(NetworkError::InvalidUrl("empty URL".to_string()));
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err(NetworkError::InvalidUrl(
+            "URL contains whitespace or control characters".to_string(),
+        ));
+    }
+    let url = Url::parse(trimmed).map_err(|err| NetworkError::InvalidUrl(err.to_string()))?;
+    match url.scheme() {
+        "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent" => {}
+        other => return Err(NetworkError::UnsupportedScheme(other.to_string())),
+    }
+    // A magnet link carries the info hash, not a host.
+    if url.scheme() != "magnet" && url.host_str().is_none() {
+        return Err(NetworkError::MissingHost);
+    }
+    if url.scheme() == "https" && url.port() == Some(443) {
+        // Default port is fine.
+    }
+    Ok(url)
+}
+
+/// Replace a URL password with a fixed marker. The user name is kept so the
+/// log still identifies the account without exposing the secret.
+pub fn redact_url(raw: &str) -> String {
+    let Ok(mut url) = Url::parse(raw) else {
+        return "<invalid URL>".to_string();
+    };
+    if url.password().is_some() {
+        let _ = url.set_password(Some("***"));
+    }
+    url.to_string()
+}
+
+/// Header names whose values must never appear in logs or error text.
+pub fn is_sensitive_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "cookie"
+            | "set-cookie"
+            | "x-api-key"
+            | "x-auth-token"
+    )
+}
+
+/// Return a value that is safe to log for the given header.
+pub fn redact_header(name: &str, value: &str) -> String {
+    if is_sensitive_header(name) {
+        "<redacted>".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+/// Two URLs share an origin when scheme, host and port match.
+pub fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
+/// Build the shared HTTP client. TLS verification stays enabled. Redirects
+/// that leave the original scheme, or that exceed the limit, are refused.
+pub fn build_http_client(config: &NetworkConfig) -> Result<reqwest::Client, NetworkError> {
+    let redirects = config.max_redirects;
+    let mut builder = reqwest::Client::builder()
+        .user_agent(config.user_agent.clone())
+        .connect_timeout(config.connect_timeout)
+        .read_timeout(config.read_timeout)
+        .pool_max_idle_per_host(config.pool_max_idle_per_host)
+        .pool_idle_timeout(config.pool_idle_timeout)
+        .tcp_keepalive(Some(config.tcp_keepalive))
+        .tcp_nodelay(true)
+        .redirect(Policy::custom(move |attempt| {
+            if attempt.previous().len() >= redirects {
+                return attempt.error("too many redirects");
+            }
+            if let Some(previous) = attempt.previous().last() {
+                if previous.scheme() == "https" && attempt.url().scheme() != "https" {
+                    return attempt.error("refusing to downgrade HTTPS to HTTP");
+                }
+            }
+            match attempt.url().scheme() {
+                "http" | "https" => attempt.follow(),
+                _ => attempt.stop(),
+            }
+        }));
+    if config.force_http1 {
+        builder = builder.http1_only();
+    }
+    if let Some(proxy_url) = config
+        .proxy
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        let proxy = reqwest::Proxy::all(proxy_url.trim())
+            .map_err(|err| NetworkError::Client(format!("invalid proxy: {err}")))?;
+        builder = builder.proxy(proxy);
+    }
+    builder
+        .build()
+        .map_err(|err| NetworkError::Client(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_bad_schemes_and_hosts() {
+        assert!(matches!(
+            validate_url("file:///etc/passwd"),
+            Err(NetworkError::UnsupportedScheme(_))
+        ));
+        assert!(validate_url("https://").is_err());
+        assert!(validate_url("https://example.com/file.zip").is_ok());
+    }
+
+    #[test]
+    fn redacts_password_but_keeps_account() {
+        let text = redact_url("ftp://user:secret@example.com/file.zip");
+        assert!(text.contains("user"));
+        assert!(!text.contains("secret"));
+        assert!(text.contains("***"));
+    }
+
+    #[test]
+    fn redacts_sensitive_headers_only() {
+        assert_eq!(redact_header("Authorization", "Bearer x"), "<redacted>");
+        assert_eq!(redact_header("Cookie", "sid=1"), "<redacted>");
+        assert_eq!(redact_header("Accept", "*/*"), "*/*");
+    }
+
+    #[test]
+    fn origin_compares_scheme_host_and_port() {
+        let a = Url::parse("https://example.com/a").unwrap();
+        let b = Url::parse("https://example.com:443/b").unwrap();
+        let c = Url::parse("http://example.com/b").unwrap();
+        assert!(same_origin(&a, &b));
+        assert!(!same_origin(&a, &c));
+    }
+}

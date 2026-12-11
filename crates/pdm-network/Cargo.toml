@@ -1,0 +1,14 @@
+[package]
+name = "pdm-network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "URL validation, credential redaction and safe HTTP client construction"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "socks"] }
+thiserror = "2"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

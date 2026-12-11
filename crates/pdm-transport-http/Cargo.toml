@@ -1,0 +1,21 @@
+[package]
+name = "pdm-transport-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HTTP/1.1 and HTTP/2 protocol adapter for the PDM Universal Protocol Engine"
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+futures-core = "0.3"
+futures-util = "0.3"
+pdm-core = { path = "../pdm-core" }
+pdm-network = { path = "../pdm-network" }
+pdm-protocol = { path = "../pdm-protocol" }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "http2", "socks"] }
+tokio = { version = "1", features = ["time"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }

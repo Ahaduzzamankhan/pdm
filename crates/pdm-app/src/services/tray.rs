@@ -75,11 +75,10 @@ mod win {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
         DispatchMessageW, GetCursorPos, GetMessageW, IDI_APPLICATION, IsIconic, IsWindowVisible,
-        IsZoomed, LoadIconW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW,
-        RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED,
-        SetForegroundWindow, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-        TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL,
-        WM_RBUTTONUP, WNDCLASSW,
+        LoadIconW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW,
+        RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+        TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE,
+        WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
     };
 
     use crate::services::Command;
@@ -454,20 +453,6 @@ mod win {
             shared.main.store(hwnd, Ordering::SeqCst);
         }
     }
-
-    pub fn toggle_maximize(hwnd: isize) {
-        if hwnd == 0 {
-            return;
-        }
-        let hwnd = hwnd as HWND;
-        unsafe {
-            if IsZoomed(hwnd) != 0 {
-                ShowWindow(hwnd, SW_RESTORE);
-            } else {
-                ShowWindow(hwnd, SW_SHOWMAXIMIZED);
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------- not Windows
@@ -489,7 +474,6 @@ mod win {
     pub fn set_tooltip(_text: &str) {}
     pub fn notify(_title: &str, _body: &str) {}
     pub fn update_main(_hwnd: isize) {}
-    pub fn toggle_maximize(_hwnd: isize) {}
 }
 
 #[cfg(windows)]
@@ -547,10 +531,6 @@ pub fn set_tooltip(text: &str) {
 
 pub fn notify(title: &str, body: &str) {
     win::notify(title, body);
-}
-
-pub fn toggle_maximize(hwnd: isize) {
-    win::toggle_maximize(hwnd);
 }
 
 /// Remove the icon and stop the tray thread. Called on the exit path.

@@ -21,12 +21,22 @@ pub(crate) fn window_hwnd(window: &Window) -> Option<windows_sys::Win32::Foundat
     }
 }
 
-/// Toggle maximize/restore. Windows preserves the previous normal
-/// placement itself, so restoring returns to the same size and position.
+/// Toggle maximize/restore. Uses the asynchronous window call so it never
+/// re-enters GPUI's window procedure from inside an input callback.
 #[cfg(windows)]
 pub(crate) fn toggle_maximize(window: &Window) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsZoomed, SW_MAXIMIZE, SW_NORMAL, ShowWindowAsync,
+    };
     if let Some(hwnd) = window_hwnd(window) {
-        crate::services::tray::toggle_maximize(hwnd as isize);
+        unsafe {
+            let command = if IsZoomed(hwnd) != 0 {
+                SW_NORMAL
+            } else {
+                SW_MAXIMIZE
+            };
+            ShowWindowAsync(hwnd, command);
+        }
     }
 }
 
@@ -156,18 +166,24 @@ impl PdmApp {
                             _ => WindowControlArea::Close,
                         })
                     })
-                    // Click handler on every platform; it consumes the event
-                    // so exactly one action runs (this one).
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        match id {
-                            "win-min" => window.minimize_window(),
-                            "win-max" => toggle_maximize(window),
-                            _ => this.request_close(window, cx),
-                        }
-                        // Repaint the caption icon for the new window state.
-                        cx.notify();
-                    }))
+                    // On Windows the platform handles the maximize button
+                    // itself through the HTMAXBUTTON hit test. That path uses
+                    // ShowWindowAsync, so GPUI's layout and the native window
+                    // size stay in step. Handling the click here with a
+                    // synchronous ShowWindow left the window and the rendered
+                    // surface at different widths after maximizing.
+                    .when(!(cfg!(target_os = "windows") && id == "win-max"), |this| {
+                        this.on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            match id {
+                                "win-min" => window.minimize_window(),
+                                "win-max" => toggle_maximize(window),
+                                _ => this.request_close(window, cx),
+                            }
+                            // Repaint the caption icon for the new state.
+                            cx.notify();
+                        }))
+                    })
             };
 
         div()

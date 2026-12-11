@@ -78,6 +78,38 @@ pub struct RemoteProbe {
     pub last_modified: Option<String>,
 }
 
+impl RemoteProbe {
+    /// Protocol-neutral capabilities derived from what the server proved.
+    pub fn capabilities(&self) -> pdm_core::Capabilities {
+        let mut capabilities = pdm_core::Capabilities::single_stream(self.total_bytes.is_some());
+        if self.supports_ranges {
+            capabilities = capabilities.with_ranges(None);
+        }
+        capabilities.integrity_metadata = self.etag.is_some() || self.last_modified.is_some();
+        capabilities
+    }
+}
+
+impl HttpClientConfig {
+    /// Shared network settings for the protocol adapters. The transport
+    /// keeps HTTP/1.1 for parallel ranges until benchmarks prove otherwise.
+    pub fn network_config(&self) -> pdm_network::NetworkConfig {
+        pdm_network::NetworkConfig {
+            user_agent: self.user_agent.clone(),
+            connect_timeout: self.connect_timeout,
+            read_timeout: self.read_timeout,
+            pool_max_idle_per_host: self.pool_max_idle_per_host,
+            pool_idle_timeout: self.pool_idle_timeout,
+            tcp_keepalive: self.tcp_keepalive,
+            proxy: self.proxy.clone(),
+            // The adapter path negotiates HTTP/2 through ALPN; the legacy
+            // segmented client still forces HTTP/1.1 for parallel sockets.
+            force_http1: false,
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContentRange {
     pub start: u64,
@@ -342,6 +374,26 @@ impl HttpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capabilities_follow_the_probe() {
+        let probe = RemoteProbe {
+            requested_url: "https://example.com/file".to_string(),
+            final_url: "https://example.com/file".to_string(),
+            file_name: "file".to_string(),
+            content_type: None,
+            total_bytes: Some(100),
+            supports_ranges: true,
+            etag: Some("\"v1\"".to_string()),
+            last_modified: None,
+        };
+        let capabilities = probe.capabilities();
+        assert!(capabilities.known_length);
+        assert!(capabilities.ranges);
+        assert!(capabilities.resume);
+        assert!(capabilities.parallel);
+        assert!(capabilities.integrity_metadata);
+    }
 
     #[test]
     fn parses_content_range_with_total() {

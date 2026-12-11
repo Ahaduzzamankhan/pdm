@@ -58,6 +58,23 @@ jobs:
         run: cargo run --locked --release -p download-engine --bin bench
 
 
+  verify-cross:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Cargo check
+        run: cargo check --locked --workspace --all-targets
+      - name: Cargo test
+        run: cargo test --locked --workspace
+
   build:
     name: Release build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

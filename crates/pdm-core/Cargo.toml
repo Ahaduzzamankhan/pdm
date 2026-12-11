@@ -1,0 +1,11 @@
+[package]
+name = "pdm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Protocol-neutral types shared by the PDM Universal Protocol Engine"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["time"] }
+url = "2"

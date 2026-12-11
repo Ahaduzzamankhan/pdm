@@ -1,5 +1,24 @@
 [workspace]
-members = ["crates/download-engine", "crates/pdm-app", "crates/pdm-ui", "crates/installer-core", "crates/installer-packager", "crates/installer-platform", "crates/installer-runtime", "crates/installer-ui"]
+members = [
+    "crates/download-engine",
+    "crates/pdm-app",
+    "crates/pdm-core",
+    "crates/pdm-network",
+    "crates/pdm-protocol",
+    "crates/pdm-scheduler",
+    "crates/pdm-storage",
+    "crates/pdm-transport-bittorrent",
+    "crates/pdm-transport-ftp",
+    "crates/pdm-transport-ftps",
+    "crates/pdm-transport-http",
+    "crates/pdm-transport-sftp",
+    "crates/pdm-ui",
+    "crates/installer-core",
+    "crates/installer-packager",
+    "crates/installer-platform",
+    "crates/installer-runtime",
+    "crates/installer-ui",
+]
 resolver = "2"
 
 [workspace.package]

@@ -23,6 +23,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use pdm_core::{ByteRange, CancelToken, Protocol, ResourceInfo};
+use pdm_protocol::{AdapterRegistry, Auth, ProtocolAdapter, ProtocolError, TransferTarget};
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, IF_RANGE, RANGE, RETRY_AFTER};
 use reqwest::StatusCode;
 use tokio::fs::OpenOptions;
@@ -211,6 +213,8 @@ struct Runtime {
     /// Size learned from a response when the probe could not see it.
     discovered_total: AtomicU64,
     supports_ranges: bool,
+    /// The protocol can continue an interrupted stream at an offset.
+    resume: bool,
     etag: Option<String>,
     last_modified: Option<String>,
     requested_connections: u32,
@@ -230,6 +234,9 @@ struct Runtime {
     pause: AtomicBool,
     cancel: AtomicBool,
     task: Mutex<Option<JoinHandle<()>>>,
+    /// Set for non-HTTP transfers: the adapter streams the whole resource.
+    adapter: Option<Arc<dyn ProtocolAdapter>>,
+    target: Option<TransferTarget>,
     finished_tx: watch::Sender<bool>,
     finished_rx: watch::Receiver<bool>,
 }
@@ -402,6 +409,9 @@ impl WorkerPool {
 pub struct Engine {
     config: EngineConfig,
     http: HttpClient,
+    /// Protocol adapters available to the facade. HTTP is registered today;
+    /// FTP, SFTP and BitTorrent register here in later stages.
+    adapters: AdapterRegistry,
     sink: Arc<dyn EventSink>,
     limiter: Arc<SpeedLimiter>,
     downloads: RwLock<HashMap<DownloadId, Arc<Runtime>>>,
@@ -410,10 +420,19 @@ pub struct Engine {
 impl Engine {
     pub fn new(config: EngineConfig, sink: Arc<dyn EventSink>) -> Result<Arc<Self>> {
         let http = HttpClient::new(&config.http)?;
+        let mut adapters = AdapterRegistry::new();
+        let http_adapter = crate::HttpAdapter::new(&config.http.network_config())
+            .map_err(|err| EngineError::Other(format!("HTTP adapter: {err}")))?;
+        adapters.register(Arc::new(http_adapter));
+        adapters.register(Arc::new(crate::FtpAdapter::new()));
+        adapters.register(Arc::new(crate::FtpsAdapter::new()));
+        adapters.register(Arc::new(crate::SftpAdapter::new()));
+        adapters.register(Arc::new(crate::BitTorrentAdapter::new()));
         let limiter = Arc::new(SpeedLimiter::new(config.global_speed_limit));
         Ok(Arc::new(Self {
             config,
             http,
+            adapters,
             sink,
             limiter,
             downloads: RwLock::new(HashMap::new()),
@@ -444,6 +463,39 @@ impl Engine {
         self.http.probe_with_headers(url, headers).await
     }
 
+    /// Protocols that have a registered adapter in this build.
+    pub fn supported_protocols(&self) -> Vec<Protocol> {
+        self.adapters.protocols()
+    }
+
+    /// Resolve the adapter for a URL scheme. This does not imply any
+    /// capability; call [`Engine::inspect_with_adapter`] for that.
+    pub fn adapter_for_url(&self, url: &str) -> Result<Arc<dyn ProtocolAdapter>> {
+        let parsed = url::Url::parse(url).map_err(|_| EngineError::Url(url.to_string()))?;
+        self.adapters
+            .for_url(&parsed)
+            .ok_or_else(|| EngineError::UnsupportedScheme(parsed.scheme().to_string()))
+    }
+
+    /// Inspect a resource through the protocol adapter layer. The result is
+    /// protocol-neutral and reports only observed capabilities.
+    pub async fn inspect_with_adapter(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<ResourceInfo> {
+        let parsed = url::Url::parse(url).map_err(|_| EngineError::Url(url.to_string()))?;
+        let adapter = self
+            .adapters
+            .for_url(&parsed)
+            .ok_or_else(|| EngineError::UnsupportedScheme(parsed.scheme().to_string()))?;
+        let target = TransferTarget::new(parsed).with_headers(headers.to_vec());
+        adapter
+            .inspect(&target)
+            .await
+            .map_err(|err| EngineError::Other(format!("adapter error: {err}")))
+    }
+
     /// Start (or continue) a download. Returns once the worker owns the task.
     pub async fn start(self: &Arc<Self>, spec: DownloadSpec) -> Result<DownloadSnapshot> {
         {
@@ -459,6 +511,12 @@ impl Engine {
             return Err(EngineError::DestinationExists(
                 spec.destination.display().to_string(),
             ));
+        }
+
+        let parsed_url =
+            url::Url::parse(&spec.url).map_err(|_| EngineError::Url(spec.url.clone()))?;
+        if Protocol::of(&parsed_url) != Some(Protocol::Http) {
+            return self.start_adapter(spec, parsed_url).await;
         }
 
         let probe = self
@@ -559,6 +617,7 @@ impl Engine {
             total: probe.total_bytes,
             discovered_total: AtomicU64::new(0),
             supports_ranges: probe.supports_ranges,
+            resume: true,
             etag: probe.etag.clone(),
             last_modified: probe.last_modified.clone(),
             requested_connections: connections,
@@ -575,6 +634,85 @@ impl Engine {
             pause: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             task: Mutex::new(None),
+            adapter: None,
+            target: None,
+            finished_tx,
+            finished_rx,
+        });
+
+        self.downloads
+            .write()
+            .expect("engine registry poisoned")
+            .insert(spec.id, Arc::clone(&runtime));
+        self.spawn_worker(&runtime);
+        Ok(Self::snapshot_of(&runtime))
+    }
+
+    /// Start a non-HTTP download through its protocol adapter. The transfer
+    /// is one stream; `transfer_stream` resumes it with byte offsets when the
+    /// protocol proved random access.
+    async fn start_adapter(
+        self: &Arc<Self>,
+        spec: DownloadSpec,
+        parsed: url::Url,
+    ) -> Result<DownloadSnapshot> {
+        let adapter = self
+            .adapters
+            .for_url(&parsed)
+            .ok_or_else(|| EngineError::UnsupportedScheme(parsed.scheme().to_string()))?;
+        let target = adapter_target(&parsed, spec.headers.clone());
+        let info = adapter.inspect(&target).await.map_err(map_protocol_error)?;
+        let total = info.total_bytes;
+
+        let mut resume_segments = Vec::new();
+        if let Some(record) = &spec.resume {
+            let downloaded: u64 = record.segments.iter().map(|slot| slot.downloaded).sum();
+            let part_len = tokio::fs::metadata(part_path(&spec.destination))
+                .await
+                .map(|metadata| metadata.len())
+                .unwrap_or(0);
+            if record.total_bytes == total && downloaded > 0 && part_len >= downloaded {
+                resume_segments = record.segments.clone();
+            }
+        }
+        let table = if resume_segments.is_empty() {
+            Arc::new(SegmentTable::new(&plan_for(total, 1, false), total))
+        } else {
+            Arc::new(SegmentTable::from_states(&resume_segments, total))
+        };
+
+        let (finished_tx, finished_rx) = watch::channel(false);
+        let runtime = Arc::new(Runtime {
+            id: spec.id.clone(),
+            url: spec.url.clone(),
+            mirrors: Vec::new(),
+            mirrors_active: Vec::new(),
+            headers: spec.headers.clone(),
+            final_url: info.final_url.clone(),
+            file_name: file_name_of(&spec.destination),
+            destination: spec.destination.clone(),
+            total,
+            discovered_total: AtomicU64::new(0),
+            supports_ranges: info.capabilities.ranges,
+            resume: info.capabilities.resume,
+            etag: info.etag.clone(),
+            last_modified: info.last_modified.clone(),
+            requested_connections: 1,
+            max_retries: spec.max_retries.max(1),
+            min_connections: 1,
+            max_connections: 1,
+            adaptive: false,
+            server_limit: AtomicU32::new(1),
+            table,
+            status: Mutex::new(DownloadStatus::Connecting),
+            error: Mutex::new(None),
+            speed: AtomicU64::new(0),
+            limiter: Arc::new(SpeedLimiter::new(spec.speed_limit)),
+            pause: AtomicBool::new(false),
+            cancel: AtomicBool::new(false),
+            task: Mutex::new(None),
+            adapter: Some(adapter),
+            target: Some(target),
             finished_tx,
             finished_rx,
         });
@@ -677,7 +815,7 @@ impl Engine {
             .read()
             .expect("engine registry poisoned")
             .values()
-            .map(|runtime| runtime.table.active_workers())
+            .map(|runtime| Self::active_connections_of(runtime))
             .sum()
     }
 
@@ -712,6 +850,14 @@ impl Engine {
         let _ = receiver.wait_for(|finished| *finished).await;
     }
 
+    fn active_connections_of(runtime: &Runtime) -> u32 {
+        if runtime.adapter.is_some() {
+            u32::from(runtime.status() == DownloadStatus::Downloading)
+        } else {
+            runtime.table.active_workers()
+        }
+    }
+
     fn snapshot_of(runtime: &Runtime) -> DownloadSnapshot {
         let downloaded = runtime.table.downloaded();
         let status = runtime.status();
@@ -736,7 +882,7 @@ impl Engine {
             eta_secs,
             connections: runtime.requested_connections,
             active_connections: if status == DownloadStatus::Downloading {
-                runtime.table.active_workers()
+                Self::active_connections_of(runtime)
             } else {
                 0
             },
@@ -828,7 +974,11 @@ impl Engine {
         let finished = Arc::new(AtomicBool::new(false));
         let reporter = self.spawn_reporter(runtime, Arc::clone(&finished));
 
-        let result = self.run_workers(runtime).await;
+        let result = if runtime.adapter.is_some() {
+            self.transfer_stream(runtime).await
+        } else {
+            self.run_workers(runtime).await
+        };
 
         finished.store(true, Ordering::SeqCst);
         let _ = reporter.await;
@@ -987,6 +1137,173 @@ impl Engine {
         Err(EngineError::Server(
             "transfer stopped before the file was complete".into(),
         ))
+    }
+
+    /// Single-stream transfer through a protocol adapter. Each attempt resumes
+    /// at the current offset when the protocol proved random access; a stream
+    /// without that proof restarts from zero instead of appending blindly.
+    async fn transfer_stream(self: &Arc<Self>, runtime: &Arc<Runtime>) -> Result<()> {
+        let adapter = runtime
+            .adapter
+            .clone()
+            .ok_or_else(|| EngineError::Other("no adapter for transfer".to_string()))?;
+        let target = runtime
+            .target
+            .clone()
+            .ok_or_else(|| EngineError::Other("no transfer target".to_string()))?;
+        let total = runtime.effective_total();
+        let temp = part_path(&runtime.destination);
+        let mut file = OpenOptions::new().write(true).open(&temp).await?;
+        let mut offset = runtime.table.downloaded();
+        if total.is_some_and(|total| offset > total) {
+            offset = 0;
+        }
+        file.seek(SeekFrom::Start(offset)).await?;
+        runtime.table.set_downloaded(0, offset);
+        let mut writer = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
+        let mut attempt = 0u32;
+
+        loop {
+            if runtime.is_stopped() {
+                writer.flush().await?;
+                return Ok(());
+            }
+            let resumable = runtime.resume && total.is_some() && offset > 0;
+            if offset > 0 && !resumable {
+                offset = 0;
+                runtime.table.set_downloaded(0, 0);
+                writer.flush().await?;
+                writer.seek(SeekFrom::Start(0)).await?;
+            }
+            let range = if resumable {
+                if runtime.supports_ranges {
+                    total.and_then(|total| ByteRange::new(offset, total.saturating_sub(1)))
+                } else {
+                    // FTP-style resume: start at an offset and read to the end.
+                    ByteRange::new(offset, u64::MAX)
+                }
+            } else {
+                None
+            };
+            let cancel = CancelToken::new();
+            let mut stream = match adapter.open(&target, range, cancel).await {
+                Ok(stream) => stream,
+                Err(err) => {
+                    if !runtime.supports_ranges
+                        && offset > 0
+                        && matches!(err, ProtocolError::RangeUnsupported)
+                    {
+                        // The server refused REST after all: restart cleanly.
+                        offset = 0;
+                        runtime.table.set_downloaded(0, 0);
+                        writer.flush().await?;
+                        writer.seek(SeekFrom::Start(0)).await?;
+                        continue;
+                    }
+                    if !self
+                        .retry_stream(runtime, &mut attempt, map_protocol_error(err))
+                        .await?
+                    {
+                        writer.flush().await?;
+                        return Ok(());
+                    }
+                    continue;
+                }
+            };
+
+            let mut broken: Option<EngineError> = None;
+            loop {
+                if runtime.is_stopped() {
+                    writer.flush().await?;
+                    return Ok(());
+                }
+                let chunk = match tokio::time::timeout(Duration::from_secs(30), stream.next()).await
+                {
+                    Ok(Some(Ok(chunk))) => chunk,
+                    Ok(Some(Err(err))) => {
+                        broken = Some(map_protocol_error(err));
+                        break;
+                    }
+                    Ok(None) => break,
+                    Err(_) => {
+                        broken = Some(EngineError::Stalled(
+                            "adapter stream made no progress for 30s".to_string(),
+                        ));
+                        break;
+                    }
+                };
+                if chunk.is_empty() {
+                    continue;
+                }
+                let take = match total {
+                    Some(total) => (chunk.len() as u64).min(total.saturating_sub(offset)) as usize,
+                    None => chunk.len(),
+                };
+                if take == 0 {
+                    break;
+                }
+                writer.write_all(&chunk[..take]).await?;
+                offset += take as u64;
+                runtime.table.set_downloaded(0, offset);
+                self.limiter.acquire(take as u64).await;
+                runtime.limiter.acquire(take as u64).await;
+            }
+            writer.flush().await?;
+
+            if let Some(err) = broken {
+                if !self.retry_stream(runtime, &mut attempt, err).await? {
+                    return Ok(());
+                }
+                continue;
+            }
+            let complete = match total {
+                Some(total) => offset >= total,
+                // Without a known length the end of the stream is the only
+                // proof of completeness.
+                None => true,
+            };
+            if complete {
+                runtime.table.mark_stream_finished();
+                return Ok(());
+            }
+            let err = EngineError::Stalled(format!(
+                "stream ended at {offset} of {} bytes",
+                total
+                    .map(|total| total.to_string())
+                    .unwrap_or_else(|| "an unknown total".to_string())
+            ));
+            if !self.retry_stream(runtime, &mut attempt, err).await? {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Decide whether a failed adapter attempt may run again.
+    async fn retry_stream(
+        &self,
+        runtime: &Runtime,
+        attempt: &mut u32,
+        error: EngineError,
+    ) -> Result<bool> {
+        if runtime.is_stopped() {
+            return Ok(false);
+        }
+        if !error.is_retryable() {
+            return Err(error);
+        }
+        *attempt += 1;
+        if *attempt > runtime.max_retries {
+            return Err(error);
+        }
+        warn!(
+            download = %runtime.id,
+            attempt = *attempt,
+            error = %error,
+            "adapter stream failed; retrying"
+        );
+        let delay = self.retry_delay(*attempt);
+        sleep(delay).await;
+        Ok(true)
     }
 
     async fn finalize(&self, runtime: &Arc<Runtime>, temp: &Path) -> Result<()> {
@@ -1496,6 +1813,39 @@ impl Engine {
             ));
         }
         Ok(())
+    }
+}
+
+/// Build the adapter target, taking credentials from the URL when present.
+fn adapter_target(url: &url::Url, headers: Vec<(String, String)>) -> TransferTarget {
+    let target = TransferTarget::new(url.clone()).with_headers(headers);
+    let username = percent_encoding::percent_decode_str(url.username())
+        .decode_utf8_lossy()
+        .to_string();
+    if username.is_empty() {
+        return target;
+    }
+    let password = percent_encoding::percent_decode_str(url.password().unwrap_or(""))
+        .decode_utf8_lossy()
+        .to_string();
+    target.with_auth(Auth::Basic { username, password })
+}
+
+fn map_protocol_error(error: ProtocolError) -> EngineError {
+    match error {
+        ProtocolError::Canceled => EngineError::Canceled,
+        ProtocolError::RateLimited { retry_after } => EngineError::RateLimited {
+            status: 429,
+            retry_after: retry_after.map(|delay| delay.as_secs()),
+        },
+        ProtocolError::Network(message) => EngineError::Stalled(message),
+        ProtocolError::Timeout => EngineError::Stalled("request timed out".to_string()),
+        ProtocolError::Authentication(message) => {
+            EngineError::Other(format!("authentication failed: {message}"))
+        }
+        ProtocolError::Authorization => EngineError::Other("access denied".to_string()),
+        ProtocolError::NotFound => EngineError::Other("resource not found".to_string()),
+        other => EngineError::Other(other.to_string()),
     }
 }
 

@@ -28,6 +28,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+mod adapter_tests;
 pub mod client;
 pub mod error;
 pub mod manager;
@@ -38,6 +40,13 @@ pub mod segments;
 pub use client::{HttpClient, HttpClientConfig, RemoteProbe};
 pub use error::{EngineError, Result};
 pub use manager::{DownloadSpec, Engine, EngineConfig, SpeedLimiter};
+pub use pdm_core as protocol_types;
+pub use pdm_protocol as protocol;
+pub use pdm_transport_bittorrent::BitTorrentAdapter;
+pub use pdm_transport_ftp::FtpAdapter;
+pub use pdm_transport_ftps::FtpsAdapter;
+pub use pdm_transport_http::HttpAdapter;
+pub use pdm_transport_sftp::SftpAdapter;
 pub use resume::{part_path, unique_destination, ResumeRecord, ResumeVerdict};
 pub use scheduler::{QueueCandidate, Scheduler, SchedulerConfig};
 pub use segments::{

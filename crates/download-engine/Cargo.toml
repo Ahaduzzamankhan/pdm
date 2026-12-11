@@ -8,6 +8,15 @@ description = "Transport-agnostic HTTP download engine with multi-connection sup
 [dependencies]
 chrono = "0.4"
 futures-util = "0.3"
+pdm-core = { path = "../pdm-core" }
+pdm-network = { path = "../pdm-network" }
+pdm-protocol = { path = "../pdm-protocol" }
+pdm-transport-bittorrent = { path = "../pdm-transport-bittorrent" }
+pdm-transport-ftp = { path = "../pdm-transport-ftp" }
+pdm-transport-ftps = { path = "../pdm-transport-ftps" }
+pdm-transport-http = { path = "../pdm-transport-http" }
+pdm-transport-sftp = { path = "../pdm-transport-sftp" }
+percent-encoding = "2"
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "http2", "socks"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

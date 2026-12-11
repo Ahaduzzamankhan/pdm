@@ -1,0 +1,23 @@
+[package]
+name = "pdm-transport-ftps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Explicit FTPS adapter with TLS-protected control and data channels"
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+futures-core = "0.3"
+pdm-core = { path = "../pdm-core" }
+pdm-protocol = { path = "../pdm-protocol" }
+percent-encoding = "2"
+suppaftp = { version = "13", default-features = false, features = ["tokio-rustls-ring"] }
+tokio = { version = "1", features = ["net", "io-util", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2"
+webpki-roots = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

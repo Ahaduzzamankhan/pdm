@@ -576,7 +576,13 @@ impl PdmApp {
             return;
         }
         self.last_clipboard = trimmed.to_string();
-        let is_url = (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        let is_url = (trimmed.starts_with("http://")
+            || trimmed.starts_with("https://")
+            || trimmed.starts_with("ftp://")
+            || trimmed.starts_with("ftps://")
+            || trimmed.starts_with("sftp://")
+            || trimmed.starts_with("magnet:")
+            || trimmed.starts_with("torrent:"))
             && trimmed.len() > 10
             && !trimmed.contains(char::is_whitespace);
         if is_url && !self.show_add && self.pending_clipboard_url.is_none() {

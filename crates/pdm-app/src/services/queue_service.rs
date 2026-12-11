@@ -52,14 +52,19 @@ pub async fn create(
     request: AddDownloadRequest,
 ) -> Result<DownloadDto, AppError> {
     let url = request.url.trim().to_string();
-    let parsed = Url::parse(&url)
-        .map_err(|_| AppError::Invalid("Enter a valid http or https URL".to_string()))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(AppError::Invalid(
-            "Only http and https URLs are supported".to_string(),
-        ));
+    let parsed =
+        Url::parse(&url).map_err(|_| AppError::Invalid("Enter a valid URL".to_string()))?;
+    let http = matches!(parsed.scheme(), "http" | "https");
+    if !matches!(
+        parsed.scheme(),
+        "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent"
+    ) {
+        return Err(AppError::Invalid(format!(
+            "The {} scheme is not supported",
+            parsed.scheme()
+        )));
     }
-    if parsed.host_str().map(str::is_empty).unwrap_or(true) {
+    if parsed.scheme() != "magnet" && parsed.host_str().map(str::is_empty).unwrap_or(true) {
         return Err(AppError::Invalid("The URL is missing a host".to_string()));
     }
     if let Some(scheduled) = request.scheduled_at.as_deref()
@@ -80,10 +85,34 @@ pub async fn create(
         .into_iter()
         .filter(|(name, _)| !name.eq_ignore_ascii_case("X-PDM-Source"))
         .collect();
-    let probe = session
-        .engine
-        .probe_with_headers(&url, &probe_headers)
-        .await?;
+    let (file_name_hint, final_url, total_bytes, etag, last_modified, supports_ranges) = if http {
+        let probe = session
+            .engine
+            .probe_with_headers(&url, &probe_headers)
+            .await?;
+        (
+            probe.file_name,
+            probe.final_url,
+            probe.total_bytes,
+            probe.etag,
+            probe.last_modified,
+            probe.supports_ranges,
+        )
+    } else {
+        // Non-HTTP resources are inspected through their protocol adapter.
+        let info = session
+            .engine
+            .inspect_with_adapter(&url, &probe_headers)
+            .await?;
+        (
+            info.file_name,
+            info.final_url,
+            info.total_bytes,
+            info.etag,
+            info.last_modified,
+            info.capabilities.ranges,
+        )
+    };
 
     let mut directory = request
         .directory
@@ -120,7 +149,7 @@ pub async fn create(
                 .unwrap_or(name);
             sanitize_file_name(strip_partial_suffix(base))
         }
-        None => sanitize_file_name(&probe.file_name),
+        None => sanitize_file_name(&file_name_hint),
     };
     // Existing files are never overwritten; a free name is chosen instead.
     let destination = unique_destination(&directory, &file_name);
@@ -147,10 +176,10 @@ pub async fn create(
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty() && *value != url)
         .collect();
-    if mirrors.is_empty() {
+    if mirrors.is_empty() && http {
         // Regional mirrors for well-known distributions: probe them in
         // parallel and keep the fastest few that serve the same file.
-        mirrors = probe_suggested_mirrors(session, &url, &probe_headers, probe.total_bytes).await;
+        mirrors = probe_suggested_mirrors(session, &url, &probe_headers, total_bytes).await;
     }
     let mirrors_json = serde_json::to_string(&mirrors).unwrap_or_else(|_| "[]".to_string());
     let headers_json = serde_json::to_string(&request.headers.clone().unwrap_or_default())
@@ -164,14 +193,14 @@ pub async fn create(
         &NewDownload {
             id: &id,
             url: &url,
-            final_url: Some(probe.final_url.as_str()),
+            final_url: Some(final_url.as_str()),
             file_name: &stored_name,
             destination: &destination_string,
             category_id,
-            total_bytes: probe.total_bytes.map(|value| value as i64),
-            etag: probe.etag.as_deref(),
-            last_modified: probe.last_modified.as_deref(),
-            supports_ranges: probe.supports_ranges,
+            total_bytes: total_bytes.map(|value| value as i64),
+            etag: etag.as_deref(),
+            last_modified: last_modified.as_deref(),
+            supports_ranges,
             connections: connections as i64,
             status,
             created_at: &created_at,
@@ -190,7 +219,7 @@ pub async fn create(
     // engine's resume verification (size/etag) still guards correctness.
     if let (Some(source), Some(bytes)) = (request.partial_path.as_deref(), request.partial_bytes)
         && bytes > 0
-        && let Some(total) = probe.total_bytes
+        && let Some(total) = total_bytes
     {
         let source_path = PathBuf::from(source);
         if source_path.is_file()
