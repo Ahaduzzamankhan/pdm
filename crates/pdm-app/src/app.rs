@@ -448,7 +448,7 @@ impl PdmApp {
 
         // Add-URL field: Enter probes the URL.
         let add_url_sub = cx.subscribe(&add_url, |this: &mut Self, input, event, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
+            if matches!(event, InputEvent::PressEnter) {
                 let url = input.read(cx).value().to_string();
                 if !url.trim().is_empty() {
                     this.probing = true;
