@@ -132,15 +132,11 @@ pub struct AppSettings {
     pub schedule_pause_time: String,
     /// Daily auto-resume time `HH:MM` (empty = off).
     pub schedule_resume_time: String,
-    /// Window close button behavior: `tray` (minimize to tray, default)
-    /// or `exit` (quit the application).
-    pub close_behavior: String,
     /// Last window geometry, restored at startup. `None` = default placement.
     pub window_x: Option<i64>,
     pub window_y: Option<i64>,
     pub window_width: Option<i64>,
     pub window_height: Option<i64>,
-    pub window_maximized: bool,
 }
 
 impl Default for AppSettings {
@@ -163,12 +159,10 @@ impl Default for AppSettings {
             scan_after_download: false,
             schedule_pause_time: String::new(),
             schedule_resume_time: String::new(),
-            close_behavior: "tray".to_string(),
             window_x: None,
             window_y: None,
             window_width: None,
             window_height: None,
-            window_maximized: false,
         }
     }
 }
@@ -229,7 +223,6 @@ impl AppSettings {
             ),
             ("schedule_pause_time", self.schedule_pause_time.clone()),
             ("schedule_resume_time", self.schedule_resume_time.clone()),
-            ("close_behavior", self.close_behavior.clone()),
             (
                 "window_x",
                 self.window_x
@@ -253,10 +246,6 @@ impl AppSettings {
                 self.window_height
                     .map(|value| value.to_string())
                     .unwrap_or_default(),
-            ),
-            (
-                "window_maximized",
-                if self.window_maximized { "1" } else { "0" }.to_string(),
             ),
         ]
     }
@@ -313,18 +302,10 @@ impl AppSettings {
             }
             "schedule_pause_time" => self.schedule_pause_time = value.to_string(),
             "schedule_resume_time" => self.schedule_resume_time = value.to_string(),
-            "close_behavior" => {
-                if matches!(value, "tray" | "exit") {
-                    self.close_behavior = value.to_string();
-                }
-            }
             "window_x" => self.window_x = value.parse::<i64>().ok(),
             "window_y" => self.window_y = value.parse::<i64>().ok(),
             "window_width" => self.window_width = value.parse::<i64>().ok(),
             "window_height" => self.window_height = value.parse::<i64>().ok(),
-            "window_maximized" => {
-                self.window_maximized = value == "1" || value == "true";
-            }
             _ => {}
         }
     }
@@ -340,9 +321,6 @@ impl AppSettings {
             .clamp(self.max_connections.max(2), MAX_TOTAL_CONNECTIONS);
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".to_string();
-        }
-        if !matches!(self.close_behavior.as_str(), "tray" | "exit") {
-            self.close_behavior = "tray".to_string();
         }
         if let Some(width) = self.window_width {
             self.window_width = Some(width.clamp(880, 7680));
@@ -401,14 +379,12 @@ mod tests {
     use super::AppSettings;
 
     #[test]
-    fn close_behavior_and_window_roundtrip() {
+    fn window_roundtrip() {
         let settings = AppSettings {
-            close_behavior: "exit".to_string(),
             window_x: Some(120),
             window_y: Some(-40),
             window_width: Some(1440),
             window_height: Some(900),
-            window_maximized: true,
             ..Default::default()
         };
 
@@ -417,22 +393,18 @@ mod tests {
             restored.apply(key, &value);
         }
         restored.normalize();
-        assert_eq!(restored.close_behavior, "exit");
         assert_eq!(restored.window_x, Some(120));
         assert_eq!(restored.window_y, Some(-40));
         assert_eq!(restored.window_width, Some(1440));
         assert_eq!(restored.window_height, Some(900));
-        assert!(restored.window_maximized);
     }
 
     #[test]
-    fn invalid_close_behavior_and_tiny_window_are_normalized() {
+    fn tiny_window_is_normalized() {
         let mut settings = AppSettings::default();
-        settings.apply("close_behavior", "bogus");
         settings.apply("window_width", "10");
         settings.apply("window_height", "10");
         settings.normalize();
-        assert_eq!(settings.close_behavior, "tray");
         assert_eq!(settings.window_width, Some(880));
         assert_eq!(settings.window_height, Some(560));
     }

@@ -44,8 +44,9 @@ or directly from
   automatically by file type.
 - **Speed limit & retries** — cap bandwidth globally when you need to, and
   transient network errors are retried automatically.
-- **System tray** — close the window mid-download and PDM keeps going in the
-  tray, with live speed/queue stats and pause/resume in the tray menu.
+- **Resume & recovery** — quit or restart mid-download and your place is
+  kept: partial files stay on disk and interrupted downloads resume where
+  they left off.
 - **Browser extension** — capture downloads from Chrome/Edge/Firefox straight
   into PDM (see below).
 - **Automatic updates** — PDM checks for new releases on startup and only

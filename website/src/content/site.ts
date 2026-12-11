@@ -105,10 +105,10 @@ export const FEATURES: Feature[] = [
     body: "Strict range validation, content-length checks before finishing, and PDM never overwrites an existing file silently — a free name is chosen instead.",
   },
   {
-    title: "Tray resident",
+    title: "Resume & recovery",
     icon: TRAY_ICON,
-    visual: `<div class="fv-row"><span class="grow">PDM tray — 27.5 MB/s · 2 active · 1 queued</span></div><div class="fv-row"><span class="fv-chip">Pause all</span><span class="fv-chip">Show PDM</span><span class="fv-chip">Quit PDM</span></div><div class="fv-row"><span>close the window — downloads keep running</span></div>`,
-    body: "Close the window and PDM stays in the system tray with live stats and pause/resume controls in its menu — downloads keep running while you work.",
+    visual: `<div class="fv-row"><span class="grow">Interrupted download — resumed automatically</span></div><div class="fv-row"><span class="fv-chip ok">partial file kept</span><span class="grow">work continues where it stopped</span></div><div class="fv-row"><span>quit or restart mid-download — nothing is lost</span></div>`,
+    body: "Close or restart PDM mid-download and your place is kept: partial files stay on disk, and interrupted downloads resume exactly where they left off.",
   },
   {
     title: "Automatic updates",

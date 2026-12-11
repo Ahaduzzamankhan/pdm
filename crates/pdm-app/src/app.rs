@@ -8,17 +8,12 @@
 //! engine progress coalesces into at most one repaint per frame tick.
 
 use std::collections::{HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{
-    Arc,
-    mpsc::{Receiver, Sender},
-};
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use download_engine::{EngineEvent, EnginePhase};
 use gpui::prelude::*;
 use gpui::*;
-use pdm_tray::TrayMenuItem as MenuItem;
 use pdm_ui::{Button, IconName as AssetIcon, Input, InputEvent, InputState};
 
 use crate::format;
@@ -218,7 +213,6 @@ pub struct PdmApp {
     set_pause_time: Entity<InputState>,
     set_resume_time: Entity<InputState>,
     settings_theme: String,
-    settings_close_behavior: String,
     settings_section: String,
     browser_host_registered: bool,
     settings_auto_start: bool,
@@ -248,11 +242,6 @@ pub struct PdmApp {
 
     notices: Vec<Notice>,
     logged_first_render: bool,
-    tray_stats_item: Option<MenuItem>,
-    tray_stats_last: String,
-    tray_available: bool,
-    close_to_tray: Arc<AtomicBool>,
-    tray_hint_shown: bool,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
@@ -326,9 +315,6 @@ impl PdmApp {
         cx: &mut Context<Self>,
         cmd_tx: Sender<Command>,
         events_rx: Receiver<UiEvent>,
-        tray_stats_item: Option<MenuItem>,
-        tray_available: bool,
-        close_to_tray: Arc<AtomicBool>,
         initial_theme: Option<String>,
     ) -> Self {
         let search_input = make_input(window, cx, "Search downloads…", "");
@@ -413,7 +399,6 @@ impl PdmApp {
             set_pause_time: set_pause_time.clone(),
             set_resume_time: set_resume_time.clone(),
             settings_theme: "system".to_string(),
-            settings_close_behavior: "tray".to_string(),
             settings_section: "general".to_string(),
             browser_host_registered: false,
             settings_auto_start: true,
@@ -440,11 +425,6 @@ impl PdmApp {
             delete_files: false,
             notices: Vec::new(),
             logged_first_render: false,
-            tray_stats_item,
-            tray_stats_last: String::new(),
-            tray_available,
-            close_to_tray: close_to_tray.clone(),
-            tray_hint_shown: false,
             context_menu: None,
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
@@ -455,20 +435,19 @@ impl PdmApp {
             speed_tick: 0,
         };
 
-        // Closing the window minimizes to the tray (downloads keep
-        // running in the background); only the tray Quit item exits the
-        // app. Without a tray, default close behavior (quit) is kept.
-        if tray_available {
-            let flag = close_to_tray.clone();
-            window.on_window_should_close(cx, move |window, _cx| {
-                if flag.load(Ordering::SeqCst) {
-                    window.minimize_window();
-                    false
-                } else {
-                    true
-                }
-            });
-        }
+        // The custom X button captures bounds and quits on its own path;
+        // this registration covers OS-initiated closes (Alt+F4, taskbar
+        // Close) so the application always exits with its window. Bounds
+        // are not recaptured here (previous saved bounds are retained).
+        window.on_window_should_close(cx, move |_window, cx| {
+            cx.quit();
+            true
+        });
+
+        // The window cannot be maximized: strip WS_MAXIMIZEBOX so the OS
+        // (taskbar menu, snap shortcuts) cannot maximize it either.
+        #[cfg(windows)]
+        ui::titlebar::disable_maximize(window);
 
         // A restored placement from another/larger display can leave the
         // caption buttons off-screen; clamp it back into the work area.
@@ -610,7 +589,6 @@ impl PdmApp {
         while let Ok(event) = self.events_rx.try_recv() {
             self.apply_event(event, window, cx);
         }
-        self.update_tray_stats();
     }
 
     fn apply_event(&mut self, event: UiEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -625,8 +603,6 @@ impl PdmApp {
                 self.downloads = downloads;
                 self.settings = settings;
                 self.settings_theme = self.settings.theme.clone();
-                self.settings_close_behavior = self.settings.close_behavior.clone();
-                self.sync_close_to_tray();
                 self.categories = categories;
                 self.queue = queue;
                 self.info = Some(info);
@@ -693,7 +669,6 @@ impl PdmApp {
                 match result {
                     Ok(settings) => {
                         self.settings = settings;
-                        self.sync_close_to_tray();
                         self.show_settings = false;
                         self.settings_error = None;
                         self.sync_settings_inputs(window, cx);
@@ -799,45 +774,6 @@ impl PdmApp {
                 }
                 Err(message) => self.push_notice(NoticeKind::Error, message),
             },
-            UiEvent::ShowWindow => {
-                window.activate_window();
-            }
-            UiEvent::QuitApp => {
-                self.capture_window_bounds(window);
-                cx.quit();
-            }
-        }
-    }
-
-    fn update_tray_stats(&mut self) {
-        let Some(item) = &self.tray_stats_item else {
-            return;
-        };
-        let active_count = self
-            .downloads
-            .iter()
-            .filter(|d| format::is_active(&d.status))
-            .count();
-        let total_speed: i64 = self
-            .downloads
-            .iter()
-            .filter(|d| format::is_active(&d.status))
-            .map(|d| d.speed)
-            .sum();
-        let queued = self.queue.pending.max(0) as usize;
-        let text = if active_count > 0 {
-            format!(
-                "{active_count} active · {} · {queued} queued",
-                format::format_speed(total_speed)
-            )
-        } else if queued > 0 {
-            format!("{queued} queued")
-        } else {
-            "Idle — no active downloads".to_string()
-        };
-        if text != self.tray_stats_last {
-            self.tray_stats_last = text.clone();
-            item.set_text(text);
         }
     }
 
@@ -869,57 +805,21 @@ impl PdmApp {
         cx.notify();
     }
 
-    fn sync_close_to_tray(&self) {
-        self.close_to_tray.store(
-            self.tray_available && self.settings.close_behavior != "exit",
-            Ordering::SeqCst,
-        );
-    }
-
     fn capture_window_bounds(&mut self, window: &Window) {
-        let (bounds, maximized) = match window.window_bounds() {
-            WindowBounds::Maximized(bounds) => (bounds, true),
-            WindowBounds::Fullscreen(bounds) | WindowBounds::Windowed(bounds) => (bounds, false),
+        // The window cannot be maximized, so window_bounds() is the plain
+        // windowed rect (startup also clamps it to the primary display).
+        let bounds = match window.window_bounds() {
+            WindowBounds::Maximized(bounds)
+            | WindowBounds::Fullscreen(bounds)
+            | WindowBounds::Windowed(bounds) => bounds,
         };
         let mut next = self.settings.clone();
-        // Persisted bounds are the *restore* size. While maximized GPUI
-        // reports the maximized rect, so substitute the true normal rect
-        // (Win32 placement on Windows; last saved normal bounds elsewhere)
-        // instead of storing a monitor-sized rect as the restore size.
-        let bounds = if maximized {
-            let previous = match (
-                next.window_x,
-                next.window_y,
-                next.window_width,
-                next.window_height,
-            ) {
-                (Some(x), Some(y), Some(w), Some(h)) => Some(Bounds {
-                    origin: point(px(x as f32), px(y as f32)),
-                    size: size(px(w as f32), px(h as f32)),
-                }),
-                _ => None,
-            };
-            #[cfg(windows)]
-            {
-                ui::titlebar::normal_window_bounds(window)
-                    .or(previous)
-                    .unwrap_or(bounds)
-            }
-            #[cfg(not(windows))]
-            {
-                previous.unwrap_or(bounds)
-            }
-        } else {
-            bounds
-        };
         next.window_x = Some(f32::from(bounds.origin.x) as i64);
         next.window_y = Some(f32::from(bounds.origin.y) as i64);
         next.window_width = Some(f32::from(bounds.size.width) as i64);
         next.window_height = Some(f32::from(bounds.size.height) as i64);
-        next.window_maximized = maximized;
         self.settings = next.clone();
         self.send(Command::SaveSettings(next));
-        self.sync_close_to_tray();
     }
 
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1192,7 +1092,6 @@ impl PdmApp {
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_theme = self.settings.theme.clone();
         self.settings_auto_start = self.settings.start_queued_automatically;
-        self.settings_close_behavior = self.settings.close_behavior.clone();
         self.settings_section = "general".to_string();
         self.browser_host_registered = crate::services::native_host::native_host_registered();
         self.settings_error = None;
@@ -1244,7 +1143,6 @@ impl PdmApp {
             cx,
         );
         self.settings_theme = s.theme.clone();
-        self.settings_close_behavior = s.close_behavior.clone();
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
         self.settings_auto_check = s.auto_check_updates;
@@ -1414,7 +1312,6 @@ impl PdmApp {
         let speed = input_value(&self.set_speed, cx);
         next.global_speed_limit = speed.trim().parse::<u64>().ok().filter(|v| *v > 0);
         next.theme = self.settings_theme.clone();
-        next.close_behavior = self.settings_close_behavior.clone();
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
         next.auto_check_updates = self.settings_auto_check;
@@ -3358,42 +3255,6 @@ impl PdmApp {
                         cx.notify();
                     }))
             };
-        // Close-button behavior segmented control (same pattern).
-        let close_segment =
-            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
-                let selected = this.settings_close_behavior == value;
-                div()
-                    .id(SharedString::from(format!("close-{value}")))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(26.0))
-                    .px_3()
-                    .rounded(px(4.0))
-                    .cursor_pointer()
-                    .when(selected, |el| el.bg(palette.primary))
-                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(if selected {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .text_color(if selected {
-                                palette.primary_fg
-                            } else {
-                                palette.faint
-                            })
-                            .child(label),
-                    )
-                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                        this.settings_close_behavior = value.to_string();
-                        cx.notify();
-                    }))
-            };
-
         let dir_row = div()
             .flex()
             .flex_row()
@@ -4238,53 +4099,6 @@ impl PdmApp {
                                     )),
                             )
                             .child(checkbox_visual(palette, self.settings_auto_start)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(text_element(
-                                "When I close the window",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .gap_1()
-                                            .border_1()
-                                            .border_color(palette.border)
-                                            .rounded_md()
-                                            .p_1()
-                                            .bg(palette.surface)
-                                            .child(close_segment(
-                                                "Minimize to tray",
-                                                "tray",
-                                                cx,
-                                                self,
-                                            ))
-                                            .child(close_segment(
-                                                "Exit application",
-                                                "exit",
-                                                cx,
-                                                self,
-                                            )),
-                                    ),
-                            )
-                            .child(text_element(
-                                "Minimizing keeps PDM running in the tray so downloads continue. Exit closes the app completely.",
-                                palette.faint,
-                                px(12.0),
-                                FontWeight::NORMAL,
-                            )),
                     )
                     .child(
                         div()

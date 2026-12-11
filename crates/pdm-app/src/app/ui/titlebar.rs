@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::*;
 use pdm_ui::{Button, IconName as AssetIcon, Input};
 
-use crate::services::{Command, NoticeKind};
+use crate::services::Command;
 
 use super::super::{Filter, PdmApp};
 
@@ -21,33 +21,20 @@ fn window_hwnd(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> 
     }
 }
 
-/// The window's normal (un-maximized) bounds in logical pixels, taken from
-/// `WINDOWPLACEMENT.rcNormalPosition`. GPUI reports the *maximized* rect
-/// while maximized; persisting that as the restore size makes the next
-/// restore oversized, pushing the caption buttons off-screen.
+/// Remove WS_MAXIMIZEBOX from the window style so the OS cannot maximize
+/// the window (taskbar menu, snap shortcuts). Edge resizing remains.
 #[cfg(windows)]
-pub(crate) fn normal_window_bounds(window: &Window) -> Option<Bounds<Pixels>> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT};
+pub(crate) fn disable_maximize(window: &Window) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW};
 
-    let hwnd = window_hwnd(window)?;
-    let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
-    placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
-    if unsafe { GetWindowPlacement(hwnd, &mut placement) } == 0 {
-        return None;
+    if let Some(hwnd) = window_hwnd(window) {
+        const GWL_STYLE: i32 = -16;
+        const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !WS_MAXIMIZEBOX);
+        }
     }
-    let rect = placement.rcNormalPosition;
-    let scale = window.scale_factor();
-    if scale <= 0.0 {
-        return None;
-    }
-    let to_logical = |value: i32| px(value as f32 / scale);
-    Some(Bounds {
-        origin: point(to_logical(rect.left), to_logical(rect.top)),
-        size: size(
-            to_logical(rect.right - rect.left),
-            to_logical(rect.bottom - rect.top),
-        ),
-    })
 }
 
 /// Clamp a windowed window fully inside its monitor's work area.
@@ -110,43 +97,6 @@ pub(crate) fn clamp_window_to_work_area(window: &Window) {
     }
 }
 
-/// Toggle maximized state. Upstream GPUI's Windows `zoom()` only ever issues
-/// SW_MAXIMIZE (no toggle), so both directions go through Win32 explicitly.
-fn toggle_maximize(window: &Window) {
-    if window.is_maximized() {
-        #[cfg(windows)]
-        {
-            if let Some(hwnd) = window_hwnd(window) {
-                unsafe {
-                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                        hwnd,
-                        windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
-                    );
-                }
-                clamp_window_to_work_area(window);
-            }
-        }
-        #[cfg(not(windows))]
-        window.zoom_window();
-    } else {
-        #[cfg(windows)]
-        {
-            if let Some(hwnd) = window_hwnd(window) {
-                unsafe {
-                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                        hwnd,
-                        windows_sys::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE,
-                    );
-                }
-            } else {
-                window.zoom_window();
-            }
-        }
-        #[cfg(not(windows))]
-        window.zoom_window();
-    }
-}
-
 use super::palette::Palette;
 use super::widgets::{icon_element, mono_element};
 
@@ -157,28 +107,20 @@ impl PdmApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let maximized = window.is_maximized();
-
         let drag_zone = |id: &'static str, this: Div| {
             this.id(id)
                 .window_control_area(WindowControlArea::Drag)
-                .on_mouse_down(MouseButton::Left, |event, window, cx| {
-                    // Consume the event so the platform does not also handle
-                    // the same double-click as a maximize toggle.
+                .on_mouse_down(MouseButton::Left, |_event, window, cx| {
+                    // Consume the event; dragging is handled here only.
+                    // (Double-click intentionally does not maximize.)
                     cx.stop_propagation();
-                    if event.click_count >= 2 {
-                        toggle_maximize(window);
-                    } else {
-                        window.start_window_move();
-                    }
+                    window.start_window_move();
                 })
         };
 
-        let window_control = |id: &'static str,
-                              icon: AssetIcon,
-                              is_close: bool,
-                              cx: &mut Context<Self>| {
-            div()
+        let window_control =
+            |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
+                div()
                     .id(id)
                     .flex()
                     .items_center()
@@ -207,11 +149,10 @@ impl PdmApp {
                     // as caption buttons; unmarked areas become drag regions
                     // and swallow the click. The click handler below consumes
                     // the event so the platform does not also run its own
-                    // caption action (which double-toggles maximize).
+                    // caption action.
                     .when(cfg!(target_os = "windows"), |this| {
                         this.window_control_area(match id {
                             "win-min" => WindowControlArea::Min,
-                            "win-max" => WindowControlArea::Max,
                             _ => WindowControlArea::Close,
                         })
                     })
@@ -221,27 +162,13 @@ impl PdmApp {
                         cx.stop_propagation();
                         match id {
                             "win-min" => window.minimize_window(),
-                            "win-max" => toggle_maximize(window),
-                            "win-close" => {
-                                if this.close_to_tray.load(std::sync::atomic::Ordering::SeqCst) {
-                                    if !this.tray_hint_shown {
-                                        this.tray_hint_shown = true;
-                                        this.push_notice(
-                                            NoticeKind::Info,
-                                            "PDM keeps running in the tray — downloads continue. Right-click the tray icon and choose Quit PDM to exit.",
-                                        );
-                                    }
-                                    this.capture_window_bounds(window);
-                                    window.minimize_window();
-                                } else {
-                                    this.capture_window_bounds(window);
-                                    window.remove_window();
-                                }
+                            _ => {
+                                this.capture_window_bounds(window);
+                                cx.quit();
                             }
-                            _ => window.remove_window(),
                         }
                     }))
-        };
+            };
 
         div()
             .id("titlebar")
@@ -335,16 +262,6 @@ impl PdmApp {
                                 })),
                         )
                         .child(window_control("win-min", AssetIcon::Minus, false, cx))
-                        .child(window_control(
-                            "win-max",
-                            if maximized {
-                                AssetIcon::Copy
-                            } else {
-                                AssetIcon::Square
-                            },
-                            false,
-                            cx,
-                        ))
                         .child(window_control("win-close", AssetIcon::X, true, cx)),
                 )
             })

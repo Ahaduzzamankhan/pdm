@@ -14,8 +14,7 @@ pub mod update;
 use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 
 use gpui::prelude::*;
 use gpui::*;
@@ -48,14 +47,6 @@ impl AssetSource for AppAssets {
         }
         Ok(paths)
     }
-}
-
-fn tray_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
-    image::load_from_memory(APP_ICON_PNG).ok().map(|img| {
-        let rgba = img.to_rgba8();
-        let (width, height) = (rgba.width(), rgba.height());
-        (rgba.into_raw(), width, height)
-    })
 }
 
 /// Record panics (especially startup ones, which are invisible in release
@@ -116,9 +107,9 @@ pub fn run() {
     if std::env::args().any(|arg| arg == "--native-host") {
         std::process::exit(services::native_host::run_native_host());
     }
-    // Single instance: a second launch would create a duplicate tray icon
-    // and race the downloads DB. Exit quietly; the running instance is
-    // reachable from its tray icon.
+    // Single instance: a second launch would race the downloads DB and
+    // open a duplicate window. Exit quietly; the running instance already
+    // has its window available.
     if services::native_host::gui_running() {
         tracing::warn!("another PDM instance is already running; exiting");
         return;
@@ -135,8 +126,6 @@ pub fn run() {
 
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>();
-    let tray_cmd_tx = cmd_tx.clone();
-    let tray_ui_tx = ui_tx.clone();
     services::spawn_service(cmd_rx, ui_tx);
 
     gpui::Application::new()
@@ -152,19 +141,8 @@ pub fn run() {
                 tracing::warn!(error = %err, "failed to register Space Mono fonts");
             }
             bind_keys(cx);
-            let (tray_stats_item, tray_ok) = services::tray::init_tray(tray_icon_rgba());
-            if tray_ok {
-                services::tray::spawn_event_forwarder(tray_cmd_tx, tray_ui_tx);
-            }
             let saved_settings = saved_startup_settings();
             let saved_theme = saved_settings.as_ref().map(|s| s.theme.clone());
-            let close_to_tray = Arc::new(AtomicBool::new(
-                tray_ok
-                    && saved_settings
-                        .as_ref()
-                        .map(|s| s.close_behavior != "exit")
-                        .unwrap_or(true),
-            ));
             // `init` starts the light theme; the view constructor applies
             // the saved preference (read synchronously below) before the
             // first frame so there is no light flash on dark installs.
@@ -208,35 +186,15 @@ pub fn run() {
                     size: size(px(width), px(height)),
                 }
             });
-            options.window_bounds = Some(
-                match (
-                    saved_bounds,
-                    saved_settings
-                        .as_ref()
-                        .map(|s| s.window_maximized)
-                        .unwrap_or(false),
-                ) {
-                    (Some(bounds), true) => WindowBounds::Maximized(bounds),
-                    (Some(bounds), false) => WindowBounds::Windowed(bounds),
-                    _ => WindowBounds::centered(size(px(1280.0), px(800.0)), cx),
-                },
-            );
+            options.window_bounds = Some(match saved_bounds {
+                Some(bounds) => WindowBounds::Windowed(bounds),
+                None => WindowBounds::centered(size(px(1280.0), px(800.0)), cx),
+            });
             options.window_min_size = Some(size(px(880.0), px(560.0)));
 
             match cx.open_window(options, move |window, cx| {
                 tracing::info!("building main window");
-                cx.new(move |cx| {
-                    PdmApp::new(
-                        window,
-                        cx,
-                        cmd_tx,
-                        ui_rx,
-                        tray_stats_item,
-                        tray_ok,
-                        close_to_tray.clone(),
-                        saved_theme.clone(),
-                    )
-                })
+                cx.new(move |cx| PdmApp::new(window, cx, cmd_tx, ui_rx, saved_theme.clone()))
             }) {
                 Ok(_) => tracing::info!("main window opened"),
                 Err(err) => tracing::error!(error = %err, "failed to open main window"),

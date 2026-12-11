@@ -11,7 +11,6 @@ pub mod paths;
 pub mod queue_service;
 pub mod session;
 pub mod system;
-pub mod tray;
 pub mod ytdlp;
 
 use std::path::PathBuf;
@@ -71,8 +70,6 @@ pub enum Command {
     OpenFile(String),
     Reveal(String),
     RevealDirectory(String),
-    PauseAll,
-    ResumeAll,
     CheckUpdate,
     DownloadUpdate,
     InstallNativeHost,
@@ -181,10 +178,6 @@ pub enum UiEvent {
     Notice(NoticeMsg),
     Update(UpdateUiEvent),
     NativeHostResult(Result<String, String>),
-    /// Bring the main window to the front (tray icon/menu).
-    ShowWindow,
-    /// Quit the application (tray menu).
-    QuitApp,
 }
 
 /// Spawn the background service thread. Returns immediately.
@@ -676,52 +669,6 @@ async fn handle(
             if count > 0 {
                 let _ = ui_tx.send(NoticeKind::success(format!(
                     "Removed {count} download{}",
-                    if count == 1 { "" } else { "s" }
-                )));
-            }
-            send_loaded(session, ui_tx).await;
-        }
-        Command::PauseAll => {
-            let dtos = session.list_dtos().await.unwrap_or_default();
-            let ids: Vec<String> = dtos
-                .iter()
-                .filter(|dto| crate::format::is_active(&dto.status))
-                .map(|dto| dto.id.clone())
-                .collect();
-            if ids.is_empty() {
-                let _ = ui_tx.send(NoticeKind::info("No active downloads to pause"));
-            } else {
-                let count = ids.len();
-                for id in &ids {
-                    if let Err(err) = queue_service::pause(session, id).await {
-                        warn!(download = %id, error = %err, "pause-all failed");
-                    }
-                }
-                let _ = ui_tx.send(NoticeKind::success(format!(
-                    "Paused {count} download{}",
-                    if count == 1 { "" } else { "s" }
-                )));
-            }
-            send_loaded(session, ui_tx).await;
-        }
-        Command::ResumeAll => {
-            let dtos = session.list_dtos().await.unwrap_or_default();
-            let ids: Vec<String> = dtos
-                .iter()
-                .filter(|dto| crate::format::can_resume(&dto.status))
-                .map(|dto| dto.id.clone())
-                .collect();
-            if ids.is_empty() {
-                let _ = ui_tx.send(NoticeKind::info("No paused downloads to resume"));
-            } else {
-                let count = ids.len();
-                for id in &ids {
-                    if let Err(err) = queue_service::resume(session, id).await {
-                        warn!(download = %id, error = %err, "resume-all failed");
-                    }
-                }
-                let _ = ui_tx.send(NoticeKind::success(format!(
-                    "Resumed {count} download{}",
                     if count == 1 { "" } else { "s" }
                 )));
             }
