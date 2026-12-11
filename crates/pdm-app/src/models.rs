@@ -395,3 +395,43 @@ pub struct VideoProbeDto {
     pub title: String,
     pub duration: Option<i64>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::AppSettings;
+
+    #[test]
+    fn close_behavior_and_window_roundtrip() {
+        let mut settings = AppSettings::default();
+        settings.close_behavior = "exit".to_string();
+        settings.window_x = Some(120);
+        settings.window_y = Some(-40);
+        settings.window_width = Some(1440);
+        settings.window_height = Some(900);
+        settings.window_maximized = true;
+
+        let mut restored = AppSettings::default();
+        for (key, value) in settings.entries() {
+            restored.apply(key, &value);
+        }
+        restored.normalize();
+        assert_eq!(restored.close_behavior, "exit");
+        assert_eq!(restored.window_x, Some(120));
+        assert_eq!(restored.window_y, Some(-40));
+        assert_eq!(restored.window_width, Some(1440));
+        assert_eq!(restored.window_height, Some(900));
+        assert!(restored.window_maximized);
+    }
+
+    #[test]
+    fn invalid_close_behavior_and_tiny_window_are_normalized() {
+        let mut settings = AppSettings::default();
+        settings.apply("close_behavior", "bogus");
+        settings.apply("window_width", "10");
+        settings.apply("window_height", "10");
+        settings.normalize();
+        assert_eq!(settings.close_behavior, "tray");
+        assert_eq!(settings.window_width, Some(880));
+        assert_eq!(settings.window_height, Some(560));
+    }
+}

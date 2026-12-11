@@ -40,6 +40,9 @@ jobs:
           - os: windows-2022
             target: x86_64-pc-windows-msvc
             asset_suffix: windows-x86_64
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            asset_suffix: windows-arm64
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             asset_suffix: linux-x86_64
@@ -207,6 +210,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
+          $suffix = "${{ matrix.asset_suffix }}"
           $stage = "stage-inno"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
@@ -218,22 +222,24 @@ jobs:
           if (-not $iscc) { $iscc = Get-Command "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
           & $iscc.Source "/DAppVersion=$version" "/DStageDir=$((Resolve-Path $stage).Path)" "installer\inno\pdm.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed: $LASTEXITCODE" }
-          Copy-Item "installer\inno\Output\pdm-setup.exe" "dist-assets\pdm-$version-windows-x86_64-setup.exe"
-          Get-Item "dist-assets\pdm-$version-windows-x86_64-setup.exe" | Select-Object Name,Length
-      - name: Package portable zip, manifest and MSI
+          Copy-Item "installer\inno\Output\pdm-setup.exe" "dist-assets\pdm-$version-$suffix-setup.exe"
+          Get-Item "dist-assets\pdm-$version-$suffix-setup.exe" | Select-Object Name,Length
+      - name: Package portable zip and manifest
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
+          $suffix = "${{ matrix.asset_suffix }}"
+          $arch = if ($suffix -like "*arm64*") { "aarch64" } else { "x86_64" }
           $stage = "stage-win"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
           Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
           Copy-Item README.md "$stage\README.md"
           Copy-Item LICENSE "$stage\LICENSE"
-          & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-windows-x86_64.json" --version $version --os windows --arch x86_64
-          & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-windows-x86_64.json" --stage $stage
-          Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-windows-x86_64-portable.zip" -Force
+          & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-$suffix.json" --version $version --os windows --arch $arch
+          & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-$suffix.json" --stage $stage
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-$suffix-portable.zip" -Force
       - name: Upload assets
         uses: actions/upload-artifact@v4
         with:

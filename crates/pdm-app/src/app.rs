@@ -218,6 +218,9 @@ pub struct PdmApp {
     set_pause_time: Entity<InputState>,
     set_resume_time: Entity<InputState>,
     settings_theme: String,
+    settings_close_behavior: String,
+    settings_section: String,
+    browser_host_registered: bool,
     settings_auto_start: bool,
     settings_notifications: bool,
     settings_auto_check: bool,
@@ -410,6 +413,9 @@ impl PdmApp {
             set_pause_time: set_pause_time.clone(),
             set_resume_time: set_resume_time.clone(),
             settings_theme: "system".to_string(),
+            settings_close_behavior: "tray".to_string(),
+            settings_section: "general".to_string(),
+            browser_host_registered: false,
             settings_auto_start: true,
             settings_notifications: true,
             settings_auto_check: true,
@@ -614,6 +620,7 @@ impl PdmApp {
                 self.downloads = downloads;
                 self.settings = settings;
                 self.settings_theme = self.settings.theme.clone();
+                self.settings_close_behavior = self.settings.close_behavior.clone();
                 self.sync_close_to_tray();
                 self.categories = categories;
                 self.queue = queue;
@@ -781,7 +788,10 @@ impl PdmApp {
                 }
             },
             UiEvent::NativeHostResult(result) => match result {
-                Ok(message) => self.push_notice(NoticeKind::Success, message),
+                Ok(message) => {
+                    self.browser_host_registered = true;
+                    self.push_notice(NoticeKind::Success, message);
+                }
                 Err(message) => self.push_notice(NoticeKind::Error, message),
             },
             UiEvent::ShowWindow => {
@@ -1147,6 +1157,9 @@ impl PdmApp {
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_theme = self.settings.theme.clone();
         self.settings_auto_start = self.settings.start_queued_automatically;
+        self.settings_close_behavior = self.settings.close_behavior.clone();
+        self.settings_section = "general".to_string();
+        self.browser_host_registered = crate::services::native_host::native_host_registered();
         self.settings_error = None;
         self.sync_settings_inputs(window, cx);
         self.show_settings = true;
@@ -1196,6 +1209,7 @@ impl PdmApp {
             cx,
         );
         self.settings_theme = s.theme.clone();
+        self.settings_close_behavior = s.close_behavior.clone();
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
         self.settings_auto_check = s.auto_check_updates;
@@ -1365,6 +1379,7 @@ impl PdmApp {
         let speed = input_value(&self.set_speed, cx);
         next.global_speed_limit = speed.trim().parse::<u64>().ok().filter(|v| *v > 0);
         next.theme = self.settings_theme.clone();
+        next.close_behavior = self.settings_close_behavior.clone();
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
         next.auto_check_updates = self.settings_auto_check;
@@ -3308,6 +3323,41 @@ impl PdmApp {
                         cx.notify();
                     }))
             };
+        // Close-button behavior segmented control (same pattern).
+        let close_segment =
+            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
+                let selected = this.settings_close_behavior == value;
+                div()
+                    .id(SharedString::from(format!("close-{value}")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(26.0))
+                    .px_3()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette.primary))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if selected {
+                                palette.primary_fg
+                            } else {
+                                palette.faint
+                            })
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_close_behavior = value.to_string();
+                        cx.notify();
+                    }))
+            };
 
         let dir_row = div()
             .flex()
@@ -3337,441 +3387,907 @@ impl PdmApp {
             );
 
         let info = self.info.clone();
-        let mut body = div()
+
+        // Left navigation: one entry per settings section.
+        let sections: [(&str, &str); 7] = [
+            ("general", "General"),
+            ("downloads", "Downloads"),
+            ("appearance", "Appearance"),
+            ("browser", "Browser"),
+            ("notifications", "Notifications"),
+            ("advanced", "Advanced"),
+            ("about", "About"),
+        ];
+        let mut nav = div()
+            .id("settings-nav")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w(px(176.0))
+            .flex_shrink_0()
+            .p_3()
+            .border_r_1()
+            .border_color(palette.border)
+            .bg(palette.sidebar);
+        for (id, label) in sections {
+            let active = self.settings_section == id;
+            nav = nav.child(
+                div()
+                    .id(SharedString::from(format!("setnav-{id}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .px_2()
+                    .py(px(7.0))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(active, |this| this.bg(palette.accent))
+                    .when(!active, |this| this.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if active {
+                                palette.accent_fg
+                            } else {
+                                palette.text
+                            })
+                            .child(label.to_string()),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_section = id.to_string();
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let mut content = div()
             .id("settings-dialog-body")
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_4()
             .px_5()
             .py_4()
-            .overflow_y_scroll()
-            .child(Self::section_label(palette, "GENERAL"))
-            .child(self.form_field(
-                palette,
-                "Default download folder",
-                None,
-                dir_row.into_any_element(),
-            ))
-            .child(
-                div()
-                    .id("set-auto-toggle")
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.settings_auto_start = !this.settings_auto_start;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(text_element(
-                                "Start queued downloads automatically",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(text_element(
-                                "When a slot frees up, the next queued download starts.",
-                                palette.faint,
-                                px(12.0),
-                                FontWeight::NORMAL,
-                            )),
-                    )
-                    .child(checkbox_visual(palette, self.settings_auto_start)),
-            )
-            .child(Self::section_label(palette, "DOWNLOADS"))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_3()
-                    .child(
-                        div().flex_1().child(
-                            self.form_field(
-                                palette,
-                                "Max concurrent downloads",
-                                Some("Queued downloads running at once (1–16)"),
-                                Input::new(&self.set_max_concurrent.clone())
-                                    .h(px(32.0))
-                                    .into_any_element(),
-                            ),
-                        ),
-                    )
-                    .child(
-                        div().flex_1().child(
-                            self.form_field(
-                                palette,
-                                "Connections per file",
-                                Some("Per-download socket ceiling"),
-                                Input::new(&self.set_max_connections.clone())
-                                    .h(px(32.0))
-                                    .into_any_element(),
-                            ),
-                        ),
-                    )
-                    .child(
-                        div().flex_1().child(
-                            self.form_field(
-                                palette,
-                                "Total connection budget",
-                                Some("Shared across running downloads"),
-                                Input::new(&self.set_max_total.clone())
-                                    .h(px(32.0))
-                                    .into_any_element(),
-                            ),
-                        ),
-                    ),
-            )
-            .child(Self::section_label(palette, "NETWORK"))
-            .child(
-                self.form_field(
-                    palette,
-                    "Global speed limit (bytes/second)",
-                    Some("Leave empty for unlimited, e.g. 1048576 for 1 MB/s."),
-                    Input::new(&self.set_speed.clone())
-                        .h(px(32.0))
-                        .into_any_element(),
-                ),
-            )
-            .child(Self::section_label(palette, "APPEARANCE"))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_1()
+            .overflow_y_scroll();
+
+        match self.settings_section.as_str() {
+            "downloads" => {
+                content = content
                     .child(
                         div()
                             .flex()
                             .flex_row()
-                            .gap_1()
-                            .border_1()
-                            .border_color(palette.border)
-                            .rounded_md()
-                            .p_1()
-                            .bg(palette.surface)
-                            .child(theme_segment("System", "system", cx, self))
-                            .child(theme_segment("Light", "light", cx, self))
-                            .child(theme_segment("Dark", "dark", cx, self)),
-                    ),
-            )
-            .child(Self::section_label(palette, "NOTIFICATIONS"))
-            .child(
-                div()
-                    .id("set-notifications-toggle")
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.settings_notifications = !this.settings_notifications;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(text_element(
-                                "Show notifications",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(text_element(
-                                "Toasts for completed and paused downloads. Errors are always shown.",
-                                palette.faint,
-                                px(12.0),
-                                FontWeight::NORMAL,
-                            )),
+                            .gap_3()
+                            .child(
+                                div().flex_1().child(
+                                    self.form_field(
+                                        palette,
+                                        "Max concurrent downloads",
+                                        Some("Queued downloads running at once (1–16)"),
+                                        Input::new(&self.set_max_concurrent.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().child(
+                                    self.form_field(
+                                        palette,
+                                        "Connections per file",
+                                        Some("Per-download socket ceiling"),
+                                        Input::new(&self.set_max_connections.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().child(
+                                    self.form_field(
+                                        palette,
+                                        "Total connection budget",
+                                        Some("Shared across running downloads"),
+                                        Input::new(&self.set_max_total.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            ),
                     )
-                    .child(checkbox_visual(palette, self.settings_notifications)),
-            )
-            .child(Self::section_label(palette, "AUTOMATION"))
-            .child(
-                div()
-                    .id("set-clipboard-toggle")
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.settings_clipboard = !this.settings_clipboard;
-                        cx.notify();
-                    }))
                     .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(text_element(
-                                "Capture copied links",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(text_element(
-                                "When you copy a download link, the add dialog opens prefilled.",
-                                palette.faint,
-                                px(12.0),
-                                FontWeight::NORMAL,
-                            )),
+                        self.form_field(
+                            palette,
+                            "Global speed limit (bytes/second)",
+                            Some("Leave empty for unlimited, e.g. 1048576 for 1 MB/s."),
+                            Input::new(&self.set_speed.clone())
+                                .h(px(32.0))
+                                .into_any_element(),
+                        ),
                     )
-                    .child(checkbox_visual(palette, self.settings_clipboard)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(text_element(
-                        "When a download completes",
-                        palette.text,
-                        px(13.0),
-                        FontWeight::MEDIUM,
-                    ))
                     .child(
                         div()
                             .flex()
                             .flex_row()
-                            .flex_wrap()
-                            .gap_1()
+                            .gap_3()
                             .child(
-                                Button::new("comp-none")
-                                    .rounded(px(6.0))
-                                    .small()
-                                    .when(self.settings_completion_action == "none", |b| {
-                                        b.secondary()
-                                    })
-                                    .when(self.settings_completion_action != "none", |b| b.ghost())
-                                    .label("None")
-                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                        this.settings_completion_action = "none".to_string();
-                                        cx.notify();
-                                    })),
+                                div()
+                                    .w(px(150.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(text_element(
+                                        "Auto-pause at",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(Input::new(&self.set_pause_time.clone()).h(px(32.0))),
                             )
                             .child(
-                                Button::new("comp-folder")
-                                    .rounded(px(6.0))
-                                    .small()
-                                    .when(self.settings_completion_action == "open_folder", |b| {
-                                        b.secondary()
-                                    })
-                                    .when(self.settings_completion_action != "open_folder", |b| {
-                                        b.ghost()
-                                    })
-                                    .label("Open folder")
-                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                        this.settings_completion_action =
-                                            "open_folder".to_string();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("comp-file")
-                                    .rounded(px(6.0))
-                                    .small()
-                                    .when(self.settings_completion_action == "open_file", |b| {
-                                        b.secondary()
-                                    })
-                                    .when(self.settings_completion_action != "open_file", |b| {
-                                        b.ghost()
-                                    })
-                                    .label("Open file")
-                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                        this.settings_completion_action =
-                                            "open_file".to_string();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("comp-shutdown")
-                                    .rounded(px(6.0))
-                                    .small()
-                                    .when(self.settings_completion_action == "shutdown", |b| {
-                                        b.secondary()
-                                    })
-                                    .when(self.settings_completion_action != "shutdown", |b| {
-                                        b.ghost()
-                                    })
-                                    .label("Shut down")
-                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                        this.settings_completion_action =
-                                            "shutdown".to_string();
-                                        cx.notify();
-                                    })),
+                                div()
+                                    .w(px(150.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(text_element(
+                                        "Auto-resume at",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(Input::new(&self.set_resume_time.clone()).h(px(32.0))),
                             ),
-                    ),
-            )
-            .child(
-                div()
-                    .id("set-extract-toggle")
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.settings_auto_extract = !this.settings_auto_extract;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(text_element(
-                                "Auto-extract archives",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(text_element(
-                                "Unzip downloaded archives after completion.",
-                                palette.faint,
-                                px(12.0),
-                                FontWeight::NORMAL,
-                            )),
                     )
-                    .child(checkbox_visual(palette, self.settings_auto_extract)),
-            )
-            .child(
-                div()
-                    .id("set-scan-toggle")
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.settings_scan = !this.settings_scan;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(text_element(
-                                "Scan with Windows Defender",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(text_element(
-                                "Windows only; flagged downloads are marked failed.",
-                                palette.faint,
-                                px(12.0),
-                                FontWeight::NORMAL,
-                            )),
-                    )
-                    .child(checkbox_visual(palette, self.settings_scan)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
                     .child(text_element(
-                        "Proxy (optional)",
-                        palette.text,
-                        px(13.0),
-                        FontWeight::MEDIUM,
-                    ))
-                    .child(Input::new(&self.set_proxy.clone()).h(px(32.0)))
-                    .child(text_element(
-                        "Applies to all downloads. Restart PDM after changing.",
+                        "Daily schedule in HH:MM format. Leave empty to disable.",
                         palette.faint,
                         px(12.0),
                         FontWeight::NORMAL,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_3()
+                    ))
                     .child(
                         div()
-                            .w(px(150.0))
+                            .id("set-extract-toggle")
                             .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(text_element(
-                                "Auto-pause at",
-                                palette.text,
-                                px(13.0),
-                                FontWeight::MEDIUM,
-                            ))
-                            .child(Input::new(&self.set_pause_time.clone()).h(px(32.0))),
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_auto_extract = !this.settings_auto_extract;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Auto-extract archives",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "Unzip downloaded archives after completion.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_auto_extract)),
                     )
                     .child(
                         div()
-                            .w(px(150.0))
+                            .id("set-scan-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_scan = !this.settings_scan;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Scan with Windows Defender",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "Windows only; flagged downloads are marked failed.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_scan)),
+                    );
+            }
+            "appearance" => {
+                content = content
+                    .child(Self::section_label(palette, "APPEARANCE"))
+                    .child(
+                        div().flex().flex_row().gap_1().child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .border_1()
+                                .border_color(palette.border)
+                                .rounded_md()
+                                .p_1()
+                                .bg(palette.surface)
+                                .child(theme_segment("System", "system", cx, self))
+                                .child(theme_segment("Light", "light", cx, self))
+                                .child(theme_segment("Dark", "dark", cx, self)),
+                        ),
+                    );
+            }
+            "browser" => {
+                content = content
+                    .child(text_element(
+                        "Browser extension",
+                        palette.text,
+                        px(13.0),
+                        FontWeight::MEDIUM,
+                    ))
+                    .child(text_element(
+                        "Capture downloads from Chrome, Edge or Firefox straight into PDM. The extension is bundled with PDM: click Install, then load it unpacked in your browser (its folder path is copied and the extensions page opens for you). If PDM ever fails to take a download, your browser keeps it instead. Firefox: about:debugging → Load Temporary Add-on → choose manifest.json in that folder.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .size(px(8.0))
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .bg(if self.browser_host_registered {
+                                        palette.success
+                                    } else {
+                                        palette.danger
+                                    }),
+                            )
+                            .child(mono_element(
+                                if self.browser_host_registered {
+                                    "Native host registered"
+                                } else {
+                                    "Native host not registered"
+                                },
+                                palette.text,
+                                px(12.0),
+                                FontWeight::MEDIUM,
+                            )),
+                    )
+                    .child(
+                        div().child(
+                            Button::new("set-native-host")
+                                .rounded(px(6.0))
+                                .secondary()
+                                .small()
+                                .icon(AssetIcon::Puzzle)
+                                .label("Install extension + host")
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    if let Some(dir) =
+                                        crate::services::native_host::extension_dir()
+                                    {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            dir.display().to_string(),
+                                        ));
+                                    }
+                                    open_extensions_page();
+                                    this.push_notice(
+                                        NoticeKind::Info,
+                                        "Extension folder copied — in your browser: Developer mode → Load unpacked",
+                                    );
+                                    this.send(Command::InstallNativeHost);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+            }
+            "notifications" => {
+                content = content
+                    .child(
+                        div()
+                            .id("set-notifications-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_notifications = !this.settings_notifications;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Show notifications",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "Toasts for completed and paused downloads. Errors are always shown.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_notifications)),
+                    )
+                    .child(
+                        div()
                             .flex()
                             .flex_col()
-                            .gap_1()
+                            .gap_2()
                             .child(text_element(
-                                "Auto-resume at",
+                                "When a download completes",
                                 palette.text,
                                 px(13.0),
                                 FontWeight::MEDIUM,
                             ))
-                            .child(Input::new(&self.set_resume_time.clone()).h(px(32.0))),
-                    ),
-            )
-            .child(text_element(
-                "Daily schedule in HH:MM format. Leave empty to disable.",
-                palette.faint,
-                px(12.0),
-                FontWeight::NORMAL,
-            ))
-            .child(Self::section_label(palette, "BROWSER"))
-            .child(text_element(
-                "Browser extension",
-                palette.text,
-                px(13.0),
-                FontWeight::MEDIUM,
-            ))
-            .child(text_element(
-                "Capture downloads from Chrome, Edge or Firefox straight into PDM. The extension is bundled with PDM: click Install, then load it unpacked in your browser (its folder path is copied and the extensions page opens for you). If PDM ever fails to take a download, your browser keeps it instead. Firefox: about:debugging → Load Temporary Add-on → choose manifest.json in that folder.",
-                palette.faint,
-                px(12.0),
-                FontWeight::NORMAL,
-            ))
-            .child(
-                div().child(
-                    Button::new("set-native-host")
-                        .rounded(px(6.0))
-                        .secondary()
-                        .small()
-                        .icon(AssetIcon::Puzzle)
-                        .label("Install extension + host")
-                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                            if let Some(dir) = crate::services::native_host::extension_dir() {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    dir.display().to_string(),
-                                ));
-                            }
-                            open_extensions_page();
-                            this.push_notice(
-                                NoticeKind::Info,
-                                "Extension folder copied — in your browser: Developer mode → Load unpacked",
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_1()
+                                    .child(
+                                        Button::new("comp-none")
+                                            .rounded(px(6.0))
+                                            .small()
+                                            .when(self.settings_completion_action == "none", |b| {
+                                                b.secondary()
+                                            })
+                                            .when(self.settings_completion_action != "none", |b| b.ghost())
+                                            .label("None")
+                                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                                this.settings_completion_action = "none".to_string();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("comp-folder")
+                                            .rounded(px(6.0))
+                                            .small()
+                                            .when(self.settings_completion_action == "open_folder", |b| {
+                                                b.secondary()
+                                            })
+                                            .when(self.settings_completion_action != "open_folder", |b| {
+                                                b.ghost()
+                                            })
+                                            .label("Open folder")
+                                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                                this.settings_completion_action =
+                                                    "open_folder".to_string();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("comp-file")
+                                            .rounded(px(6.0))
+                                            .small()
+                                            .when(self.settings_completion_action == "open_file", |b| {
+                                                b.secondary()
+                                            })
+                                            .when(self.settings_completion_action != "open_file", |b| {
+                                                b.ghost()
+                                            })
+                                            .label("Open file")
+                                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                                this.settings_completion_action =
+                                                    "open_file".to_string();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("comp-shutdown")
+                                            .rounded(px(6.0))
+                                            .small()
+                                            .when(self.settings_completion_action == "shutdown", |b| {
+                                                b.secondary()
+                                            })
+                                            .when(self.settings_completion_action != "shutdown", |b| {
+                                                b.ghost()
+                                            })
+                                            .label("Shut down")
+                                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                                this.settings_completion_action =
+                                                    "shutdown".to_string();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    );
+            }
+            "advanced" => {
+                content = content
+                    .child(Self::section_label(palette, "NETWORK"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(text_element(
+                                "Proxy (optional)",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(Input::new(&self.set_proxy.clone()).h(px(32.0)))
+                            .child(text_element(
+                                "Applies to all downloads. Restart PDM after changing.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            )),
+                    );
+                if let Some(info) = &info {
+                    content = content
+                        .child(Self::section_label(palette, "DIAGNOSTICS"))
+                        .child(field_row(palette, "Database", &info.database_path))
+                        .child(field_row(palette, "Logs", &info.log_directory));
+                }
+            }
+            "about" => {
+                if let Some(info) = &info {
+                    content = content
+                        .child(Self::section_label(palette, "ABOUT"))
+                        .child(field_row(palette, "Version", &info.version))
+                        .child(field_row(palette, "Operating system", &info.os));
+                }
+                content = content.child(Self::section_label(palette, "UPDATES"));
+                let current_version = self
+                    .info
+                    .as_ref()
+                    .map(|info| info.version.clone())
+                    .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+                content = content.child(field_row(palette, "Current version", &current_version));
+                if !self.update_latest_version.is_empty() {
+                    content = content.child(field_row(
+                        palette,
+                        "Latest version",
+                        &self.update_latest_version.clone(),
+                    ));
+                }
+                match self.update_state {
+                    UpdateUiState::Idle => {
+                        content = content.child(
+                            div().pt_1().child(
+                                Button::new("update-check")
+                                    .rounded(px(6.0))
+                                    .secondary()
+                                    .small()
+                                    .icon(AssetIcon::RefreshCw)
+                                    .label("Check for updates")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.update_state = UpdateUiState::Checking;
+                                        this.send(Command::CheckUpdate);
+                                        cx.notify();
+                                    })),
+                            ),
+                        );
+                    }
+                    UpdateUiState::Checking => {
+                        content = content.child(
+                            div().pt_1().child(
+                                Button::new("update-checking")
+                                    .rounded(px(6.0))
+                                    .secondary()
+                                    .small()
+                                    .loading(true)
+                                    .label("Checking for updates…"),
+                            ),
+                        );
+                    }
+                    UpdateUiState::UpToDate => {
+                        content = content
+                            .child(text_element(
+                                format!(
+                                    "You're using the latest version ({}).",
+                                    self.update_latest_version
+                                ),
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            ))
+                            .child(
+                                div().pt_1().child(
+                                    Button::new("update-check-again")
+                                        .rounded(px(6.0))
+                                        .ghost()
+                                        .small()
+                                        .label("Check again")
+                                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                            this.update_state = UpdateUiState::Checking;
+                                            this.send(Command::CheckUpdate);
+                                            cx.notify();
+                                        })),
+                                ),
                             );
-                            this.send(Command::InstallNativeHost);
-                            cx.notify();
-                        })),
-                ),
-            );
+                    }
+                    UpdateUiState::Available => {
+                        let fraction = if self.update_size > 0 {
+                            self.update_downloaded as f64 / self.update_size as f64
+                        } else {
+                            0.0
+                        };
+                        content = content
+                            .child(text_element(
+                                format!("Version {} is available.", self.update_latest_version),
+                                palette.text,
+                                px(13.0),
+                                FontWeight::SEMIBOLD,
+                            ))
+                            .child(mono_element(
+                                self.update_asset_name.clone(),
+                                palette.faint,
+                                px(11.0),
+                                FontWeight::NORMAL,
+                            ));
+                        if !self.update_notes.is_empty() {
+                            content = content.child(
+                                div()
+                                    .max_h(px(96.0))
+                                    .overflow_hidden()
+                                    .text_xs()
+                                    .text_color(palette.faint)
+                                    .child(self.update_notes.clone()),
+                            );
+                        }
+                        if self.update_downloaded > 0 {
+                            content = content
+                                .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
+                                .child(mono_element(
+                                    format!(
+                                        "{}% · {} / {} · {}",
+                                        (fraction * 100.0) as i64,
+                                        format::format_bytes(Some(
+                                            self.update_downloaded.min(i64::MAX as u64) as i64,
+                                        )),
+                                        format::format_bytes(Some(
+                                            self.update_total.min(i64::MAX as u64) as i64,
+                                        )),
+                                        format::format_speed(self.update_speed)
+                                    ),
+                                    palette.faint,
+                                    px(11.0),
+                                    FontWeight::NORMAL,
+                                ));
+                        }
+                        content = content.child(
+                            div().pt_1().flex().flex_row().gap_2().child(
+                                Button::new("update-download")
+                                    .rounded(px(6.0))
+                                    .primary()
+                                    .small()
+                                    .icon(AssetIcon::Download)
+                                    .label("Download update")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        this.update_state = UpdateUiState::Downloading;
+                                        this.send(Command::DownloadUpdate);
+                                        cx.notify();
+                                    })),
+                            ),
+                        );
+                    }
+                    UpdateUiState::Downloading => {
+                        let fraction = if self.update_total > 0 {
+                            self.update_downloaded as f64 / self.update_total as f64
+                        } else {
+                            0.0
+                        };
+                        content = content
+                            .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
+                            .child(mono_element(
+                                format!(
+                                    "{}% · {} / {} · {}",
+                                    (fraction * 100.0) as i64,
+                                    format::format_bytes(Some(
+                                        self.update_downloaded.min(i64::MAX as u64) as i64,
+                                    )),
+                                    format::format_bytes(Some(
+                                        self.update_total.min(i64::MAX as u64) as i64,
+                                    )),
+                                    format::format_speed(self.update_speed)
+                                ),
+                                palette.faint,
+                                px(11.0),
+                                FontWeight::NORMAL,
+                            ))
+                            .child(
+                                div().pt_1().child(
+                                    Button::new("update-cancel")
+                                        .rounded(px(6.0))
+                                        .ghost()
+                                        .small()
+                                        .label("Cancel download")
+                                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                            this.send(Command::CancelUpdate);
+                                            cx.notify();
+                                        })),
+                                ),
+                            );
+                    }
+                    UpdateUiState::Verifying => {
+                        content = content.child(text_element(
+                            "Verifying download…",
+                            palette.faint,
+                            px(12.0),
+                            FontWeight::NORMAL,
+                        ));
+                    }
+                    UpdateUiState::Ready => {
+                        content = content
+                            .child(text_element(
+                                "Update downloaded and verified.",
+                                palette.text,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            ))
+                            .child(
+                                div().pt_1().child(
+                                    Button::new("update-install")
+                                        .rounded(px(6.0))
+                                        .primary()
+                                        .small()
+                                        .icon(AssetIcon::RefreshCw)
+                                        .label("Install and restart")
+                                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                            this.update_state = UpdateUiState::Installing;
+                                            this.send(Command::InstallUpdate);
+                                            cx.notify();
+                                        })),
+                                ),
+                            );
+                    }
+                    UpdateUiState::Installing => {
+                        content = content.child(text_element(
+                            "Installing update…",
+                            palette.faint,
+                            px(12.0),
+                            FontWeight::NORMAL,
+                        ));
+                    }
+                    UpdateUiState::Failed => {
+                        content = content.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .p_3()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(palette.danger)
+                                .bg(palette.danger.opacity(0.08))
+                                .child(text_element(
+                                    "Something went wrong",
+                                    palette.danger,
+                                    px(12.0),
+                                    FontWeight::SEMIBOLD,
+                                ))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(palette.text)
+                                        .child(self.update_error.clone()),
+                                )
+                                .child(
+                                    div().child(
+                                        Button::new("update-retry")
+                                            .rounded(px(6.0))
+                                            .secondary()
+                                            .small()
+                                            .icon(AssetIcon::RefreshCw)
+                                            .label("Retry")
+                                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                                this.update_state = UpdateUiState::Checking;
+                                                this.send(Command::CheckUpdate);
+                                                cx.notify();
+                                            })),
+                                    ),
+                                ),
+                        );
+                    }
+                }
+                content = content
+                    .child(
+                        div()
+                            .id("set-autoupdate-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_auto_check = !this.settings_auto_check;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Check for updates automatically",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "Checked shortly after startup, at most once a day. Updates never install without confirmation.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_auto_check)),
+                    )
+                    .child(Self::section_label(palette, "LICENSES"))
+                    .child(text_element(
+                        "PDM is free and open source under the MIT License.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ))
+                    .child(text_element(
+                        "Interface icons by Lucide (ISC License). GPUI framework by Zed Industries (Apache-2.0).",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ));
+            }
+            _ => {
+                // General (default).
+                content = content
+                    .child(Self::section_label(palette, "GENERAL"))
+                    .child(self.form_field(
+                        palette,
+                        "Default download folder",
+                        None,
+                        dir_row.into_any_element(),
+                    ))
+                    .child(
+                        div()
+                            .id("set-auto-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_auto_start = !this.settings_auto_start;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Start queued downloads automatically",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "When a slot frees up, the next queued download starts.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_auto_start)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(text_element(
+                                "When I close the window",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .gap_1()
+                                            .border_1()
+                                            .border_color(palette.border)
+                                            .rounded_md()
+                                            .p_1()
+                                            .bg(palette.surface)
+                                            .child(close_segment(
+                                                "Minimize to tray",
+                                                "tray",
+                                                cx,
+                                                self,
+                                            ))
+                                            .child(close_segment(
+                                                "Exit application",
+                                                "exit",
+                                                cx,
+                                                self,
+                                            )),
+                                    ),
+                            )
+                            .child(text_element(
+                                "Minimizing keeps PDM running in the tray so downloads continue. Exit closes the app completely.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-clipboard-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_clipboard = !this.settings_clipboard;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Capture copied links",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "When you copy a download link, the add dialog opens prefilled.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_clipboard)),
+                    );
+            }
+        }
 
         if let Some(error) = &self.settings_error.clone() {
-            body = body.child(
+            content = content.child(
                 div()
                     .p_3()
                     .rounded_md()
@@ -3787,346 +4303,61 @@ impl PdmApp {
             );
         }
 
-        if let Some(info) = &info {
-            body = body
-                .child(
-                    div()
-                        .pt_1()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(palette.faint)
-                        .child("ABOUT"),
-                )
-                .child(field_row(palette, "Version", &info.version))
-                .child(field_row(palette, "Operating system", &info.os))
-                .child(field_row(palette, "Database", &info.database_path))
-                .child(field_row(palette, "Logs", &info.log_directory));
-        }
-        // Updates section (About).
-        body = body.child(Self::section_label(palette, "UPDATES"));
-        let current_version = self
-            .info
-            .as_ref()
-            .map(|info| info.version.clone())
-            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
-        body = body.child(field_row(palette, "Current version", &current_version));
-        if !self.update_latest_version.is_empty() {
-            body = body.child(field_row(
-                palette,
-                "Latest version",
-                &self.update_latest_version.clone(),
-            ));
-        }
-        match self.update_state {
-            UpdateUiState::Idle => {
-                body = body.child(
-                    div().pt_1().child(
-                        Button::new("update-check")
+        let _ = theme_choice;
+
+        let body = div()
+            .id("settings-body")
+            .flex()
+            .flex_col()
+            .max_h_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .child(nav)
+                    .child(content),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap_2()
+                    .px_5()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(palette.border)
+                    .child(
+                        Button::new("set-cancel")
                             .rounded(px(6.0))
                             .secondary()
                             .small()
-                            .icon(AssetIcon::RefreshCw)
-                            .label("Check for updates")
+                            .label("Cancel")
                             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.update_state = UpdateUiState::Checking;
-                                this.send(Command::CheckUpdate);
+                                this.show_settings = false;
                                 cx.notify();
                             })),
-                    ),
-                );
-            }
-            UpdateUiState::Checking => {
-                body = body.child(
-                    div().pt_1().child(
-                        Button::new("update-checking")
-                            .rounded(px(6.0))
-                            .secondary()
-                            .small()
-                            .loading(true)
-                            .label("Checking for updates…"),
-                    ),
-                );
-            }
-            UpdateUiState::UpToDate => {
-                body = body
-                    .child(text_element(
-                        format!(
-                            "You're using the latest version ({}).",
-                            self.update_latest_version
-                        ),
-                        palette.faint,
-                        px(12.0),
-                        FontWeight::NORMAL,
-                    ))
+                    )
                     .child(
-                        div().pt_1().child(
-                            Button::new("update-check-again")
-                                .rounded(px(6.0))
-                                .ghost()
-                                .small()
-                                .label("Check again")
-                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                    this.update_state = UpdateUiState::Checking;
-                                    this.send(Command::CheckUpdate);
-                                    cx.notify();
-                                })),
-                        ),
-                    );
-            }
-            UpdateUiState::Available => {
-                let fraction = if self.update_size > 0 {
-                    self.update_downloaded as f64 / self.update_size as f64
-                } else {
-                    0.0
-                };
-                body = body
-                    .child(text_element(
-                        format!("Version {} is available.", self.update_latest_version),
-                        palette.text,
-                        px(13.0),
-                        FontWeight::SEMIBOLD,
-                    ))
-                    .child(mono_element(
-                        self.update_asset_name.clone(),
-                        palette.faint,
-                        px(11.0),
-                        FontWeight::NORMAL,
-                    ));
-                if !self.update_notes.is_empty() {
-                    body = body.child(
-                        div()
-                            .max_h(px(96.0))
-                            .overflow_hidden()
-                            .text_xs()
-                            .text_color(palette.faint)
-                            .child(self.update_notes.clone()),
-                    );
-                }
-                if self.update_downloaded > 0 {
-                    body = body
-                        .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
-                        .child(mono_element(
-                            format!(
-                                "{}% · {} / {} · {}",
-                                (fraction * 100.0) as i64,
-                                format::format_bytes(Some(
-                                    self.update_downloaded.min(i64::MAX as u64) as i64,
-                                )),
-                                format::format_bytes(Some(
-                                    self.update_total.min(i64::MAX as u64) as i64,
-                                )),
-                                format::format_speed(self.update_speed)
-                            ),
-                            palette.faint,
-                            px(11.0),
-                            FontWeight::NORMAL,
-                        ));
-                }
-                body = body.child(
-                    div().pt_1().flex().flex_row().gap_2().child(
-                        Button::new("update-download")
+                        Button::new("set-save")
                             .rounded(px(6.0))
                             .primary()
                             .small()
-                            .icon(AssetIcon::Download)
-                            .label("Download update")
+                            .loading(self.saving_settings)
+                            .label("Save settings")
                             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.update_state = UpdateUiState::Downloading;
-                                this.send(Command::DownloadUpdate);
-                                cx.notify();
+                                this.submit_settings(cx);
                             })),
                     ),
-                );
-            }
-            UpdateUiState::Downloading => {
-                let fraction = if self.update_total > 0 {
-                    self.update_downloaded as f64 / self.update_total as f64
-                } else {
-                    0.0
-                };
-                body = body
-                    .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
-                    .child(mono_element(
-                        format!(
-                            "{}% · {} / {} · {}",
-                            (fraction * 100.0) as i64,
-                            format::format_bytes(Some(
-                                self.update_downloaded.min(i64::MAX as u64) as i64,
-                            )),
-                            format::format_bytes(Some(
-                                self.update_total.min(i64::MAX as u64) as i64,
-                            )),
-                            format::format_speed(self.update_speed)
-                        ),
-                        palette.faint,
-                        px(11.0),
-                        FontWeight::NORMAL,
-                    ))
-                    .child(
-                        div().pt_1().child(
-                            Button::new("update-cancel")
-                                .rounded(px(6.0))
-                                .ghost()
-                                .small()
-                                .label("Cancel download")
-                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                    this.send(Command::CancelUpdate);
-                                    cx.notify();
-                                })),
-                        ),
-                    );
-            }
-            UpdateUiState::Verifying => {
-                body = body.child(text_element(
-                    "Verifying download…",
-                    palette.faint,
-                    px(12.0),
-                    FontWeight::NORMAL,
-                ));
-            }
-            UpdateUiState::Ready => {
-                body = body
-                    .child(text_element(
-                        "Update downloaded and verified.",
-                        palette.text,
-                        px(12.0),
-                        FontWeight::NORMAL,
-                    ))
-                    .child(
-                        div().pt_1().child(
-                            Button::new("update-install")
-                                .rounded(px(6.0))
-                                .primary()
-                                .small()
-                                .icon(AssetIcon::RefreshCw)
-                                .label("Install and restart")
-                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                    this.update_state = UpdateUiState::Installing;
-                                    this.send(Command::InstallUpdate);
-                                    cx.notify();
-                                })),
-                        ),
-                    );
-            }
-            UpdateUiState::Installing => {
-                body = body.child(text_element(
-                    "Installing update…",
-                    palette.faint,
-                    px(12.0),
-                    FontWeight::NORMAL,
-                ));
-            }
-            UpdateUiState::Failed => {
-                body = body.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .p_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(palette.danger)
-                        .bg(palette.danger.opacity(0.08))
-                        .child(text_element(
-                            "Something went wrong",
-                            palette.danger,
-                            px(12.0),
-                            FontWeight::SEMIBOLD,
-                        ))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(palette.text)
-                                .child(self.update_error.clone()),
-                        )
-                        .child(
-                            div().child(
-                                Button::new("update-retry")
-                                    .rounded(px(6.0))
-                                    .secondary()
-                                    .small()
-                                    .icon(AssetIcon::RefreshCw)
-                                    .label("Retry")
-                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                        this.update_state = UpdateUiState::Checking;
-                                        this.send(Command::CheckUpdate);
-                                        cx.notify();
-                                    })),
-                            ),
-                        ),
-                );
-            }
-        }
-        body = body.child(
-            div()
-                .id("set-autoupdate-toggle")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .cursor_pointer()
-                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                    this.settings_auto_check = !this.settings_auto_check;
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .child(text_element(
-                            "Check for updates automatically",
-                            palette.text,
-                            px(13.0),
-                            FontWeight::MEDIUM,
-                        ))
-                        .child(text_element(
-                            "Checked shortly after startup, at most once a day. Updates never install without confirmation.",
-                            palette.faint,
-                            px(12.0),
-                            FontWeight::NORMAL,
-                        )),
-                )
-                .child(checkbox_visual(palette, self.settings_auto_check)),
-        );
-        let _ = theme_choice;
-
-        body = body.child(
-            div()
-                .flex()
-                .flex_row()
-                .justify_end()
-                .gap_2()
-                .pt_1()
-                .child(
-                    Button::new("set-cancel")
-                        .rounded(px(6.0))
-                        .secondary()
-                        .small()
-                        .label("Cancel")
-                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                            this.show_settings = false;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("set-save")
-                        .rounded(px(6.0))
-                        .primary()
-                        .small()
-                        .loading(self.saving_settings)
-                        .label("Save settings")
-                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                            this.submit_settings(cx);
-                        })),
-                ),
-        );
+            );
 
         self.dialog_shell(
             palette,
             "Settings",
             "Changes apply immediately and are stored in the local database.",
-            px(600.0),
+            px(760.0),
             body.into_any_element(),
             cx,
         )

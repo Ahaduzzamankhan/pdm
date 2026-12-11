@@ -53,8 +53,8 @@ pub fn init_tray(icon_rgba: Option<(Vec<u8>, u32, u32)>) -> (Option<MenuItem>, b
     let stats = MenuItem::new("Idle — no active downloads", false, None);
     let pause_all = MenuItem::with_id(ID_PAUSE_ALL, "Pause all downloads", true, None);
     let resume_all = MenuItem::with_id(ID_RESUME_ALL, "Resume paused downloads", true, None);
-    let show = MenuItem::with_id(ID_SHOW, "Show PDM", true, None);
-    let quit = MenuItem::with_id(ID_QUIT, "Quit PDM", true, None);
+    let show = MenuItem::with_id(ID_SHOW, "Open PDM", true, None);
+    let quit = MenuItem::with_id(ID_QUIT, "Exit PDM", true, None);
 
     let menu = Menu::new();
     let appends = menu
