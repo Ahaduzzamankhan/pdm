@@ -1,34 +1,35 @@
-/* PDM landing page. Dark = app palette (#262426), light = #e3dbc5.
-   Flat colors, hairline borders, Space Mono throughout, 6px-radius buttons. */
+/* PDM landing page — mirrors the app's obsidian/daylight design tokens
+   (see pdm-ui Theme): flat colors, hairline borders, sans UI text with
+   Space Mono for technical/numeric values, 6px-radius buttons. */
 :root, [data-theme="dark"] {
-  --bg: #262426;
-  --surface: #2e2a2e;
-  --sidebar: #2b282b;
-  --border: #403c40;
-  --text: #ece5d8;
-  --muted: #a79b8d;
-  --primary: #6ea8d8;
-  --primary-fg: #10151c;
-  --accent: #31465c;
-  --success: #8fae7c;
-  --warning: #d9a441;
-  --danger: #d96a57;
-  --shadow: rgba(0, 0, 0, .45);
+  --bg: #121317;
+  --surface: #16181E;
+  --sidebar: #0D0E11;
+  --border: #262A33;
+  --text: #E2E8F0;
+  --muted: #94A3B8;
+  --primary: #3B82F6;
+  --primary-fg: #FFFFFF;
+  --accent: #172554;
+  --success: #10B981;
+  --warning: #F59E0B;
+  --danger: #F43F5E;
+  --shadow: rgba(0, 0, 0, .5);
 }
 [data-theme="light"] {
-  --bg: #e3dbc5;
-  --surface: #f0e8d2;
-  --sidebar: #dbd0b2;
-  --border: #c4b694;
-  --text: #2e2a23;
-  --muted: #6f6552;
-  --primary: #2f6db3;
-  --primary-fg: #ffffff;
-  --accent: #c3d3e2;
-  --success: #4e7a3a;
-  --warning: #a96e14;
-  --danger: #b3402e;
-  --shadow: rgba(60, 48, 20, .25);
+  --bg: #FFFFFF;
+  --surface: #F9FAFB;
+  --sidebar: #F3F4F6;
+  --border: #E5E7EB;
+  --text: #111827;
+  --muted: #6B7280;
+  --primary: #2563EB;
+  --primary-fg: #FFFFFF;
+  --accent: #DBEAFE;
+  --success: #059669;
+  --warning: #D97706;
+  --danger: #E11D48;
+  --shadow: rgba(15, 23, 42, .12);
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; overflow-x: hidden; }
@@ -37,7 +38,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 14.5px;
   line-height: 1.6;
   transition: background .18s ease, color .18s ease;
@@ -151,7 +152,7 @@ h1 .accent { color: var(--primary); }
 }
 .stats .stat { padding: 16px 18px; }
 .stats .stat + .stat { border-left: 1px solid var(--border); }
-.stats .num-big { font-size: 24px; font-weight: 700; color: var(--primary); line-height: 1.1; }
+.stats .num-big { font-family: "Space Mono", monospace; font-size: 24px; font-weight: 700; color: var(--primary); line-height: 1.1; }
 .stats .lbl { color: var(--muted); font-size: 12px; margin-top: 3px; }
 
 .warn-box {
@@ -261,7 +262,7 @@ h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -.01em; }
   border: 1px solid var(--border);
   display: grid; place-items: center; color: var(--primary);
 }
-.feat-count { color: var(--muted); font-size: 12px; font-weight: 700; opacity: .8; }
+.feat-count { font-family: "Space Mono", monospace; color: var(--muted); font-size: 12px; font-weight: 700; opacity: .8; }
 .feat-slide h3 { margin: 0 0 8px; font-size: 21px; }
 .feat-slide p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; }
 .feat-dots { display: none; }
