@@ -6,6 +6,18 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-11
+
+### Fixed
+
+- YouTube/video downloads no longer leave separate video and audio
+  fragments that players report as corrupt. ffmpeg extraction now uses the
+  Windows bsdtar with a PowerShell fallback, the binary is checked before
+  use, merged output is MP4, and leftover fragments are removed.
+- Maximize/restore caption button works again on Windows.
+- Open file / reveal in folder use an absolute path, so Explorer no longer
+  opens a different folder.
+
 ## [0.2.2] - 2026-12-11
 
 Changes since v0.2.1.
@@ -115,6 +127,7 @@ Changes since v0.2.0.
   the extensions-page opener tries Chrome install locations before
   Edge/Brave/Firefox.
 
-[Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.0...v0.2.1

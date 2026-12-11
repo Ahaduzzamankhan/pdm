@@ -150,7 +150,7 @@ fn ffmpeg_archive_urls() -> &'static [&'static str] {
     }
 }
 
-fn ffmpeg_on_path() -> bool {
+pub fn ffmpeg_on_path() -> bool {
     let Some(paths) = std::env::var_os("PATH") else {
         return false;
     };
@@ -175,18 +175,55 @@ fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Extract a zip archive with the system `tar` (Windows 10+ and macOS ship
-/// bsdtar, which reads zip files). Returns true on success.
+#[cfg(windows)]
+fn ps_quote(value: &str) -> String {
+    value.replace('\'', "''")
+}
+
+/// Extract a zip archive. Windows uses the system bsdtar when it exists and
+/// falls back to PowerShell `Expand-Archive`; a GNU tar from PATH cannot
+/// read zip files, which used to leave ffmpeg unprovisioned.
 fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
-    let status = quiet_std_command("tar")
-        .args([
-            "-xf",
-            &archive.display().to_string(),
-            "-C",
-            &out_dir.display().to_string(),
-        ])
-        .status();
-    matches!(status, Ok(status) if status.success())
+    #[cfg(windows)]
+    {
+        let system_tar = std::env::var_os("SystemRoot")
+            .map(|root| PathBuf::from(root).join("System32").join("tar.exe"))
+            .filter(|path| path.is_file());
+        if let Some(tar) = system_tar {
+            let status = quiet_std_command(&tar.display().to_string())
+                .args([
+                    "-xf",
+                    &archive.display().to_string(),
+                    "-C",
+                    &out_dir.display().to_string(),
+                ])
+                .status();
+            if matches!(status, Ok(status) if status.success()) {
+                return true;
+            }
+        }
+        let script = format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            ps_quote(&archive.display().to_string()),
+            ps_quote(&out_dir.display().to_string())
+        );
+        let status = quiet_std_command("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .status();
+        matches!(status, Ok(status) if status.success())
+    }
+    #[cfg(not(windows))]
+    {
+        let status = quiet_std_command("tar")
+            .args([
+                "-xf",
+                &archive.display().to_string(),
+                "-C",
+                &out_dir.display().to_string(),
+            ])
+            .status();
+        matches!(status, Ok(status) if status.success())
+    }
 }
 
 /// Directory to pass to yt-dlp as `--ffmpeg-location`, provisioning a
@@ -225,6 +262,20 @@ pub async fn ensure_ffmpeg_location() -> Option<PathBuf> {
                 let _ = tokio::fs::copy(&probe, dir.join(ffprobe_binary_name())).await;
             }
             let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+            #[cfg(windows)]
+            {
+                // A half-extracted binary must not be trusted: yt-dlp would
+                // fail to merge and leave separate video/audio fragments.
+                let status =
+                    quiet_std_command(&dir.join(ffmpeg_binary_name()).display().to_string())
+                        .arg("-version")
+                        .status();
+                if !matches!(status, Ok(status) if status.success()) {
+                    let _ = tokio::fs::remove_file(dir.join(ffmpeg_binary_name())).await;
+                    let _ = tokio::fs::remove_file(dir.join(ffprobe_binary_name())).await;
+                    return None;
+                }
+            }
             Some(())
         }
         .await;

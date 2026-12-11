@@ -108,11 +108,24 @@ pub fn run() {
         std::process::exit(services::native_host::run_native_host());
     }
     // Single instance: a second launch would race the downloads DB and
-    // open a duplicate window. Exit quietly; the running instance already
-    // has its window available.
+    // open a duplicate window. Restore the existing window instead, so a
+    // hidden or buried window is always recoverable from the app icon.
     if services::native_host::gui_running() {
-        tracing::warn!("another PDM instance is already running; exiting");
-        return;
+        #[cfg(windows)]
+        {
+            if services::tray::activate_existing() {
+                tracing::info!("restored the window of the running PDM instance");
+                return;
+            }
+            // The recorded process has no window (a stale or broken run).
+            // Start a fresh instance rather than leaving the user with no UI.
+            tracing::warn!("running PDM instance has no window; starting a new one");
+        }
+        #[cfg(not(windows))]
+        {
+            tracing::warn!("another PDM instance is already running; exiting");
+            return;
+        }
     }
     services::native_host::write_pid_file();
     // Logging first: the service thread writes here from the start.

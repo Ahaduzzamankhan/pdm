@@ -15,7 +15,7 @@ export const SITE = {
   repoUrl: "https://github.com/Ahaduzzamankhan/pdm",
   releasesUrl: "https://github.com/Ahaduzzamankhan/pdm/releases/latest",
   productHuntUrl: "https://www.producthunt.com/products/pdm?launch=pdm",
-  version: "0.2.2",
+  version: "0.2.3",
   googleVerification: "co4eDeR_xoEHNPvgNxjqI43YikPYq_dEGciWQKcMcYw",
 } as const;
 

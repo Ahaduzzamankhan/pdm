@@ -73,12 +73,14 @@ mod win {
         NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        DispatchMessageW, GetCursorPos, GetMessageW, IDI_APPLICATION, IsIconic, IsWindowVisible,
-        LoadIconW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW,
-        RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
-        TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE,
-        WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+        AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+        DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW,
+        HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION, IsIconic, IsWindowVisible, LoadIconW,
+        MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+        SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow,
+        SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+        WM_APP, WM_CLOSE, WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
+        WNDCLASSW,
     };
 
     use crate::services::Command;
@@ -191,6 +193,49 @@ mod win {
                 ShowWindow(hwnd, SW_SHOW);
             }
             SetForegroundWindow(hwnd);
+        }
+    }
+
+    /// Bring the window of an already-running PDM process to the front.
+    /// A second launch uses this instead of exiting silently, so a hidden or
+    /// buried window can always be recovered.
+    pub fn activate_existing() -> bool {
+        let title: Vec<u16> = "PDM\0".encode_utf16().collect();
+        unsafe {
+            let hwnd = FindWindowW(null(), title.as_ptr());
+            if hwnd.is_null() {
+                return false;
+            }
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            } else {
+                ShowWindow(hwnd, SW_SHOW);
+            }
+            // Windows can refuse SetForegroundWindow for a process that the
+            // user did not click. The topmost round-trip still lifts the
+            // window above the current foreground app, then returns it to a
+            // normal z-order at the top.
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            SetWindowPos(
+                hwnd,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            true
         }
     }
 
@@ -474,6 +519,9 @@ mod win {
     pub fn set_tooltip(_text: &str) {}
     pub fn notify(_title: &str, _body: &str) {}
     pub fn update_main(_hwnd: isize) {}
+    pub fn activate_existing() -> bool {
+        false
+    }
 }
 
 #[cfg(windows)]
@@ -519,6 +567,12 @@ pub fn update_main_window(main_hwnd: isize) {
 
 pub fn show_main() {
     win::show_main();
+}
+
+/// Restore the main window of the process that already owns the single
+/// instance. Returns false when no PDM window exists (a stale process).
+pub fn activate_existing() -> bool {
+    win::activate_existing()
 }
 
 pub fn hide_main() {

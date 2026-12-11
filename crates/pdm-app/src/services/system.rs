@@ -5,7 +5,20 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
 
+/// Shell commands resolve a relative path against the process working
+/// directory, which is not the folder the user expects. Always hand the
+/// shell an absolute path.
+fn absolute(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    }
+}
+
 pub fn reveal(path: &Path) -> Result<(), AppError> {
+    let path = absolute(path);
+    let path = path.as_path();
     #[cfg(windows)]
     {
         std::process::Command::new("explorer.exe")
@@ -39,6 +52,8 @@ pub fn reveal(path: &Path) -> Result<(), AppError> {
 }
 
 pub fn open_path(path: &Path) -> Result<(), AppError> {
+    let path = absolute(path);
+    let path = path.as_path();
     #[cfg(windows)]
     {
         std::process::Command::new("explorer.exe")
@@ -67,8 +82,9 @@ pub fn open_path(path: &Path) -> Result<(), AppError> {
 
 /// Open the folder containing `destination`, selecting the file when it exists.
 pub fn reveal_download(destination: &Path) -> Result<(), AppError> {
+    let destination = absolute(destination);
     if destination.exists() {
-        reveal(destination)
+        reveal(&destination)
     } else {
         let directory = destination.parent().unwrap_or(Path::new("."));
         reveal(directory)
@@ -76,12 +92,13 @@ pub fn reveal_download(destination: &Path) -> Result<(), AppError> {
 }
 
 pub fn open_download_file(destination: &Path) -> Result<(), AppError> {
+    let destination = absolute(destination);
     if !destination.exists() {
         return Err(AppError::Invalid(
             "The file is not on disk yet. Resume the download first.".to_string(),
         ));
     }
-    open_path(destination)
+    open_path(&destination)
 }
 
 pub fn reveal_directory(path: &str) -> Result<(), AppError> {

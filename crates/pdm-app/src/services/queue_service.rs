@@ -643,13 +643,28 @@ async fn run_video_download(
         .display()
         .to_string();
     let ffmpeg_dir = crate::services::ytdlp::ensure_ffmpeg_location().await;
+    let has_ffmpeg = ffmpeg_dir.is_some() || crate::services::ytdlp::ffmpeg_on_path();
     let mut args: Vec<String> = vec!["--no-playlist".to_string(), "--newline".to_string()];
     if let Some(dir) = &ffmpeg_dir {
         args.push("--ffmpeg-location".to_string());
         args.push(dir.display().to_string());
     }
+    // Without ffmpeg yt-dlp cannot merge separate video and audio streams.
+    // Asking for a merged format then leaves two fragments that players call
+    // corrupt, so fall back to one complete file instead.
+    let selected_format = if has_ffmpeg || !format.contains('+') {
+        format.to_string()
+    } else if format.starts_with("ba") {
+        "ba[ext=m4a]/ba/b".to_string()
+    } else {
+        "b[ext=mp4]/b".to_string()
+    };
     args.push("-f".to_string());
-    args.push(format.to_string());
+    args.push(selected_format);
+    if has_ffmpeg {
+        args.push("--merge-output-format".to_string());
+        args.push("mp4".to_string());
+    }
     args.push("-o".to_string());
     args.push(template);
     args.push(url.to_string());
@@ -724,6 +739,7 @@ async fn run_video_download(
     }
 
     let status = child.wait().await.map_err(|err| err.to_string())?;
+    remove_fragments(dest_dir, title).await;
     if status.success() {
         let mut found: Option<(PathBuf, Option<std::time::SystemTime>)> = None;
         if let Ok(mut rd) = tokio::fs::read_dir(dest_dir).await {
@@ -733,6 +749,13 @@ async fn run_video_download(
                     continue;
                 }
                 if path.file_stem().and_then(|s| s.to_str()) != Some(title) {
+                    continue;
+                }
+                if path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|name| is_fragment_file(title, name))
+                {
                     continue;
                 }
                 let modified = entry.metadata().await.and_then(|m| m.modified()).ok();
@@ -777,6 +800,46 @@ async fn run_video_download(
         }
         session.emit_queue().await;
         Err(message)
+    }
+}
+
+/// True for yt-dlp leftovers from a format that needed a merge:
+/// `Title.f137.mp4`, `Title.part`, `Title.ytdl` and similar.
+fn is_fragment_file(title: &str, name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix(title)
+        .and_then(|rest| rest.strip_prefix('.'))
+    else {
+        return false;
+    };
+    if rest.ends_with(".part") || rest.ends_with(".ytdl") || rest.ends_with(".temp") {
+        return true;
+    }
+    let mut parts = rest.splitn(2, '.');
+    let first = parts.next().unwrap_or("");
+    parts.next().is_some()
+        && first.len() > 1
+        && first.starts_with('f')
+        && first[1..].chars().all(|c| c.is_ascii_digit())
+}
+
+/// Delete unfinished yt-dlp fragments so a failed merge never looks like a
+/// corrupt video in the download folder.
+async fn remove_fragments(dir: &Path, title: &str) {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if is_fragment_file(title, name) {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
     }
 }
 

@@ -2088,8 +2088,10 @@ impl PdmApp {
                 ),
             )
             .child(checkbox)
-            .child(
+            .child({
+                let icon_open_id = item.id.clone();
                 div()
+                    .id(SharedString::from(format!("row-icon-{}", item.id)))
                     .size(px(36.0))
                     .rounded_md()
                     .flex_shrink_0()
@@ -2097,12 +2099,22 @@ impl PdmApp {
                     .flex()
                     .items_center()
                     .justify_center()
+                    // Clicking the file-type icon opens the completed file
+                    // directly instead of selecting the row.
+                    .when(item.status == "completed", |this| {
+                        this.cursor_pointer().on_click(cx.listener(
+                            move |this: &mut Self, _, _, cx| {
+                                cx.stop_propagation();
+                                this.send(Command::OpenFile(icon_open_id.clone()));
+                            },
+                        ))
+                    })
                     .child(icon_element(
                         file_icon(&item.file_name),
                         category_color,
                         px(20.0),
-                    )),
-            )
+                    ))
+            })
             .child(
                 div()
                     .flex_1()

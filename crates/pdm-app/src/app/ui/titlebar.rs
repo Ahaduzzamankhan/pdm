@@ -159,20 +159,20 @@ impl PdmApp {
                     // and swallow the click. The click handler below consumes
                     // the event so the platform does not also run its own
                     // caption action.
-                    .when(cfg!(target_os = "windows"), |this| {
-                        this.window_control_area(match id {
-                            "win-min" => WindowControlArea::Min,
-                            "win-max" => WindowControlArea::Max,
-                            _ => WindowControlArea::Close,
-                        })
+                    // Minimize and close use the platform caption hit test.
+                    // The maximize button must stay a normal client area: as a
+                    // caption button Windows swallowed the click without
+                    // maximizing, so the button did nothing.
+                    .when(cfg!(target_os = "windows") && id == "win-min", |this| {
+                        this.window_control_area(WindowControlArea::Min)
                     })
-                    // On Windows the platform handles the maximize button
-                    // itself through the HTMAXBUTTON hit test. That path uses
-                    // ShowWindowAsync, so GPUI's layout and the native window
-                    // size stay in step. Handling the click here with a
-                    // synchronous ShowWindow left the window and the rendered
-                    // surface at different widths after maximizing.
-                    .when(!(cfg!(target_os = "windows") && id == "win-max"), |this| {
+                    .when(cfg!(target_os = "windows") && id == "win-close", |this| {
+                        this.window_control_area(WindowControlArea::Close)
+                    })
+                    // The maximize button always uses the click listener.
+                    // toggle_maximize calls ShowWindowAsync, so GPUI's layout
+                    // and the native window size stay in step.
+                    .when(!cfg!(target_os = "windows") || id == "win-max", |this| {
                         this.on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             match id {
