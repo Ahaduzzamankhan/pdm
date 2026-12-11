@@ -732,7 +732,6 @@ impl RenderOnce for Input {
         let state = self.entity.read(cx);
         let focused = state.focus_handle.is_focused(window);
         let has_text = !state.content.is_empty();
-        drop(state);
 
         let mut el = div()
             .flex()
