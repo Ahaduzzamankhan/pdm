@@ -367,6 +367,63 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
         });
     }
 
+    // CLI command queue: pdm-cli writes <data-dir>/commands/<uuid>.json
+    // ({action, ids?, ...}); results land in <data-dir>/results/. Same
+    // trust boundary as the inbox (per-user data dir). Actions reuse the
+    // normal Command handlers so persistence + UI events stay consistent.
+    {
+        let data_dir = crate::services::paths::AppPaths::resolve()
+            .ok()
+            .and_then(|p| p.database.parent().map(|d| d.to_path_buf()));
+        if let Some(data_dir) = data_dir {
+            let commands_dir = data_dir.join("commands");
+            let results_dir = data_dir.join("results");
+            let session = session.clone();
+            let ui_tx = ui_tx.clone();
+            let pending = pending_update.clone();
+            let cancel = update_cancel.clone();
+            tokio::spawn(async move {
+                let _ = tokio::fs::create_dir_all(&commands_dir).await;
+                let _ = tokio::fs::create_dir_all(&results_dir).await;
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    let Ok(mut entries) = tokio::fs::read_dir(&commands_dir).await else {
+                        continue;
+                    };
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        let path = entry.path();
+                        if path.extension().is_none_or(|ext| ext != "json") {
+                            continue;
+                        }
+                        let Ok(text) = tokio::fs::read_to_string(&path).await else {
+                            continue;
+                        };
+                        let _ = tokio::fs::remove_file(&path).await;
+                        let stem = path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("cmd")
+                            .to_string();
+                        let result =
+                            execute_cli_command(&session, &ui_tx, &pending, &cancel, &text).await;
+                        let payload = match result {
+                            Ok(()) => serde_json::json!({ "ok": true }),
+                            Err(err) => serde_json::json!({ "ok": false, "error": err }),
+                        };
+                        let tmp_path = results_dir.join(format!(".{stem}.tmp"));
+                        let result_path = results_dir.join(format!("{stem}.result.json"));
+                        if tokio::fs::write(&tmp_path, payload.to_string())
+                            .await
+                            .is_ok()
+                        {
+                            let _ = tokio::fs::rename(&tmp_path, &result_path).await;
+                        }
+                    }
+                }
+            });
+        }
+    }
+
     // Scheduled pause/resume profiles: at the configured HH:MM times,
     // pause everything (morning) or resume paused downloads (night).
     {
@@ -500,6 +557,73 @@ async fn perform_check(
             }));
         }
     }
+}
+
+/// Execute one pdm-cli command file (see the watcher in `run`). Returns
+/// Err with a user-facing message; the watcher turns it into a result JSON.
+async fn execute_cli_command(
+    session: &Arc<session::AppSession>,
+    ui_tx: &Sender<UiEvent>,
+    pending: &Arc<StdMutex<Option<PendingUpdate>>>,
+    update_cancel: &Arc<AtomicBool>,
+    text: &str,
+) -> Result<(), String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|err| format!("bad command json: {err}"))?;
+    let action = value.get("action").and_then(|v| v.as_str()).unwrap_or("");
+    let ids_of = |key: &str| -> Vec<String> {
+        value
+            .get(key)
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let single_id = |what: &str| -> Result<String, String> {
+        let list = ids_of("ids");
+        if list.len() != 1 {
+            return Err(format!("{what} requires exactly one id"));
+        }
+        Ok(list.into_iter().next().unwrap())
+    };
+    let cmd = match action {
+        "pause" => Command::Pause(ids_of("ids")),
+        "resume" => Command::Start(ids_of("ids")),
+        "cancel" => Command::Cancel(ids_of("ids")),
+        "remove" => Command::Remove {
+            ids: ids_of("ids"),
+            delete_files: value
+                .get("delete_files")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        },
+        "pause_all" => Command::PauseAll,
+        "resume_all" => Command::ResumeAll,
+        "open_file" => Command::OpenFile(single_id("open_file")?),
+        "reveal" => Command::Reveal(single_id("reveal")?),
+        "save_settings" => {
+            let Some(map) = value.get("settings").and_then(|v| v.as_object()) else {
+                return Err("save_settings requires a settings object".to_string());
+            };
+            let mut settings = session.settings_snapshot().await;
+            for (key, val) in map {
+                let text_val = match val {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                settings.apply(key, &text_val);
+            }
+            settings.normalize();
+            Command::SaveSettings(settings)
+        }
+        "exit" => Command::Exit,
+        other => return Err(format!("unknown action: {other}")),
+    };
+    handle(session, cmd, ui_tx, pending, update_cancel).await;
+    Ok(())
 }
 
 async fn handle(

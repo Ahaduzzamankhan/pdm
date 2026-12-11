@@ -1,0 +1,1105 @@
+//! pdm-cli — full command-line control of PDM (Public Download Manager).
+//!
+//! How it talks to the running app (same trust boundary as the browser
+//! extension: the per-user data dir):
+//! - `add` drops capture JSON into `<data-dir>/inbox/` (imported by PDM
+//!   within ~2s; queued if PDM is closed).
+//! - `pause`/`resume`/`cancel`/`remove`/`open`/`reveal`/`settings set`/
+//!   `quit` write `<data-dir>/commands/<uuid>.json`; the app's service
+//!   thread executes them through the normal command handlers and writes
+//!   `<data-dir>/results/<uuid>.result.json`.
+//! - `list`/`status`/`history`/`settings` (view) read `pdm.db` read-only.
+//!
+//! Output is colorized on TTY (disable with `--no-color` or `NO_COLOR=1`);
+//! `--json` switches list/status/history/settings to machine-readable JSON.
+
+use std::collections::BTreeMap;
+use std::io::IsTerminal;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::SqlitePool;
+
+// ------------------------------------------------------------------- errors
+
+enum CliError {
+    Usage(String),
+    Runtime(String),
+}
+
+impl From<String> for CliError {
+    fn from(msg: String) -> Self {
+        CliError::Runtime(msg)
+    }
+}
+
+type CliResult<T> = Result<T, CliError>;
+
+fn usage(msg: impl Into<String>) -> CliError {
+    CliError::Usage(msg.into())
+}
+
+// ------------------------------------------------------------------- color
+
+#[derive(Clone, Copy)]
+struct Paint {
+    enabled: bool,
+}
+
+impl Paint {
+    fn wrap(&self, code: &str, text: &str) -> String {
+        if self.enabled {
+            format!("\u{1b}[{code}m{text}\u{1b}[0m")
+        } else {
+            text.to_string()
+        }
+    }
+    fn bold(&self, t: &str) -> String {
+        self.wrap("1", t)
+    }
+    fn dim(&self, t: &str) -> String {
+        self.wrap("2", t)
+    }
+    fn red(&self, t: &str) -> String {
+        self.wrap("31", t)
+    }
+    fn green(&self, t: &str) -> String {
+        self.wrap("32", t)
+    }
+    fn yellow(&self, t: &str) -> String {
+        self.wrap("33", t)
+    }
+    fn blue(&self, t: &str) -> String {
+        self.wrap("34", t)
+    }
+    fn cyan(&self, t: &str) -> String {
+        self.wrap("36", t)
+    }
+    fn status(&self, status: &str) -> String {
+        let key = status.trim();
+        let label = capitalize(key);
+        match key {
+            "downloading" => self.blue(&self.bold(&label)),
+            "connecting" => self.yellow(&self.bold(&label)),
+            "paused" | "canceled" => self.yellow(&label),
+            "queued" => self.dim(&label),
+            "completed" => self.green(&self.bold(&label)),
+            "failed" => self.red(&self.bold(&label)),
+            _ => self.dim(&label),
+        }
+    }
+    /// Status label padded to a fixed visible width, then colorized
+    /// (padding inside the ANSI codes so columns stay aligned).
+    fn status_padded(&self, status: &str, width: usize) -> String {
+        let key = status.trim();
+        let label = pad(&capitalize(key), width);
+        match key {
+            "downloading" => self.blue(&self.bold(&label)),
+            "connecting" => self.yellow(&self.bold(&label)),
+            "paused" | "canceled" => self.yellow(&label),
+            "queued" => self.dim(&label),
+            "completed" => self.green(&self.bold(&label)),
+            "failed" => self.red(&self.bold(&label)),
+            _ => self.dim(&label),
+        }
+    }
+}
+
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+// ------------------------------------------------------------------- paths
+
+fn resolve_data_dir(override_dir: Option<&str>) -> Result<PathBuf, CliError> {
+    if let Some(dir) = override_dir {
+        return Ok(PathBuf::from(dir));
+    }
+    #[cfg(windows)]
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        return Ok(PathBuf::from(roaming).join("app.pdm.desktop"));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return Ok(PathBuf::from(home).join("Library/Application Support/app.pdm.desktop"));
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            return Ok(PathBuf::from(xdg).join("app.pdm.desktop"));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            return Ok(PathBuf::from(home).join(".local/share/app.pdm.desktop"));
+        }
+    }
+    Err(CliError::Runtime(
+        "could not determine the PDM data directory; pass --data-dir".to_string(),
+    ))
+}
+
+struct Ctx {
+    paint: Paint,
+    json: bool,
+    data_dir: PathBuf,
+}
+
+impl Ctx {
+    fn db_path(&self) -> PathBuf {
+        self.data_dir.join("pdm.db")
+    }
+    fn inbox_dir(&self) -> PathBuf {
+        self.data_dir.join("inbox")
+    }
+    fn commands_dir(&self) -> PathBuf {
+        self.data_dir.join("commands")
+    }
+    fn results_dir(&self) -> PathBuf {
+        self.data_dir.join("results")
+    }
+    fn pid_file(&self) -> PathBuf {
+        self.data_dir.join("pdm.pid")
+    }
+    async fn pool(&self) -> CliResult<SqlitePool> {
+        let db = self.db_path();
+        if !db.is_file() {
+            return Err(CliError::Runtime(format!(
+                "PDM database not found at {} (run PDM once first, or pass --data-dir)",
+                db.display()
+            )));
+        }
+        let opts = SqliteConnectOptions::new().filename(&db).read_only(true);
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .map_err(|err| CliError::Runtime(format!("could not open database: {err}")))
+    }
+}
+
+fn pdm_pid(ctx: &Ctx) -> Option<i32> {
+    let text = std::fs::read_to_string(ctx.pid_file()).ok()?;
+    text.trim().parse::<i32>().ok()
+}
+
+fn pid_alive(pid: i32) -> bool {
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output();
+        match out {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()),
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+}
+
+fn pdm_running_pid(ctx: &Ctx) -> Option<i32> {
+    pdm_pid(ctx).filter(|pid| pid_alive(*pid))
+}
+
+// ------------------------------------------------------------------- rows
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+struct Row {
+    id: String,
+    url: String,
+    final_url: Option<String>,
+    file_name: String,
+    destination: String,
+    category: Option<String>,
+    total_bytes: Option<i64>,
+    downloaded_bytes: i64,
+    status: String,
+    error: Option<String>,
+    created_at: String,
+    connections: i64,
+}
+
+const ROW_SELECT: &str = "SELECT d.id, d.url, d.final_url, d.file_name, d.destination, \
+     c.name AS category, d.total_bytes, d.downloaded_bytes, d.status, d.error, \
+     d.created_at, d.connections \
+     FROM downloads d LEFT JOIN categories c ON c.id = d.category_id";
+
+async fn fetch_rows(pool: &SqlitePool) -> CliResult<Vec<Row>> {
+    sqlx::query_as::<_, Row>(&format!("{ROW_SELECT} ORDER BY d.created_at DESC"))
+        .fetch_all(pool)
+        .await
+        .map_err(|err| CliError::Runtime(format!("could not read downloads: {err}")))
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+struct HistoryRow {
+    file_name: String,
+    url: String,
+    destination: String,
+    total_bytes: Option<i64>,
+    status: String,
+    occurred_at: String,
+}
+
+async fn fetch_settings(pool: &SqlitePool) -> CliResult<BTreeMap<String, String>> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT key, value FROM settings ORDER BY key")
+            .fetch_all(pool)
+            .await
+            .map_err(|err| CliError::Runtime(format!("could not read settings: {err}")))?;
+    Ok(rows.into_iter().collect())
+}
+
+// ------------------------------------------------------------------- format
+
+fn fmt_bytes(value: i64) -> String {
+    if value < 0 {
+        return "—".to_string();
+    }
+    const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
+    let mut v = value as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{value} B")
+    } else if v >= 100.0 {
+        format!("{v:.0} {}", UNITS[i])
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+fn fmt_size(total: Option<i64>) -> String {
+    match total {
+        Some(v) if v >= 0 => fmt_bytes(v),
+        _ => "—".to_string(),
+    }
+}
+
+fn truncate(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0usize;
+    for ch in text.chars() {
+        if count >= width.saturating_sub(1) && width > 0 {
+            out.push('…');
+            return out;
+        }
+        out.push(ch);
+        count += 1;
+    }
+    out
+}
+
+fn pad(text: &str, width: usize) -> String {
+    let text = truncate(text, width);
+    let len = text.chars().count();
+    if len < width {
+        format!("{text}{}", " ".repeat(width - len))
+    } else {
+        text
+    }
+}
+
+/// (filled cells, empty cells, percent label) for the row's bar.
+/// Kept as plain parts so column padding never counts ANSI escapes.
+fn progress_parts(row: &Row) -> (usize, usize, String) {
+    let frac = match row.total_bytes {
+        Some(total) if total > 0 => (row.downloaded_bytes as f64 / total as f64).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    let cells = 14usize;
+    let filled = (frac * cells as f64).round() as usize;
+    let pct_text = match row.total_bytes {
+        Some(total) if total > 0 => format!("{}%", (frac * 100.0).round() as i64),
+        _ => "—".to_string(),
+    };
+    (filled, cells.saturating_sub(filled), pct_text)
+}
+
+fn progress_cell(paint: &Paint, row: &Row) -> String {
+    let (filled, empty, pct) = progress_parts(row);
+    let filled_s = "█".repeat(filled);
+    let bar = match row.status.as_str() {
+        "completed" => paint.green(&filled_s),
+        "failed" => paint.red(&filled_s),
+        "paused" | "canceled" | "connecting" => paint.yellow(&filled_s),
+        _ => paint.blue(&filled_s),
+    };
+    let rest = format!("{} {}", "░".repeat(empty), pct);
+    format!(
+        "{}{}",
+        bar,
+        paint.dim(&pad(&rest, 24usize.saturating_sub(filled)))
+    )
+}
+
+// ------------------------------------------------------------------- queue
+
+async fn run_command(
+    ctx: &Ctx,
+    action: &str,
+    extra: serde_json::Value,
+) -> CliResult<serde_json::Value> {
+    if pdm_running_pid(ctx).is_none() {
+        return Err(CliError::Runtime(
+            "PDM is not running. Start PDM first (add/list/status work offline; \
+             control commands need the app)."
+                .to_string(),
+        ));
+    }
+    let commands_dir = ctx.commands_dir();
+    let results_dir = ctx.results_dir();
+    tokio::fs::create_dir_all(&commands_dir)
+        .await
+        .map_err(|err| {
+            CliError::Runtime(format!(
+                "could not create {}: {err}",
+                commands_dir.display()
+            ))
+        })?;
+    tokio::fs::create_dir_all(&results_dir)
+        .await
+        .map_err(|err| {
+            CliError::Runtime(format!("could not create {}: {err}", results_dir.display()))
+        })?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut payload = serde_json::json!({ "id": id, "action": action });
+    if let (Some(dst), Some(src)) = (payload.as_object_mut(), extra.as_object()) {
+        for (k, v) in src {
+            dst.insert(k.clone(), v.clone());
+        }
+    }
+    let tmp_path = commands_dir.join(format!(".{id}.tmp"));
+    let cmd_path = commands_dir.join(format!("{id}.json"));
+    tokio::fs::write(&tmp_path, payload.to_string())
+        .await
+        .map_err(|err| CliError::Runtime(format!("could not write command: {err}")))?;
+    tokio::fs::rename(&tmp_path, &cmd_path)
+        .await
+        .map_err(|err| CliError::Runtime(format!("could not queue command: {err}")))?;
+    let result_path = results_dir.join(format!("{id}.result.json"));
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Ok(text) = tokio::fs::read_to_string(&result_path).await {
+            let _ = tokio::fs::remove_file(&result_path).await;
+            let value: serde_json::Value = serde_json::from_str(&text)
+                .map_err(|_| CliError::Runtime("PDM returned an unreadable result".into()))?;
+            if value.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                return Ok(value);
+            }
+            let msg = value
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("command failed")
+                .to_string();
+            return Err(CliError::Runtime(msg));
+        }
+        if std::time::Instant::now() > deadline {
+            if cmd_path.is_file() {
+                return Err(CliError::Runtime(
+                    "PDM is running but did not pick up the command (older build \
+                     without CLI support?)"
+                        .to_string(),
+                ));
+            }
+            return Err(CliError::Runtime(
+                "PDM did not respond within 8s".to_string(),
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+async fn resolve_ids(_ctx: &Ctx, pool: &SqlitePool, args: &[String]) -> CliResult<Vec<String>> {
+    let rows = fetch_rows(pool).await?;
+    let mut out: Vec<String> = Vec::new();
+    for arg in args {
+        let matches: Vec<&Row> = rows
+            .iter()
+            .filter(|r| r.id.starts_with(arg.as_str()))
+            .collect();
+        match matches.len() {
+            0 => {
+                return Err(CliError::Runtime(format!(
+                    "no download matches '{arg}' (try: pdm-cli list)"
+                )))
+            }
+            1 => {
+                if !out.contains(&matches[0].id) {
+                    out.push(matches[0].id.clone());
+                }
+            }
+            n => {
+                let names: Vec<String> = matches
+                    .iter()
+                    .take(5)
+                    .map(|r| format!("{} ({})", r.id[..8].to_string(), r.file_name))
+                    .collect();
+                return Err(CliError::Runtime(format!(
+                    "ambiguous id '{arg}' matches {n} downloads: {}",
+                    names.join(", ")
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------- add
+
+fn sanitize_file_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let clean = clean.trim().trim_end_matches('.');
+    if clean.is_empty() {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        format!("download-{secs}")
+    } else {
+        clean.to_string()
+    }
+}
+
+fn derive_file_name(raw_url: &str) -> String {
+    if let Ok(parsed) = url::Url::parse(raw_url) {
+        if let Some(last) = parsed.path_segments().and_then(|mut s| s.next_back()) {
+            if !last.is_empty() {
+                return last.to_string();
+            }
+        }
+    }
+    "download".to_string()
+}
+
+async fn write_inbox(ctx: &Ctx, payload: &serde_json::Value) -> CliResult<PathBuf> {
+    let inbox = ctx.inbox_dir();
+    tokio::fs::create_dir_all(&inbox)
+        .await
+        .map_err(|err| CliError::Runtime(format!("could not create {}: {err}", inbox.display())))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let tmp = inbox.join(format!(".agent-{id}.tmp"));
+    let target = inbox.join(format!("{id}.json"));
+    tokio::fs::write(&tmp, payload.to_string())
+        .await
+        .map_err(|err| CliError::Runtime(format!("could not write capture file: {err}")))?;
+    tokio::fs::rename(&tmp, &target)
+        .await
+        .map_err(|err| CliError::Runtime(format!("could not queue capture: {err}")))?;
+    Ok(target)
+}
+
+// ------------------------------------------------------------------- commands
+
+fn flag_value(args: &[String], name: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
+}
+
+fn has_flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+fn positionals(args: &[String], skip_values: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if skip_values.contains(&arg.as_str()) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--") {
+            i += 1;
+            continue;
+        }
+        out.push(arg.clone());
+        i += 1;
+    }
+    out
+}
+
+async fn cmd_add(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let filename = flag_value(args, "--filename");
+    let referer = flag_value(args, "--referer");
+    let cookies = flag_value(args, "--cookies");
+    let dry_run = has_flag(args, "--dry-run");
+    let wait = has_flag(args, "--wait");
+    let urls = positionals(args, &["--filename", "--referer", "--cookies"]);
+    if urls.is_empty() {
+        return Err(usage("add needs at least one URL"));
+    }
+    let mut written: Vec<PathBuf> = Vec::new();
+    for raw_url in &urls {
+        let parsed =
+            url::Url::parse(raw_url).map_err(|_| usage(format!("invalid URL: {raw_url}")))?;
+        if parsed.scheme() != "http" && parsed.scheme() != "https" {
+            return Err(usage(format!(
+                "only http/https URLs are supported: {raw_url}"
+            )));
+        }
+        let derived = if urls.len() == 1 {
+            filename
+                .clone()
+                .unwrap_or_else(|| derive_file_name(raw_url))
+        } else {
+            derive_file_name(raw_url)
+        };
+        let name = sanitize_file_name(&derived);
+        let mut payload = serde_json::json!({ "url": raw_url, "filename": name });
+        if let Some(r) = &referer {
+            payload["referer"] = serde_json::Value::String(r.clone());
+        }
+        if let Some(c) = &cookies {
+            payload["cookies"] = serde_json::Value::String(c.clone());
+        }
+        if dry_run {
+            println!(
+                "{} {} {}",
+                ctx.paint.yellow("[dry-run]"),
+                ctx.paint.cyan(&name),
+                ctx.paint.dim(&payload.to_string())
+            );
+        } else {
+            let path = write_inbox(ctx, &payload).await?;
+            written.push(path);
+            println!(
+                "{} {} {}",
+                ctx.paint.green("queued:"),
+                ctx.paint.bold(&name),
+                ctx.paint.dim(&raw_url)
+            );
+        }
+    }
+    if dry_run {
+        return Ok(());
+    }
+    match pdm_running_pid(ctx) {
+        Some(pid) => {
+            println!(
+                "{}",
+                ctx.paint.dim(&format!(
+                    "PDM running (pid {pid}) — imports land within ~2s."
+                ))
+            );
+            if wait {
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                loop {
+                    let remaining = written.iter().filter(|p| p.exists()).count();
+                    if remaining == 0 {
+                        println!("{}", ctx.paint.green("✓ imported by PDM"));
+                        break;
+                    }
+                    if std::time::Instant::now() > deadline {
+                        println!("{} (still queued after 10s)", ctx.paint.yellow("… waiting"));
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                }
+            }
+        }
+        None => println!(
+            "{}",
+            ctx.paint
+                .yellow("PDM is not running — files wait in the inbox and import on next launch.")
+        ),
+    }
+    Ok(())
+}
+
+async fn cmd_list(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let pool = ctx.pool().await?;
+    let mut rows = fetch_rows(&pool).await?;
+    if let Some(status) = flag_value(args, "--status") {
+        rows.retain(|r| r.status == status);
+    }
+    if let Some(search) = flag_value(args, "--search") {
+        let needle = search.to_lowercase();
+        rows.retain(|r| {
+            r.file_name.to_lowercase().contains(&needle) || r.url.to_lowercase().contains(&needle)
+        });
+    }
+    if let Some(limit_s) = flag_value(args, "--limit") {
+        let limit: usize = limit_s
+            .parse()
+            .map_err(|_| usage("--limit needs a number"))?;
+        rows.truncate(limit);
+    }
+    if ctx.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_string())
+        );
+        return Ok(());
+    }
+    if rows.is_empty() {
+        println!("{}", ctx.paint.yellow("No downloads found."));
+        return Ok(());
+    }
+    let p = &ctx.paint;
+    println!(
+        "{}  {} {} {} {} {}",
+        p.cyan(&p.bold(&pad("ID", 8))),
+        p.cyan(&p.bold(&pad("Name", 36))),
+        p.cyan(&p.bold(&pad("Status", 12))),
+        p.cyan(&p.bold(&pad("Progress", 24))),
+        p.cyan(&p.bold(&pad("Size", 10))),
+        p.cyan(&p.bold("Speed"))
+    );
+    for row in &rows {
+        println!(
+            "{}  {} {} {} {} {}",
+            p.cyan(&pad(&row.id[..8.min(row.id.len())], 8)),
+            pad(&row.file_name, 36),
+            p.status_padded(&row.status, 12),
+            progress_cell(p, row),
+            p.dim(&pad(&fmt_size(row.total_bytes), 10)),
+            p.dim("—") // live speed exists only in the running app (see `status` in GUI)
+        );
+        if row.status == "failed" {
+            if let Some(err) = &row.error {
+                println!("{}  {}", p.dim("↳"), p.red(&truncate(err, 90)));
+            }
+        }
+    }
+    println!("{}", p.dim(&format!("{} download(s) shown", rows.len())));
+    Ok(())
+}
+
+async fn cmd_status(ctx: &Ctx) -> CliResult<()> {
+    let pool = ctx.pool().await?;
+    let rows = fetch_rows(&pool).await?;
+    let settings = fetch_settings(&pool).await?;
+    let get = |k: &str, d: &str| settings.get(k).cloned().unwrap_or_else(|| d.to_string());
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut downloaded_total: i64 = 0;
+    for r in &rows {
+        *counts.entry(r.status.clone()).or_default() += 1;
+        downloaded_total += r.downloaded_bytes.max(0);
+    }
+    let running = pdm_running_pid(ctx);
+    let limit = match settings.get("global_speed_limit") {
+        Some(v) if v.chars().any(|c| c.is_ascii_digit()) && v != "0" && !v.is_empty() => {
+            format!("{} B/s", v)
+        }
+        _ => "unlimited".to_string(),
+    };
+    if ctx.json {
+        let value = serde_json::json!({
+            "running": running.is_some(),
+            "pid": running,
+            "total": rows.len(),
+            "counts": counts,
+            "downloaded_bytes": downloaded_total,
+            "settings": {
+                "max_concurrent": get("max_concurrent", "3"),
+                "max_connections": get("max_connections", "32"),
+                "max_total_connections": get("max_total_connections", "64"),
+                "global_speed_limit": limit,
+            },
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&value).unwrap_or_default()
+        );
+        return Ok(());
+    }
+    let p = &ctx.paint;
+    match running {
+        Some(pid) => println!("{} PDM running (pid {})", p.green("●"), pid),
+        None => println!("{} PDM not running", p.red("●")),
+    }
+    let parts: Vec<String> = [
+        "downloading",
+        "connecting",
+        "queued",
+        "paused",
+        "completed",
+        "failed",
+        "canceled",
+    ]
+    .iter()
+    .filter_map(|s| counts.get(*s).map(|n| format!("{} {}", n, p.status(s))))
+    .collect();
+    println!(
+        "{} {} {}",
+        p.bold(&format!("{} total", rows.len())),
+        p.dim("·"),
+        parts.join(&p.dim(" · "))
+    );
+    println!(
+        "{} {} · {} {}",
+        p.dim("Downloaded:"),
+        p.bold(&fmt_bytes(downloaded_total)),
+        p.dim("Limit:"),
+        p.cyan(&limit)
+    );
+    println!(
+        "{} {} concurrent · {} conn/file · {} total budget",
+        p.dim("Queue:"),
+        p.cyan(&get("max_concurrent", "3")),
+        p.cyan(&get("max_connections", "32")),
+        p.cyan(&get("max_total_connections", "64"))
+    );
+    Ok(())
+}
+
+async fn cmd_control(ctx: &Ctx, action: &str, args: &[String]) -> CliResult<()> {
+    let pool = ctx.pool().await?;
+    let positional = positionals(args, &[]);
+    if positional.len() == 1 && positional[0] == "all" && action != "cancel" {
+        let (cmd_action, label) = match action {
+            "pause" => ("pause_all", "Paused all downloads"),
+            "resume" => ("resume_all", "Resumed all paused downloads"),
+            _ => (action, ""),
+        };
+        run_command(ctx, cmd_action, serde_json::json!({})).await?;
+        println!("{}", ctx.paint.green(label));
+        return Ok(());
+    }
+    if positional.len() == 1 && positional[0] == "all" && action == "cancel" {
+        let rows = fetch_rows(&pool).await?;
+        let ids: Vec<String> = rows
+            .iter()
+            .filter(|r| matches!(r.status.as_str(), "downloading" | "connecting" | "queued"))
+            .map(|r| r.id.clone())
+            .collect();
+        if ids.is_empty() {
+            println!("{}", ctx.paint.yellow("Nothing to cancel."));
+            return Ok(());
+        }
+        run_command(ctx, "cancel", serde_json::json!({ "ids": ids })).await?;
+        println!(
+            "{}",
+            ctx.paint.green("Cancelled all active/queued downloads")
+        );
+        return Ok(());
+    }
+    if positional.is_empty() {
+        return Err(usage(format!(
+            "{action} needs an id (prefix ok), several ids, or 'all'"
+        )));
+    }
+    let ids = resolve_ids(ctx, &pool, &positional).await?;
+    let count = ids.len();
+    let mut extra = serde_json::json!({ "ids": ids });
+    if action == "remove" {
+        extra["delete_files"] = serde_json::Value::Bool(has_flag(args, "--delete-files"));
+    }
+    run_command(ctx, action, extra).await?;
+    let verb = match action {
+        "pause" => "Paused",
+        "resume" => "Resumed",
+        "cancel" => "Cancelled",
+        "remove" => "Removed",
+        _ => action,
+    };
+    println!("{} {} download(s)", ctx.paint.green(verb), count);
+    Ok(())
+}
+
+async fn cmd_open_reveal(ctx: &Ctx, action: &str, args: &[String]) -> CliResult<()> {
+    let pool = ctx.pool().await?;
+    let positional = positionals(args, &[]);
+    if positional.len() != 1 {
+        return Err(usage(format!("{action} needs exactly one id")));
+    }
+    let ids = resolve_ids(ctx, &pool, &positional).await?;
+    run_command(ctx, action, serde_json::json!({ "ids": ids })).await?;
+    println!(
+        "{}",
+        ctx.paint.green(if action == "open_file" {
+            "Opened file"
+        } else {
+            "Revealed in folder"
+        })
+    );
+    Ok(())
+}
+
+async fn cmd_settings(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let pool = ctx.pool().await?;
+    if args.first().map(|s| s.as_str()) == Some("set") {
+        let pairs: Vec<String> = args[1..].to_vec();
+        if pairs.is_empty() {
+            return Err(usage("settings set needs at least one key=value pair"));
+        }
+        let mut map = serde_json::Map::new();
+        for pair in &pairs {
+            let (key, value) = pair
+                .split_once('=')
+                .ok_or_else(|| usage(format!("expected key=value, got '{pair}'")))?;
+            if key.trim().is_empty() {
+                return Err(usage(format!("empty key in '{pair}'")));
+            }
+            map.insert(
+                key.trim().to_string(),
+                serde_json::Value::String(value.trim().to_string()),
+            );
+        }
+        run_command(ctx, "save_settings", serde_json::json!({ "settings": map })).await?;
+        for (k, v) in &map {
+            println!(
+                "{} {} = {}",
+                ctx.paint.green("✓"),
+                ctx.paint.cyan(k),
+                v.as_str().unwrap_or("")
+            );
+        }
+        return Ok(());
+    }
+    if !args.is_empty() {
+        return Err(usage("usage: pdm-cli settings [set key=value ...]"));
+    }
+    let settings = fetch_settings(&pool).await?;
+    if ctx.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&settings).unwrap_or_else(|_| "{}".to_string())
+        );
+        return Ok(());
+    }
+    if settings.is_empty() {
+        println!(
+            "{}",
+            ctx.paint
+                .yellow("No settings stored yet (PDM defaults apply).")
+        );
+        return Ok(());
+    }
+    for (key, value) in &settings {
+        println!("{} {}", ctx.paint.cyan(&pad(key, 28)), value);
+    }
+    Ok(())
+}
+
+async fn cmd_history(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let pool = ctx.pool().await?;
+    let limit: i64 = flag_value(args, "--limit")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    let rows: Vec<HistoryRow> = sqlx::query_as(
+        "SELECT file_name, url, destination, total_bytes, status, occurred_at \
+         FROM download_history ORDER BY occurred_at DESC, id DESC LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(&pool)
+    .await
+    .map_err(|err| CliError::Runtime(format!("could not read history: {err}")))?;
+    if ctx.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_string())
+        );
+        return Ok(());
+    }
+    if rows.is_empty() {
+        println!("{}", ctx.paint.yellow("No history yet."));
+        return Ok(());
+    }
+    for r in &rows {
+        println!(
+            "{} {} {} {}",
+            ctx.paint.dim(&r.occurred_at),
+            ctx.paint.status(&r.status),
+            pad(&r.file_name, 36),
+            ctx.paint.dim(&fmt_size(r.total_bytes))
+        );
+    }
+    Ok(())
+}
+
+async fn cmd_quit(ctx: &Ctx) -> CliResult<()> {
+    run_command(ctx, "exit", serde_json::json!({})).await?;
+    println!("{}", ctx.paint.green("PDM is shutting down…"));
+    Ok(())
+}
+
+fn print_help(paint: &Paint) {
+    let c = |s: &str| paint.cyan(s);
+    let b = |s: &str| paint.bold(s);
+    println!(
+        "{}",
+        b("pdm-cli") + &paint.dim(" — full control of PDM from the terminal")
+    );
+    println!();
+    println!("{}", c("USAGE"));
+    println!("  pdm-cli [global flags] <command> [args]");
+    println!();
+    println!("{}", c("COMMANDS"));
+    println!("  {}            Queue URL(s) in PDM (inbox). Flags: --filename, --referer, --cookies, --dry-run, --wait", b("add <url>…"));
+    println!(
+        "  {}       List downloads. Flags: --status <s>, --search <text>, --limit <n>",
+        b("list")
+    );
+    println!(
+        "  {}          Summary: counts, downloaded bytes, queue, PDM running?",
+        b("status")
+    );
+    println!(
+        "  {}       Pause by id prefix (or 'all')",
+        b("pause <id…|all>")
+    );
+    println!(
+        "  {}      Resume by id prefix (or 'all')",
+        b("resume <id…|all>")
+    );
+    println!(
+        "  {}      Cancel by id prefix (or 'all' for active/queued)",
+        b("cancel <id…|all>")
+    );
+    println!(
+        "  {}   Remove by id prefix. Flag: --delete-files",
+        b("remove <id…>")
+    );
+    println!("  {}    Open the completed file for <id>", b("open <id>"));
+    println!("  {}  Reveal <id> in the file manager", b("reveal <id>"));
+    println!(
+        "  {}            Show settings, or: settings set key=value …",
+        b("settings")
+    );
+    println!(
+        "  {}      Recent download history. Flag: --limit <n>",
+        b("history")
+    );
+    println!("  {}            Ask PDM to shut down cleanly", b("quit"));
+    println!("  {}           This help", b("help"));
+    println!();
+    println!("{}", c("GLOBAL FLAGS"));
+    println!(
+        "  {}   Machine-readable JSON output (list/status/history/settings)",
+        b("--json")
+    );
+    println!(
+        "  {}        Disable colors (also honors NO_COLOR)",
+        b("--no-color")
+    );
+    println!("  {}  Use a different PDM data dir", b("--data-dir <path>"));
+    println!();
+    println!("{}", c("EXAMPLES"));
+    println!("  pdm-cli add https://example.com/big.iso --wait");
+    println!("  pdm-cli list --status downloading");
+    println!("  pdm-cli pause a1b2c3");
+    println!("  pdm-cli resume all");
+    println!("  pdm-cli settings set max_concurrent=4 theme=dark");
+    println!("  pdm-cli status --json");
+}
+
+// ------------------------------------------------------------------- main
+
+async fn run() -> CliResult<()> {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let mut json = false;
+    let mut no_color = false;
+    let mut data_dir_override: Option<String> = None;
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < raw.len() {
+        match raw[i].as_str() {
+            "--json" => json = true,
+            "--no-color" => no_color = true,
+            "--data-dir" => {
+                if i + 1 >= raw.len() {
+                    return Err(usage("--data-dir needs a path"));
+                }
+                data_dir_override = Some(raw[i + 1].clone());
+                i += 2;
+                continue;
+            }
+            other => rest.push(other.to_string()),
+        }
+        i += 1;
+    }
+    let color_enabled = !no_color
+        && !json
+        && std::env::var_os("NO_COLOR").is_none()
+        && std::io::stdout().is_terminal();
+    let paint = Paint {
+        enabled: color_enabled,
+    };
+    let ctx = Ctx {
+        paint,
+        json,
+        data_dir: resolve_data_dir(data_dir_override.as_deref())?,
+    };
+    let Some(command) = rest.first() else {
+        print_help(&paint);
+        return Err(usage("no command given"));
+    };
+    let args: Vec<String> = rest[1..].to_vec();
+    match command.as_str() {
+        "help" | "-h" | "--help" => {
+            print_help(&paint);
+            Ok(())
+        }
+        "add" => cmd_add(&ctx, &args).await,
+        "list" | "ls" => cmd_list(&ctx, &args).await,
+        "status" => cmd_status(&ctx).await,
+        "pause" => cmd_control(&ctx, "pause", &args).await,
+        "resume" => cmd_control(&ctx, "resume", &args).await,
+        "cancel" => cmd_control(&ctx, "cancel", &args).await,
+        "remove" => cmd_control(&ctx, "remove", &args).await,
+        "open" => cmd_open_reveal(&ctx, "open_file", &args).await,
+        "reveal" => cmd_open_reveal(&ctx, "reveal", &args).await,
+        "settings" => cmd_settings(&ctx, &args).await,
+        "history" => cmd_history(&ctx, &args).await,
+        "quit" | "exit" => cmd_quit(&ctx).await,
+        "version" | "-V" | "--version" => {
+            println!("pdm-cli {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "{}",
+                ctx.paint
+                    .dim(&format!("data dir: {}", ctx.data_dir.display()))
+            );
+            match pdm_running_pid(&ctx) {
+                Some(pid) => println!("{} PDM running (pid {})", ctx.paint.green("●"), pid),
+                None => println!("{} PDM not running", ctx.paint.red("●")),
+            }
+            Ok(())
+        }
+        other => Err(usage(format!(
+            "unknown command '{other}' — try: pdm-cli help"
+        ))),
+    }
+}
+
+fn error_label(code: &str) -> String {
+    let colored = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    if colored {
+        format!("\u{1b}[{code}merror:\u{1b}[0m")
+    } else {
+        "error:".to_string()
+    }
+}
+
+#[tokio::main(flavor = "multi_thread")]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::from(0),
+        Err(CliError::Usage(msg)) => {
+            eprintln!("{} {msg}", error_label("1;33"));
+            ExitCode::from(2)
+        }
+        Err(CliError::Runtime(msg)) => {
+            eprintln!("{} {msg}", error_label("1;31"));
+            ExitCode::from(1)
+        }
+    }
+}

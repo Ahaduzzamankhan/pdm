@@ -5696,6 +5696,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdm-cli"
+version = "0.2.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "pdm-core"
 version = "0.2.3"
 dependencies = [

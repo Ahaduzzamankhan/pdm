@@ -2,6 +2,7 @@
 members = [
     "crates/download-engine",
     "crates/pdm-app",
+    "crates/pdm-cli",
     "crates/pdm-core",
     "crates/pdm-network",
     "crates/pdm-protocol",
