@@ -455,7 +455,18 @@ impl PdmApp {
                     .child(sort_row),
             );
 
-        // Column captions
+        // Column captions (Name grows 2.5x via style refinement; the fluent
+        // flex_grow() setter is zero-arg in GPUI).
+        let mut name_caption = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(palette.faint)
+            .child("Name");
+        name_caption.style().flex_grow = Some(2.5);
+
         row.child(
             div()
                 .flex()
@@ -494,17 +505,7 @@ impl PdmApp {
                             }
                         })),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .flex_grow(2.5)
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint)
-                        .child("Name"),
-                )
+                .child(name_caption)
                 .child(
                     div()
                         .w(px(118.0))

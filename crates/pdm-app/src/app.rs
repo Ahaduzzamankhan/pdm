@@ -2264,6 +2264,25 @@ impl PdmApp {
                 .into_any_element()
         };
 
+        // Name column: grow 2.5 (GPUI's fluent flex_grow() is zero-arg, so
+        // set the refinement directly after building the cell).
+        let mut name_cell = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_0()
+            .child(
+                div()
+                    .truncate()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.text)
+                    .child(item.file_name.clone()),
+            )
+            .child(meta);
+        name_cell.style().flex_grow = Some(2.5);
+
         div()
             .id(SharedString::from(format!("row-{}", item.id)))
             .flex()
@@ -2329,24 +2348,7 @@ impl PdmApp {
                         px(20.0),
                     ))
             })
-            .child(
-                div()
-                    .flex_1()
-                    .flex_grow(2.5)
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.text)
-                            .child(item.file_name.clone()),
-                    )
-                    .child(meta),
-            )
+            .child(name_cell)
             .child(
                 div()
                     .w(px(118.0))
