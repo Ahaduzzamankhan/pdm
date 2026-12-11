@@ -684,6 +684,7 @@ impl Element for TextElement {
 
 /// Styled wrapper around an `InputState` entity: border, background,
 /// fixed height, optional clear (×) button.
+#[derive(IntoElement)]
 pub struct Input {
     entity: Entity<InputState>,
     height: Option<Pixels>,

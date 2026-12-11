@@ -29,6 +29,7 @@ type ClickHandler = Arc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 /// A button element. Build fluently:
 /// `Button::new("id").primary().small().icon(IconName::Plus).label("Add")
 /// .on_click(cx.listener(|this, _, _, cx| ...))`
+#[derive(IntoElement)]
 pub struct Button {
     id: ElementId,
     label: Option<SharedString>,

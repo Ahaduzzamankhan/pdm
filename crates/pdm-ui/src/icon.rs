@@ -133,6 +133,7 @@ impl IconName {
 }
 
 /// Tintable SVG icon element.
+#[derive(IntoElement)]
 pub struct Icon {
     icon: IconName,
     color: Hsla,
