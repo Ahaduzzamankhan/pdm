@@ -95,15 +95,18 @@ jobs:
           mkdir -p dist-assets
           version="${{ steps.version.outputs.version }}"
           suffix="${{ matrix.asset_suffix }}"
-          if [ "$suffix" = "windows-x86_64" ]; then
-            cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
-            cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host.exe"
-          else
-            cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
-            chmod +x "dist-assets/pdm-$version-$suffix"
-            cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host"
-            chmod +x "dist-assets/pdm-native-host"
-          fi
+          case "$suffix" in
+            windows-*)
+              cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
+              cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host-$suffix.exe"
+              ;;
+            *)
+              cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
+              chmod +x "dist-assets/pdm-$version-$suffix"
+              cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host-$suffix"
+              chmod +x "dist-assets/pdm-native-host-$suffix"
+              ;;
+          esac
       - name: Package Debian installer
         if: runner.os == 'Linux'
         shell: bash
@@ -392,7 +395,7 @@ jobs:
           chmod +x tools/linuxdeploy-x86_64.AppImage tools/linuxdeploy-plugin-appimage-x86_64.AppImage
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
           cp "artifacts/pdm-$version-linux-x86_64" AppDir/usr/bin/pdm
-          cp artifacts/pdm-native-host AppDir/usr/bin/pdm-native-host
+          cp artifacts/pdm-native-host-linux-x86_64 AppDir/usr/bin/pdm-native-host
           chmod +x AppDir/usr/bin/pdm AppDir/usr/bin/pdm-native-host
           cp installer/pdm.desktop AppDir/usr/share/applications/pdm.desktop
           cp crates/pdm-app/assets/icons/icon.png AppDir/usr/share/icons/hicolor/512x512/apps/pdm.png
@@ -435,7 +438,7 @@ jobs:
           app="universal/PDM.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           lipo -create "artifacts/arm64/pdm-$version-macos-aarch64" "artifacts/x86_64/pdm-$version-macos-x86_64" -output "$app/Contents/MacOS/pdm"
-          lipo -create artifacts/arm64/pdm-native-host artifacts/x86_64/pdm-native-host -output "$app/Contents/MacOS/pdm-native-host"
+          lipo -create artifacts/arm64/pdm-native-host-macos-aarch64 artifacts/x86_64/pdm-native-host-macos-x86_64 -output "$app/Contents/MacOS/pdm-native-host"
           chmod +x "$app/Contents/MacOS"/*
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
