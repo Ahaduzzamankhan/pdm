@@ -80,6 +80,7 @@ pub struct InputState {
     marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
+    scroll_offset: Pixels,
     is_selecting: bool,
 }
 
@@ -94,6 +95,7 @@ impl InputState {
             marked_range: None,
             last_layout: None,
             last_bounds: None,
+            scroll_offset: px(0.0),
             is_selecting: false,
         }
     }
@@ -512,6 +514,7 @@ struct PrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    scroll_offset: Pixels,
 }
 
 impl IntoElement for TextElement {
@@ -579,7 +582,11 @@ impl Element for TextElement {
             underline: None,
             strikethrough: None,
         };
-        let runs = if let Some(marked_range) = input.marked_range.as_ref() {
+        let marked = input
+            .marked_range
+            .as_ref()
+            .filter(|r| r.start <= r.end && r.end <= display_text.len());
+        let runs = if let Some(marked_range) = marked {
             vec![
                 TextRun {
                     len: marked_range.start,
@@ -612,12 +619,22 @@ impl Element for TextElement {
             .shape_line(display_text, font_size, &runs, None);
 
         let cursor_pos = line.x_for_index(cursor);
+        // Horizontal scroll: keep the cursor visible inside the box.
+        let width = bounds.right() - bounds.left();
+        let mut scroll_offset = input.scroll_offset;
+        if cursor_pos < scroll_offset {
+            scroll_offset = cursor_pos;
+        } else if cursor_pos > scroll_offset + width {
+            scroll_offset = cursor_pos - width;
+        }
+        let max_offset = (line.width() - width).max(px(0.0));
+        scroll_offset = scroll_offset.min(max_offset).max(px(0.0));
         let (selection, cursor) = if selected_range.is_empty() {
             (
                 None,
                 Some(fill(
                     Bounds::new(
-                        point(bounds.left() + cursor_pos, bounds.top()),
+                        point(bounds.left() + cursor_pos - scroll_offset, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
                     theme.primary,
@@ -630,11 +647,11 @@ impl Element for TextElement {
                 Some(fill(
                     Bounds::from_corners(
                         point(
-                            bounds.left() + line.x_for_index(selected_range.start),
+                            bounds.left() + line.x_for_index(selected_range.start) - scroll_offset,
                             bounds.top(),
                         ),
                         point(
-                            bounds.left() + line.x_for_index(selected_range.end),
+                            bounds.left() + line.x_for_index(selected_range.end) - scroll_offset,
                             bounds.bottom(),
                         ),
                     ),
@@ -647,6 +664,7 @@ impl Element for TextElement {
             line: Some(line),
             cursor,
             selection,
+            scroll_offset,
         }
     }
 
@@ -670,8 +688,14 @@ impl Element for TextElement {
             window.paint_quad(selection)
         }
         let line = prepaint.line.take().unwrap();
-        line.paint(bounds.origin, window.line_height(), window, cx)
-            .unwrap();
+        let scroll_offset = prepaint.scroll_offset;
+        line.paint(
+            bounds.origin - point(scroll_offset, px(0.0)),
+            window.line_height(),
+            window,
+            cx,
+        )
+        .unwrap();
 
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()
@@ -682,6 +706,7 @@ impl Element for TextElement {
         self.input.update(cx, |input, _cx| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
+            input.scroll_offset = scroll_offset;
         });
     }
 }
@@ -741,6 +766,7 @@ impl RenderOnce for Input {
             .flex()
             .flex_row()
             .items_center()
+            .overflow_hidden()
             .gap_1()
             .w_full()
             .h(self.height.unwrap_or(px(32.0)))

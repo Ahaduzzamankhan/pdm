@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use download_engine::{EngineEvent, EnginePhase};
 use gpui::prelude::*;
 use gpui::*;
+use pdm_tray::TrayMenuItem as MenuItem;
 use pdm_ui::{Button, IconName as AssetIcon, Input, InputEvent, InputState};
-use tray_icon::menu::MenuItem;
 
 use crate::format;
 use crate::models::{
@@ -243,6 +243,7 @@ pub struct PdmApp {
     logged_first_render: bool,
     tray_stats_item: Option<MenuItem>,
     tray_stats_last: String,
+    close_to_tray: bool,
     context_menu: Option<(String, Point<Pixels>)>,
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
@@ -317,6 +318,7 @@ impl PdmApp {
         cmd_tx: Sender<Command>,
         events_rx: Receiver<UiEvent>,
         tray_stats_item: Option<MenuItem>,
+        close_to_tray: bool,
         initial_theme: Option<String>,
     ) -> Self {
         let search_input = make_input(window, cx, "Search downloads…", "");
@@ -427,6 +429,7 @@ impl PdmApp {
             logged_first_render: false,
             tray_stats_item,
             tray_stats_last: String::new(),
+            close_to_tray,
             context_menu: None,
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
@@ -436,6 +439,16 @@ impl PdmApp {
             speed_history_id: None,
             speed_tick: 0,
         };
+
+        // Closing the window minimizes to the tray (downloads keep
+        // running in the background); only the tray Quit item exits the
+        // app. Without a tray, default close behavior (quit) is kept.
+        if close_to_tray {
+            window.on_window_should_close(cx, move |window, _cx| {
+                window.minimize_window();
+                false
+            });
+        }
 
         // Search field: mirror text into view state on every change.
         let search_sub = cx.subscribe(&search_input, |this: &mut Self, input, event, cx| {

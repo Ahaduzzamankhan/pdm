@@ -4452,6 +4452,7 @@ dependencies = [
  "futures-util",
  "gpui",
  "image",
+ "pdm-tray",
  "pdm-ui",
  "pollster 0.4.0",
  "reqwest",
@@ -4467,10 +4468,17 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "tray-icon",
  "url",
  "uuid",
  "winresource",
+]
+
+[[package]]
+name = "pdm-tray"
+version = "0.2.1"
+dependencies = [
+ "tracing",
+ "tray-icon",
 ]
 
 [[package]]

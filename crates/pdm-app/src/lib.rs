@@ -175,6 +175,7 @@ pub fn run() {
                         cmd_tx,
                         ui_rx,
                         tray_stats_item,
+                        tray_ok,
                         saved_theme.clone(),
                     )
                 })

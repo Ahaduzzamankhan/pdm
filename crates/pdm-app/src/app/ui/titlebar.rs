@@ -22,6 +22,7 @@ impl PdmApp {
 
         let drag_zone = |id: &'static str, this: Div| {
             this.id(id)
+                .window_control_area(WindowControlArea::Drag)
                 .on_mouse_down(MouseButton::Left, |event, window, _cx| {
                     if event.click_count >= 2 {
                         window.zoom_window();
@@ -73,10 +74,16 @@ impl PdmApp {
                     // Click handler on every platform as a fallback: if the
                     // OS caption hit-test claims the click, this never fires;
                     // if it doesn't, the button still works.
-                    .on_click(cx.listener(move |_this, _, window, _cx| match id {
+                    .on_click(cx.listener(move |this, _, window, _cx| match id {
                         "win-min" => window.minimize_window(),
                         "win-max" => window.zoom_window(),
-                        "win-close" => window.remove_window(),
+                        "win-close" => {
+                            if this.close_to_tray {
+                                window.minimize_window();
+                            } else {
+                                window.remove_window();
+                            }
+                        }
                         _ => window.remove_window(),
                     }))
             };
