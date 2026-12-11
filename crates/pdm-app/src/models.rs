@@ -137,6 +137,17 @@ pub struct AppSettings {
     pub window_y: Option<i64>,
     pub window_width: Option<i64>,
     pub window_height: Option<i64>,
+    /// Hiding the main window on close keeps the process and the engine
+    /// running. Turn off to make the close button exit PDM.
+    pub minimize_to_tray: bool,
+    /// Start with only the tray icon visible.
+    pub start_minimized_to_tray: bool,
+    /// Show native tray balloons for completed and failed downloads.
+    pub tray_notifications: bool,
+    /// Include progress in tray balloons.
+    pub tray_progress: bool,
+    /// Register PDM in the per-user Windows Run key.
+    pub start_with_windows: bool,
 }
 
 impl Default for AppSettings {
@@ -163,6 +174,11 @@ impl Default for AppSettings {
             window_y: None,
             window_width: None,
             window_height: None,
+            minimize_to_tray: true,
+            start_minimized_to_tray: false,
+            tray_notifications: true,
+            tray_progress: false,
+            start_with_windows: false,
         }
     }
 }
@@ -247,6 +263,31 @@ impl AppSettings {
                     .map(|value| value.to_string())
                     .unwrap_or_default(),
             ),
+            (
+                "minimize_to_tray",
+                if self.minimize_to_tray { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "start_minimized_to_tray",
+                if self.start_minimized_to_tray {
+                    "1"
+                } else {
+                    "0"
+                }
+                .to_string(),
+            ),
+            (
+                "tray_notifications",
+                if self.tray_notifications { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "tray_progress",
+                if self.tray_progress { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "start_with_windows",
+                if self.start_with_windows { "1" } else { "0" }.to_string(),
+            ),
         ]
     }
 
@@ -306,6 +347,13 @@ impl AppSettings {
             "window_y" => self.window_y = value.parse::<i64>().ok(),
             "window_width" => self.window_width = value.parse::<i64>().ok(),
             "window_height" => self.window_height = value.parse::<i64>().ok(),
+            "minimize_to_tray" => self.minimize_to_tray = value == "1" || value == "true",
+            "start_minimized_to_tray" => {
+                self.start_minimized_to_tray = value == "1" || value == "true"
+            }
+            "tray_notifications" => self.tray_notifications = value == "1" || value == "true",
+            "tray_progress" => self.tray_progress = value == "1" || value == "true",
+            "start_with_windows" => self.start_with_windows = value == "1" || value == "true",
             _ => {}
         }
     }
@@ -397,6 +445,32 @@ mod tests {
         assert_eq!(restored.window_y, Some(-40));
         assert_eq!(restored.window_width, Some(1440));
         assert_eq!(restored.window_height, Some(900));
+        assert!(restored.minimize_to_tray);
+        assert!(restored.tray_notifications);
+        assert!(!restored.start_minimized_to_tray);
+    }
+
+    #[test]
+    fn tray_preferences_round_trip() {
+        let settings = AppSettings {
+            minimize_to_tray: false,
+            start_minimized_to_tray: true,
+            tray_notifications: false,
+            tray_progress: true,
+            start_with_windows: true,
+            ..Default::default()
+        };
+
+        let mut restored = AppSettings::default();
+        for (key, value) in settings.entries() {
+            restored.apply(key, &value);
+        }
+        restored.normalize();
+        assert!(!restored.minimize_to_tray);
+        assert!(restored.start_minimized_to_tray);
+        assert!(!restored.tray_notifications);
+        assert!(restored.tray_progress);
+        assert!(restored.start_with_windows);
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod paths;
 pub mod queue_service;
 pub mod session;
 pub mod system;
+pub mod tray;
 pub mod ytdlp;
 
 use std::path::PathBuf;
@@ -57,6 +58,10 @@ pub enum Command {
     Start(Vec<String>),
     Pause(Vec<String>),
     Cancel(Vec<String>),
+    PauseAll,
+    ResumeAll,
+    ShowStatus,
+    Exit,
     Remove {
         ids: Vec<String>,
         delete_files: bool,
@@ -178,6 +183,8 @@ pub enum UiEvent {
     Notice(NoticeMsg),
     Update(UpdateUiEvent),
     NativeHostResult(Result<String, String>),
+    /// The engine has been flushed and the process may terminate.
+    ExitRequested,
 }
 
 /// Spawn the background service thread. Returns immediately.
@@ -658,6 +665,50 @@ async fn handle(
                 }
             }
             send_loaded(session, ui_tx).await;
+        }
+        Command::PauseAll => {
+            if let Ok(dtos) = session.list_dtos().await {
+                for dto in dtos
+                    .iter()
+                    .filter(|d| matches!(d.status.as_str(), "downloading" | "connecting"))
+                {
+                    if let Err(err) = queue_service::pause(session, &dto.id).await {
+                        warn!(download = %dto.id, error = %err, "pause-all failed");
+                    }
+                }
+            }
+            let _ = ui_tx.send(NoticeKind::info("All active downloads paused"));
+            send_loaded(session, ui_tx).await;
+        }
+        Command::ResumeAll => {
+            if let Ok(dtos) = session.list_dtos().await {
+                for dto in dtos.iter().filter(|d| d.status == "paused") {
+                    if let Err(err) = queue_service::resume(session, &dto.id).await {
+                        warn!(download = %dto.id, error = %err, "resume-all failed");
+                    }
+                }
+            }
+            let _ = ui_tx.send(NoticeKind::success("Paused downloads resumed"));
+            send_loaded(session, ui_tx).await;
+        }
+        Command::ShowStatus => {
+            let info = session.queue_info().await.ok();
+            let message = match info {
+                Some(info) => format!(
+                    "{} active, {} queued, {} concurrent allowed",
+                    info.active, info.pending, info.max_concurrent
+                ),
+                None => "Download status is unavailable".to_string(),
+            };
+            let _ = ui_tx.send(NoticeKind::info(message));
+            send_loaded(session, ui_tx).await;
+        }
+        Command::Exit => {
+            // Flush every worker and persist the latest segment map before
+            // the process goes away. The view quits when it sees the event.
+            session.engine.shutdown().await;
+            crate::services::tray::shutdown();
+            let _ = ui_tx.send(crate::services::UiEvent::ExitRequested);
         }
         Command::Remove { ids, delete_files } => {
             let count = ids.len();

@@ -169,6 +169,13 @@ impl AppSession {
         database::settings::save(&self.db, &next).await?;
         *self.settings.write().await = next.clone();
         self.engine.set_global_speed_limit(next.global_speed_limit);
+        crate::services::tray::set_close_hides(next.minimize_to_tray);
+        // Best effort: a locked-down Run key must not fail a settings save.
+        if let Err(err) =
+            crate::services::tray::autostart::set_start_with_windows(next.start_with_windows)
+        {
+            warn!(error = %err, "could not update start-with-Windows setting");
+        }
         crate::services::queue_service::pump(self).await?;
         self.emit_queue().await;
         Ok(next)
@@ -738,7 +745,7 @@ fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
         if status.success() {
             return Ok(());
         }
-        return Err(format!("tar extraction failed ({status})"));
+        Err(format!("tar extraction failed ({status})"))
     }
     #[cfg(not(windows))]
     {

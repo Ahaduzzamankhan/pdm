@@ -222,6 +222,13 @@ pub struct PdmApp {
     settings_clipboard: bool,
     settings_auto_extract: bool,
     settings_scan: bool,
+    settings_minimize_to_tray: bool,
+    settings_start_minimized: bool,
+    settings_tray_notifications: bool,
+    settings_tray_progress: bool,
+    settings_start_with_windows: bool,
+    start_hidden_pending: bool,
+    exit_sent: bool,
     update_state: UpdateUiState,
     update_latest_version: String,
     update_notes: String,
@@ -408,6 +415,13 @@ impl PdmApp {
             settings_clipboard: false,
             settings_auto_extract: false,
             settings_scan: false,
+            settings_minimize_to_tray: true,
+            settings_start_minimized: false,
+            settings_tray_notifications: true,
+            settings_tray_progress: false,
+            settings_start_with_windows: false,
+            start_hidden_pending: false,
+            exit_sent: false,
             update_state: UpdateUiState::Idle,
             update_latest_version: String::new(),
             update_notes: String::new(),
@@ -435,19 +449,22 @@ impl PdmApp {
             speed_tick: 0,
         };
 
-        // The custom X button captures bounds and quits on its own path;
-        // this registration covers OS-initiated closes (Alt+F4, taskbar
-        // Close) so the application always exits with its window. Bounds
-        // are not recaptured here (previous saved bounds are retained).
-        window.on_window_should_close(cx, move |_window, cx| {
-            cx.quit();
-            true
+        // OS-initiated closes (Alt+F4, taskbar Close) go through the same
+        // lifecycle decision as the custom caption button: hide to the tray
+        // or start an orderly exit. Returning false keeps GPUI from tearing
+        // the window down before the engine has flushed.
+        window.on_window_should_close(cx, move |_window, _cx| {
+            crate::services::tray::handle_close_request();
+            false
         });
 
-        // The window cannot be maximized: strip WS_MAXIMIZEBOX so the OS
-        // (taskbar menu, snap shortcuts) cannot maximize it either.
+        // The tray controller owns one native icon for the whole process.
+        // It only needs the main window handle and the command channel.
         #[cfg(windows)]
-        ui::titlebar::disable_maximize(window);
+        if let Some(hwnd) = ui::titlebar::window_hwnd(window) {
+            crate::services::tray::init(hwnd as isize, app.cmd_tx.clone());
+        }
+        crate::services::tray::set_close_hides(app.settings.minimize_to_tray);
 
         // A restored placement from another/larger display can leave the
         // caption buttons off-screen; clamp it back into the work area.
@@ -490,6 +507,21 @@ impl PdmApp {
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.poll_clipboard(cx);
+                    // Start-minimized is applied after settings load so the
+                    // window has a real size to restore to later.
+                    if this.start_hidden_pending && this.loaded_once {
+                        this.start_hidden_pending = false;
+                        crate::services::tray::hide_main();
+                        if this.settings.notifications_enabled {
+                            this.push_notice(NoticeKind::Info, "PDM is running in the system tray");
+                        }
+                    }
+                    // The tray Exit action (or a close with tray hiding off)
+                    // asks for an orderly shutdown through the service thread.
+                    if crate::services::tray::exit_requested() && !this.exit_sent {
+                        this.exit_sent = true;
+                        let _ = this.cmd_tx.send(Command::Exit);
+                    }
                     if this.poll_events() || this.pending_clipboard_url.is_some() {
                         cx.notify();
                     }
@@ -600,6 +632,7 @@ impl PdmApp {
                 queue,
                 info,
             } => {
+                let first_load = !self.loaded_once;
                 self.downloads = downloads;
                 self.settings = settings;
                 self.settings_theme = self.settings.theme.clone();
@@ -608,6 +641,10 @@ impl PdmApp {
                 self.info = Some(info);
                 self.loading = false;
                 self.loaded_once = true;
+                self.sync_tray_settings();
+                if first_load {
+                    self.start_hidden_pending = self.settings.start_minimized_to_tray;
+                }
                 self.prune_selection();
                 self.apply_theme(window, cx);
             }
@@ -774,7 +811,35 @@ impl PdmApp {
                 }
                 Err(message) => self.push_notice(NoticeKind::Error, message),
             },
+            UiEvent::ExitRequested => {
+                // The service has already stopped the workers and flushed
+                // their progress. Capture the placement, drop the icon and
+                // let every window close.
+                self.capture_window_bounds(window);
+                crate::services::tray::shutdown();
+                cx.quit();
+            }
         }
+    }
+
+    /// Push window/tray preferences into the native layer.
+    fn sync_tray_settings(&mut self) {
+        crate::services::tray::set_close_hides(self.settings.minimize_to_tray);
+        self.settings_minimize_to_tray = self.settings.minimize_to_tray;
+        self.settings_start_minimized = self.settings.start_minimized_to_tray;
+        self.settings_tray_notifications = self.settings.tray_notifications;
+        self.settings_tray_progress = self.settings.tray_progress;
+        self.settings_start_with_windows = self.settings.start_with_windows;
+    }
+
+    /// Close request from the custom caption button.
+    fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capture_window_bounds(window);
+        crate::services::tray::handle_close_request();
+        if self.settings.minimize_to_tray {
+            self.push_notice(NoticeKind::Info, "PDM is still running in the system tray");
+        }
+        cx.notify();
     }
 
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -902,23 +967,58 @@ impl PdmApp {
                         NoticeKind::Success,
                         format!("Completed {}", snapshot.file_name),
                     );
+                    if self.settings_tray_notifications {
+                        let detail = if self.settings_tray_progress {
+                            format!("{} — 100%", snapshot.file_name)
+                        } else {
+                            snapshot.file_name.clone()
+                        };
+                        crate::services::tray::notify("Download complete", &detail);
+                    }
                 }
-                "failed" => self.push_notice(
-                    NoticeKind::Error,
-                    format!(
-                        "{} failed{}",
-                        snapshot.file_name,
-                        snapshot
-                            .error
-                            .as_deref()
-                            .map(|err| format!(": {err}"))
-                            .unwrap_or_default()
-                    ),
-                ),
+                "failed" => {
+                    self.push_notice(
+                        NoticeKind::Error,
+                        format!(
+                            "{} failed{}",
+                            snapshot.file_name,
+                            snapshot
+                                .error
+                                .as_deref()
+                                .map(|err| format!(": {err}"))
+                                .unwrap_or_default()
+                        ),
+                    );
+                    if self.settings_tray_notifications {
+                        let detail = if self.settings_tray_progress {
+                            format!(
+                                "{} — {}%",
+                                snapshot.file_name,
+                                (snapshot.progress() * 100.0) as u64
+                            )
+                        } else {
+                            snapshot.file_name.clone()
+                        };
+                        crate::services::tray::notify("Download failed", &detail);
+                    }
+                }
                 _ => {}
             }
             self.send(Command::Load);
         }
+
+        let active = self
+            .downloads
+            .iter()
+            .filter(|item| format::is_active(&item.status))
+            .count();
+        let speed: i64 = self.downloads.iter().map(|item| item.speed.max(0)).sum();
+        let tooltip = if active > 0 {
+            format!("PDM — {} active · {}", active, format::format_speed(speed))
+        } else {
+            "PDM — idle".to_string()
+        };
+        crate::services::tray::set_tooltip(&tooltip);
     }
 
     fn merge_download(&mut self, dto: DownloadDto) {
@@ -1150,6 +1250,11 @@ impl PdmApp {
         self.settings_clipboard = s.clipboard_capture;
         self.settings_auto_extract = s.auto_extract;
         self.settings_scan = s.scan_after_download;
+        self.settings_minimize_to_tray = s.minimize_to_tray;
+        self.settings_start_minimized = s.start_minimized_to_tray;
+        self.settings_tray_notifications = s.tray_notifications;
+        self.settings_tray_progress = s.tray_progress;
+        self.settings_start_with_windows = s.start_with_windows;
     }
 
     fn close_top(&mut self, cx: &mut Context<Self>) {
@@ -1319,6 +1424,12 @@ impl PdmApp {
         next.clipboard_capture = self.settings_clipboard;
         next.auto_extract = self.settings_auto_extract;
         next.scan_after_download = self.settings_scan;
+        next.minimize_to_tray = self.settings_minimize_to_tray;
+        next.start_minimized_to_tray = self.settings_start_minimized;
+        next.tray_notifications = self.settings_tray_notifications;
+        next.tray_progress = self.settings_tray_progress;
+        next.start_with_windows = self.settings_start_with_windows;
+        crate::services::tray::set_close_hides(next.minimize_to_tray);
         let proxy = input_value(&self.set_proxy, cx).trim().to_string();
         if !proxy.is_empty()
             && !proxy.starts_with("http://")
@@ -3285,9 +3396,10 @@ impl PdmApp {
         let info = self.info.clone();
 
         // Left navigation: one entry per settings section.
-        let sections: [(&str, &str); 7] = [
+        let sections: [(&str, &str); 8] = [
             ("general", "General"),
             ("downloads", "Downloads"),
+            ("window", "Window & Tray"),
             ("appearance", "Appearance"),
             ("browser", "Browser"),
             ("notifications", "Notifications"),
@@ -3512,6 +3624,106 @@ impl PdmApp {
                             )
                             .child(checkbox_visual(palette, self.settings_scan)),
                     );
+            }
+            "window" => {
+                let toggle = |id: &'static str,
+                              title: &'static str,
+                              detail: &'static str,
+                              value: bool,
+                              cx: &mut Context<Self>| {
+                    div()
+                        .id(id)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                            match id {
+                                "set-tray-close" => {
+                                    this.settings_minimize_to_tray =
+                                        !this.settings_minimize_to_tray;
+                                    crate::services::tray::set_close_hides(
+                                        this.settings_minimize_to_tray,
+                                    );
+                                }
+                                "set-tray-start" => {
+                                    this.settings_start_minimized = !this.settings_start_minimized
+                                }
+                                "set-tray-notify" => {
+                                    this.settings_tray_notifications =
+                                        !this.settings_tray_notifications
+                                }
+                                "set-tray-progress" => {
+                                    this.settings_tray_progress = !this.settings_tray_progress
+                                }
+                                "set-tray-autostart" => {
+                                    this.settings_start_with_windows =
+                                        !this.settings_start_with_windows
+                                }
+                                _ => {}
+                            }
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .child(text_element(
+                                    title,
+                                    palette.text,
+                                    px(13.0),
+                                    FontWeight::MEDIUM,
+                                ))
+                                .child(text_element(
+                                    detail,
+                                    palette.faint,
+                                    px(12.0),
+                                    FontWeight::NORMAL,
+                                )),
+                        )
+                        .child(checkbox_visual(palette, value))
+                };
+                content = content
+                    .child(Self::section_label(palette, "WINDOW & SYSTEM TRAY"))
+                    .child(toggle(
+                        "set-tray-close",
+                        "Minimize to system tray on close",
+                        "Hide the window and keep downloads running in the background.",
+                        self.settings_minimize_to_tray,
+                        cx,
+                    ))
+                    .child(toggle(
+                        "set-tray-start",
+                        "Start minimized to tray",
+                        "Open PDM with only the notification-area icon visible.",
+                        self.settings_start_minimized,
+                        cx,
+                    ))
+                    .child(Self::section_label(palette, "TRAY NOTIFICATIONS"))
+                    .child(toggle(
+                        "set-tray-notify",
+                        "Show tray notifications",
+                        "Native balloons for completed and failed downloads.",
+                        self.settings_tray_notifications,
+                        cx,
+                    ))
+                    .child(toggle(
+                        "set-tray-progress",
+                        "Show download progress in tray notifications",
+                        "Include the percentage in completion and failure balloons.",
+                        self.settings_tray_progress,
+                        cx,
+                    ))
+                    .child(Self::section_label(palette, "STARTUP"))
+                    .child(toggle(
+                        "set-tray-autostart",
+                        "Start PDM with Windows",
+                        "Adds PDM to your user Run key. No administrator rights needed.",
+                        self.settings_start_with_windows,
+                        cx,
+                    ));
             }
             "appearance" => {
                 content = content

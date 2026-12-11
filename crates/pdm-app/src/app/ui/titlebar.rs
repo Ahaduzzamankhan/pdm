@@ -11,7 +11,7 @@ use super::super::{Filter, PdmApp};
 
 /// HWND extraction shared by the Win32 helpers below.
 #[cfg(windows)]
-fn window_hwnd(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> {
+pub(crate) fn window_hwnd(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> {
     use raw_window_handle::HasWindowHandle;
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         raw_window_handle::RawWindowHandle::Win32(handle) => {
@@ -21,20 +21,18 @@ fn window_hwnd(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> 
     }
 }
 
-/// Remove WS_MAXIMIZEBOX from the window style so the OS cannot maximize
-/// the window (taskbar menu, snap shortcuts). Edge resizing remains.
+/// Toggle maximize/restore. Windows preserves the previous normal
+/// placement itself, so restoring returns to the same size and position.
 #[cfg(windows)]
-pub(crate) fn disable_maximize(window: &Window) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW};
-
+pub(crate) fn toggle_maximize(window: &Window) {
     if let Some(hwnd) = window_hwnd(window) {
-        const GWL_STYLE: i32 = -16;
-        const WS_MAXIMIZEBOX: isize = 0x0001_0000;
-        unsafe {
-            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !WS_MAXIMIZEBOX);
-        }
+        crate::services::tray::toggle_maximize(hwnd as isize);
     }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn toggle_maximize(window: &Window) {
+    window.zoom_window();
 }
 
 /// Clamp a windowed window fully inside its monitor's work area.
@@ -104,7 +102,7 @@ impl PdmApp {
     pub(crate) fn render_titlebar(
         &mut self,
         palette: &Palette,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let drag_zone = |id: &'static str, this: Div| {
@@ -118,6 +116,7 @@ impl PdmApp {
                 })
         };
 
+        let maximized = window.is_maximized();
         let window_control =
             |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
                 div()
@@ -153,6 +152,7 @@ impl PdmApp {
                     .when(cfg!(target_os = "windows"), |this| {
                         this.window_control_area(match id {
                             "win-min" => WindowControlArea::Min,
+                            "win-max" => WindowControlArea::Max,
                             _ => WindowControlArea::Close,
                         })
                     })
@@ -162,11 +162,11 @@ impl PdmApp {
                         cx.stop_propagation();
                         match id {
                             "win-min" => window.minimize_window(),
-                            _ => {
-                                this.capture_window_bounds(window);
-                                cx.quit();
-                            }
+                            "win-max" => toggle_maximize(window),
+                            _ => this.request_close(window, cx),
                         }
+                        // Repaint the caption icon for the new window state.
+                        cx.notify();
                     }))
             };
 
@@ -262,6 +262,16 @@ impl PdmApp {
                                 })),
                         )
                         .child(window_control("win-min", AssetIcon::Minus, false, cx))
+                        .child(window_control(
+                            "win-max",
+                            if maximized {
+                                AssetIcon::Copy
+                            } else {
+                                AssetIcon::Square
+                            },
+                            false,
+                            cx,
+                        ))
                         .child(window_control("win-close", AssetIcon::X, true, cx)),
                 )
             })
