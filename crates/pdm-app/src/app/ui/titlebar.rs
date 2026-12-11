@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::*;
 use pdm_ui::{Button, IconName as AssetIcon, Input};
 
-use crate::services::Command;
+use crate::services::{Command, NoticeKind};
 
 use super::super::{Filter, PdmApp};
 
@@ -50,9 +50,11 @@ impl PdmApp {
                 })
         };
 
-        let window_control =
-            |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
-                div()
+        let window_control = |id: &'static str,
+                              icon: AssetIcon,
+                              is_close: bool,
+                              cx: &mut Context<Self>| {
+            div()
                     .id(id)
                     .flex()
                     .items_center()
@@ -106,6 +108,13 @@ impl PdmApp {
                         }
                         "win-close" => {
                             if this.close_to_tray {
+                                if !this.tray_hint_shown {
+                                    this.tray_hint_shown = true;
+                                    this.push_notice(
+                                        NoticeKind::Info,
+                                        "PDM keeps running in the tray — downloads continue. Right-click the tray icon and choose Quit PDM to exit.",
+                                    );
+                                }
                                 window.minimize_window();
                             } else {
                                 window.remove_window();
@@ -113,7 +122,7 @@ impl PdmApp {
                         }
                         _ => window.remove_window(),
                     }))
-            };
+        };
 
         div()
             .id("titlebar")
