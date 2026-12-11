@@ -6,34 +6,36 @@ const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 ---
 
 <div class="preview reveal">
-  <div class="shot-frame">
-    <div class="shot-bar">
-      <img src={`${base}icon.png`} alt="" />
-      <span class="t">PDM</span>
-      <span class="sb-title">All Downloads</span>
-      <span class="dots"><i></i><i></i><i></i></span>
+  <div class="shot-3d tilt" data-tilt="4">
+    <div class="shot-frame">
+      <div class="shot-bar">
+        <img src={`${base}icon.png`} alt="" />
+        <span class="t">PDM</span>
+        <span class="sb-title">All Downloads</span>
+        <span class="dots"><i></i><i></i><i></i></span>
+      </div>
+      <img
+        class="shot shot-dark"
+        src={screenshotDark.src}
+        width="1273"
+        height="745"
+        alt="PDM app — real screenshot of the download manager"
+        loading="lazy"
+      />
+      <img
+        class="shot shot-light"
+        src={screenshotLight.src}
+        width="1279"
+        height="748"
+        alt="PDM app — real screenshot, light theme"
+        loading="lazy"
+      />
     </div>
-    <img
-      class="shot shot-dark"
-      src={screenshotDark.src}
-      width="1273"
-      height="745"
-      alt="PDM app — real screenshot of the download manager"
-      loading="lazy"
-    />
-    <img
-      class="shot shot-light"
-      src={screenshotLight.src}
-      width="1279"
-      height="748"
-      alt="PDM app — real screenshot, light theme"
-      loading="lazy"
-    />
+    <span class="shot-badge b-conn"><b>32×</b> parallel connections</span>
+    <span class="shot-badge b-steal"><b>Segment stealing</b> for stalled tails</span>
+    <span class="shot-badge b-resume"><b>Byte-exact</b> resume</span>
   </div>
   <div class="shot-tags">
-    <span><b>32×</b> parallel connections</span>
-    <span><b>Segment stealing</b> for stalled tails</span>
-    <span><b>Byte-exact</b> resume</span>
     <span><b>Tray resident</b> — keeps downloading</span>
   </div>
 </div>

@@ -12,6 +12,7 @@ const STATS = [
 ---
 
 <div class="hero">
+  <canvas id="hero-canvas" aria-hidden="true"></canvas>
   <span class="kicker-chip"><span class="dot-live"></span> Free &amp; open source · MIT · Windows · Linux · macOS</span>
   <img class="logo" src={`${base}icon.png`} alt="PDM app icon" />
   <h1>Downloads,<br /><span class="accent">handled properly.</span></h1>
@@ -35,7 +36,7 @@ const STATS = [
     <a href={SITE.releasesUrl} target="_blank" rel="noopener">all releases</a> ·
     <span class="mono" id="os-hint"></span>
   </p>
-  <div class="stats reveal">
+  <div class="stats reveal tilt" data-tilt="3">
     {
       STATS.map((s) => (
         <div class="stat">

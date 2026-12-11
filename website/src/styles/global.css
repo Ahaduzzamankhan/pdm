@@ -55,6 +55,18 @@ a { color: var(--primary); }
 }
 .js .reveal.in { opacity: 1; transform: none; }
 
+/* ---------- 3D perspective entrances (same .in reveal observer) ---------- */
+.js .rs3d {
+  opacity: 0;
+  transform: perspective(1200px) rotateX(9deg) translateY(26px);
+  transform-origin: center top;
+  transition: opacity .6s ease, transform .65s cubic-bezier(.22,.61,.36,1);
+}
+.js .rs3d.in { opacity: 1; transform: perspective(1200px) rotateX(0deg) translateY(0); }
+
+/* ---------- mouse-tracking 3D tilt (JS sets the transform) ---------- */
+.tilt:hover { will-change: transform; }
+
 /* ---------- top bar (mirrors the app titlebar) ---------- */
 header.topbar {
   position: sticky; top: 0; z-index: 10;
@@ -95,9 +107,27 @@ nav.links a:hover { color: var(--text); }
   border: 1px solid var(--primary);
 }
 .nav-dl:hover { filter: brightness(1.08); }
+.nav-dl {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -2px 0 rgba(0,0,0,.25), 0 6px 16px var(--shadow);
+  transition: transform .12s ease, filter .12s ease, box-shadow .12s ease;
+}
+.nav-dl:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), inset 0 -1px 0 rgba(0,0,0,.2), 0 2px 6px var(--shadow);
+}
 
 /* ---------- hero ---------- */
-.hero { text-align: center; padding: 88px 0 8px; }
+.hero {
+  text-align: center; padding: 88px 0 8px;
+  position: relative; overflow: hidden; perspective: 1200px;
+}
+#hero-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 95% 85% at 50% 38%, black 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 95% 85% at 50% 38%, black 55%, transparent 100%);
+}
+.hero > *:not(#hero-canvas) { position: relative; z-index: 1; }
 .hero .kicker-chip {
   display: inline-flex; align-items: center; gap: 8px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
@@ -124,8 +154,16 @@ h1 .accent { color: var(--primary); }
   transition: transform .12s ease, border-color .12s ease, background .12s ease, filter .12s ease;
 }
 .dl-btn:hover { border-color: var(--primary); transform: translateY(-1px); }
-.dl-btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+.dl-btn:active { transform: translateY(1px); }
+.dl-btn.primary {
+  background: var(--primary); color: var(--primary-fg); border-color: var(--primary);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -2px 0 rgba(0,0,0,.25), 0 10px 24px var(--shadow);
+}
 .dl-btn.primary:hover { filter: brightness(1.07); }
+.dl-btn.primary:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), inset 0 -1px 0 rgba(0,0,0,.2), 0 3px 8px var(--shadow);
+}
 .dl-btn.ghost { background: transparent; color: var(--muted); }
 .dl-btn.ghost:hover { color: var(--text); }
 .dl-btn .os { display: block; font-size: 11.5px; font-weight: 400; opacity: .8; font-family: "Space Mono", monospace; }
@@ -134,12 +172,19 @@ h1 .accent { color: var(--primary); }
   text-align: center; color: var(--muted); font-size: 11px;
   letter-spacing: .14em; text-transform: uppercase; margin: 18px 0 6px;
 }
-.dl-others { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: center; }
+.dl-others { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .dl-others a {
   color: var(--muted); font-size: 12.5px; text-decoration: none;
-  border-bottom: 1px dotted var(--border); padding-bottom: 1px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  padding: 5px 12px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 2px 6px var(--shadow);
+  transition: transform .12s ease, border-color .12s ease, color .12s ease, box-shadow .12s ease;
 }
-.dl-others a:hover { color: var(--primary); border-bottom-color: var(--primary); }
+.dl-others a:hover { color: var(--primary); border-color: var(--primary); transform: translateY(-1px); }
+.dl-others a:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.03), 0 1px 3px var(--shadow);
+}
 .dl-note { color: var(--muted); font-size: 13px; }
 .dl-note .mono { font-size: 12.5px; }
 
@@ -189,7 +234,8 @@ h1 .accent { color: var(--primary); }
 .ph-close:hover { color: var(--text); }
 
 /* ---------- app preview (real screenshots, window frame) ---------- */
-.preview { margin: 52px auto 0; max-width: 920px; }
+.preview { margin: 52px auto 0; max-width: 920px; perspective: 1200px; }
+.shot-3d { position: relative; transform-style: preserve-3d; }
 .shot-frame {
   border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
   background: var(--sidebar);
@@ -217,6 +263,17 @@ html[data-theme="light"] .shot-frame img.shot-dark { display: none; }
   color: var(--muted); font-size: 12px; padding: 5px 12px;
 }
 .shot-tags span b { color: var(--primary); font-weight: 700; }
+.shot-badge {
+  position: absolute; z-index: 2;
+  transform: translateZ(30px);
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--muted); font-size: 12px; padding: 6px 12px; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 12px 28px var(--shadow);
+}
+.shot-badge b { color: var(--primary); font-weight: 700; }
+.shot-badge.b-conn { top: -14px; left: 18px; }
+.shot-badge.b-steal { bottom: 34px; right: -8px; }
+.shot-badge.b-resume { top: 44%; left: -10px; }
 
 /* ---------- sections ---------- */
 section { padding: 76px 0 0; }
@@ -393,6 +450,10 @@ footer {
   .stats .num-big { font-size: 20px; }
   .stats .stat { padding: 13px 14px; }
   .shot-bar .sb-title { display: none; }
+  .shot-badge { font-size: 10.5px; padding: 4px 9px; }
+  .shot-badge.b-conn { top: -10px; left: 8px; }
+  .shot-badge.b-steal { bottom: 12px; right: 8px; }
+  .shot-badge.b-resume { left: 8px; }
   /* shortcuts table stacks vertically */
   table.keys, table.keys tbody, table.keys tr, table.keys td { display: block; }
   table.keys tr { padding: 7px 0; border-bottom: 1px solid var(--border); }
@@ -418,4 +479,5 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .js .reveal { opacity: 1; transform: none; }
+  .js .rs3d { opacity: 1; transform: none; }
 }
