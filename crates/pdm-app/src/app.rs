@@ -1596,7 +1596,6 @@ impl Render for PdmApp {
                             .min_w_0()
                             .min_h_0()
                             .overflow_x_scroll()
-                            .lock_scroll_axis()
                             .track_scroll(&self.list_scroll_x)
                             .child(
                                 div()
@@ -1641,7 +1640,7 @@ impl PdmApp {
         &self,
         palette: &Palette,
         visible: &[usize],
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.loading && !self.loaded_once {
@@ -1955,7 +1954,7 @@ impl PdmApp {
             .cursor_pointer()
             .on_click(
                 cx.listener(move |this: &mut Self, event: &ClickEvent, window, cx| {
-                    window.focus(&this.focus_handle.clone(), cx);
+                    window.focus(&this.focus_handle.clone());
                     this.row_clicked(&id, event.modifiers(), cx);
                 }),
             )

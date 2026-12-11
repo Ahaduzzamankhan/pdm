@@ -22,11 +22,12 @@ impl PdmApp {
 
         let drag_zone = |id: &'static str, this: Div| {
             this.id(id)
-                .on_mouse_down(MouseButton::Left, |_, window, _cx| {
-                    window.start_window_move();
-                })
-                .on_double_click(|_, window, _cx| {
-                    window.zoom_window();
+                .on_mouse_down(MouseButton::Left, |event, window, _cx| {
+                    if event.click_count >= 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
                 })
         };
 

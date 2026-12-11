@@ -113,6 +113,10 @@ impl InputState {
         &self.content
     }
 
+    pub fn focus(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle);
+    }
+
     pub fn set_value(&mut self, value: String, _window: &mut Window, cx: &mut Context<Self>) {
         self.content = value.into();
         self.selected_range = self.content.len()..self.content.len();

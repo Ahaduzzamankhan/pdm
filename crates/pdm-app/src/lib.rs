@@ -163,11 +163,7 @@ pub fn run() {
                 app_owns_titlebar_drag: true,
                 ..Default::default()
             };
-            options.window_bounds = Some(WindowBounds::centered(
-                None,
-                size(px(1280.0), px(800.0)),
-                cx,
-            ));
+            options.window_bounds = Some(WindowBounds::centered(size(px(1280.0), px(800.0)), cx));
             options.window_min_size = Some(size(px(880.0), px(560.0)));
 
             let saved_theme = saved_theme_preference();

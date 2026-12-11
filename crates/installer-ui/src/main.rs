@@ -723,13 +723,13 @@ impl InstallerApp {
                     .flex()
                     .flex_col()
                     .child(text_el(
-                        title,
+                        title.to_owned(),
                         self.palette.text,
                         px(15.0),
                         FontWeight::SEMIBOLD,
                     ))
                     .child(text_el(
-                        subtitle,
+                        subtitle.to_owned(),
                         self.palette.faint,
                         px(12.0),
                         FontWeight::NORMAL,
@@ -1290,8 +1290,7 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            options.window_bounds =
-                Some(WindowBounds::centered(None, size(px(680.0), px(540.0)), cx));
+            options.window_bounds = Some(WindowBounds::centered(size(px(680.0), px(540.0)), cx));
             options.window_min_size = Some(size(px(600.0), px(460.0)));
 
             match cx.open_window(options, move |window, cx| {
