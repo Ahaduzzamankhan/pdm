@@ -45,7 +45,7 @@ body {
 }
 a { color: var(--primary); }
 .mono { font-family: "Space Mono", ui-monospace, monospace; }
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
 
 /* ---------- scroll reveal (JS adds .in; no-JS stays visible) ---------- */
 .js .reveal {
@@ -118,7 +118,7 @@ nav.links a:hover { color: var(--text); }
 
 /* ---------- hero ---------- */
 .hero {
-  text-align: center; padding: 88px 0 8px;
+  text-align: center; padding: 72px 0 8px;
   position: relative; overflow: hidden; perspective: 1200px;
 }
 #hero-canvas {
@@ -234,7 +234,7 @@ h1 .accent { color: var(--primary); }
 .ph-close:hover { color: var(--text); }
 
 /* ---------- app preview (real screenshots, window frame) ---------- */
-.preview { margin: 52px auto 0; max-width: 920px; perspective: 1200px; }
+.preview { margin: 40px auto 0; max-width: 920px; perspective: 1200px; }
 .shot-3d { position: relative; transform-style: preserve-3d; }
 .shot-frame {
   border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
@@ -275,8 +275,35 @@ html[data-theme="light"] .shot-frame img.shot-dark { display: none; }
 .shot-badge.b-steal { bottom: 34px; right: -8px; }
 .shot-badge.b-resume { top: 44%; left: -10px; }
 
+/* ---------- all downloads (every variant) ---------- */
+.dl-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; perspective: 1200px; }
+.dl-card { display: flex; flex-direction: column; gap: 8px; }
+.dl-card.detected { border-color: var(--primary); }
+.dl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dl-card-head h3 { margin: 0; font-size: 16px; }
+.dl-count { font-family: "Space Mono", monospace; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; background: var(--sidebar); white-space: nowrap; }
+.dl-hint { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+.dl-files { display: flex; flex-direction: column; gap: 6px; }
+.dl-file {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--sidebar);
+  padding: 8px 11px; text-decoration: none; color: var(--text);
+  transition: transform .12s ease, border-color .12s ease, background .12s ease;
+}
+.dl-file:hover { border-color: var(--primary); transform: translateY(-1px); }
+.dl-file:active { transform: translateY(1px); }
+.dl-file .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Space Mono", monospace; font-size: 11.5px; }
+.dl-file .fkind { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.dl-file .fget { color: var(--primary); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.dl-file.suggested { border-color: var(--primary); background: var(--accent); }
+
+/* ---------- engine capability strip (hero) ---------- */
+.engine-strip { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 920px; margin: 22px auto 0; }
+.engine-strip span { border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; padding: 6px 12px; font-family: "Space Mono", monospace; }
+.engine-strip span b { color: var(--primary); font-weight: 700; }
+
 /* ---------- sections ---------- */
-section { padding: 76px 0 0; }
+section { padding: 60px 0 0; }
 .kicker {
   display: flex; align-items: center; gap: 12px;
   color: var(--primary); font-size: 12px; font-weight: 700;
@@ -417,7 +444,7 @@ table.compare { border-collapse: collapse; width: 100%; min-width: 780px; font-s
 .faq-item p { margin: 0; color: var(--muted); font-size: 13.5px; }
 
 footer {
-  margin-top: 88px; border-top: 1px solid var(--border);
+  margin-top: 64px; border-top: 1px solid var(--border);
   padding: 34px 0 44px; color: var(--muted); font-size: 13px;
 }
 .foot-in { display: flex; gap: 22px; flex-wrap: wrap; align-items: center; }

@@ -9,7 +9,7 @@ import { REQUIREMENTS } from "../content/site";
   <div class="reqs">
     {
       REQUIREMENTS.map((card) => (
-        <div class="card reveal rs3d">
+        <div class="card reveal rs3d tilt" data-tilt="3">
           <h3>{card.os}</h3>
           <ul>
             {card.items.map((item) => <li>{item}</li>)}

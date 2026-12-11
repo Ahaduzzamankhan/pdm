@@ -1,0 +1,49 @@
+---
+import { SITE } from "../content/site";
+
+const GROUPS = [
+  { id: "windows", title: "Windows", hint: "Setup installer, portable zip, or raw .exe — x86_64 and ARM64." },
+  { id: "macos", title: "macOS", hint: "Apple silicon, Intel, and Universal DMG/PKG builds." },
+  { id: "linux", title: "Linux", hint: "Binary, AppImage, .deb, .rpm, and portable tar.zst." },
+  { id: "extras", title: "Browser & native host", hint: "Browser extension zip and native-messaging hosts." },
+];
+---
+
+<section id="downloads">
+  <div class="kicker reveal rs3d">Downloads</div>
+  <h2 class="reveal rs3d">Every build, every platform</h2>
+  <p class="section-sub reveal rs3d">
+    All release binaries in one place — installers, portable archives, and raw
+    executables for Windows (x86_64 + ARM64), Linux, and macOS. The highlighted
+    row is the recommended build for your system.
+  </p>
+  <div class="dl-groups" id="all-downloads">
+    {
+      GROUPS.map((g) => (
+        <div class="card dl-card reveal rs3d tilt" data-tilt="3">
+          <div class="dl-card-head">
+            <h3>{g.title}</h3>
+            <span class="dl-count" data-count-for={g.id}>
+              …
+            </span>
+          </div>
+          <p class="dl-hint">{g.hint}</p>
+          <div class="dl-files" data-group={g.id}>
+            <a class="dl-file" href={SITE.releasesUrl}>
+              <span class="fname">Latest release assets</span>
+              <span class="fget">GitHub ↗</span>
+            </a>
+          </div>
+        </div>
+      ))
+    }
+  </div>
+  <p class="dl-note reveal">
+    Verify any file against{" "}
+    <a id="dl-checksums-link" href={SITE.releasesUrl}>
+      checksums.txt
+    </a>{" "}
+    (SHA-256) from the same release. All links resolve to the latest release
+    automatically.
+  </p>
+</section>

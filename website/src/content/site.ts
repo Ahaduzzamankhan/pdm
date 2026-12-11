@@ -20,6 +20,7 @@ export const SITE = {
 } as const;
 
 export const NAV_LINKS = [
+  { label: "Downloads", href: "#downloads" },
   { label: "Features", href: "#features" },
   { label: "Compare", href: "#compare" },
   { label: "Shortcuts", href: "#shortcuts" },

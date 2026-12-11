@@ -75,6 +75,101 @@ function fmtSize(bytes: number | undefined): string {
   return ` · ${value.toFixed(value >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+// ------------------------------------------------- all-variants download grid
+// Fills the Downloads section cards from the latest release assets so every
+// binary variant (installers, portable archives, raw executables for all
+// platforms/architectures) is downloadable straight from the page.
+function renderAllDownloads(): void {
+  const host = document.getElementById("all-downloads");
+  const assets = releaseData?.assets ?? [];
+  if (!host || !assets.length) return;
+  const isVerify = (name: string): boolean =>
+    /checksums\.txt$/i.test(name) ||
+    /update-manifest\.json$/i.test(name) ||
+    /installer-manifest/i.test(name);
+  const groupOf = (name: string): string => {
+    if (/browser-extension/i.test(name) || /native-host/i.test(name))
+      return "extras";
+    if (/windows/i.test(name)) return "windows";
+    if (/macos/i.test(name)) return "macos";
+    if (/linux/i.test(name)) return "linux";
+    return "extras";
+  };
+  const kindOf = (name: string): string => {
+    if (/setup/i.test(name)) return "Setup";
+    if (/portable.*\.zip$/i.test(name)) return "Portable zip";
+    if (/\.deb$/i.test(name)) return "Debian package";
+    if (/\.rpm$/i.test(name)) return "RPM";
+    if (/\.appimage$/i.test(name)) return "AppImage";
+    if (/\.tar\.zst$/i.test(name)) return "Portable archive";
+    if (/\.dmg$/i.test(name)) return "DMG";
+    if (/\.pkg$/i.test(name)) return "PKG";
+    if (/\.zip$/i.test(name)) return "Zip";
+    return "Binary";
+  };
+  const isSuggested = (name: string): boolean => {
+    if (os === "windows") return /windows-x86_64-setup/i.test(name);
+    if (os === "macos")
+      return arch === "x86_64"
+        ? /macos-x86_64.*\.dmg$/i.test(name)
+        : /macos-aarch64.*\.dmg$/i.test(name);
+    if (os === "linux") return /linux.*\.deb$/i.test(name);
+    return false;
+  };
+  const groups = new Map<string, ReleaseAsset[]>();
+  for (const asset of assets) {
+    if (isVerify(asset.name)) continue;
+    const g = groupOf(asset.name);
+    const list = groups.get(g) ?? [];
+    list.push(asset);
+    groups.set(g, list);
+  }
+  host.querySelectorAll<HTMLElement>("[data-group]").forEach((box) => {
+    const g = box.dataset.group ?? "";
+    const list = groups.get(g) ?? [];
+    box.textContent = "";
+    const countEl = host.querySelector(`[data-count-for="${g}"]`);
+    if (countEl) {
+      countEl.textContent = `${list.length} file${list.length === 1 ? "" : "s"}`;
+    }
+    for (const asset of list) {
+      const suggested = isSuggested(asset.name);
+      const row = document.createElement("a");
+      row.className = suggested ? "dl-file suggested" : "dl-file";
+      row.href = asset.browser_download_url;
+      const fname = document.createElement("span");
+      fname.className = "fname";
+      fname.textContent = asset.name;
+      fname.title = asset.name;
+      const kind = document.createElement("span");
+      kind.className = "fkind";
+      kind.textContent = kindOf(asset.name) + fmtSize(asset.size);
+      const get = document.createElement("span");
+      get.className = "fget";
+      get.textContent = suggested ? "Recommended" : "Download";
+      row.append(fname, kind, get);
+      box.appendChild(row);
+    }
+    if (!list.length) {
+      const empty = document.createElement("span");
+      empty.className = "fname";
+      empty.textContent = "See GitHub releases";
+      box.appendChild(empty);
+    }
+  });
+  if (os) {
+    const detected = host
+      .querySelector(`[data-group="${os}"]`)
+      ?.closest(".dl-card");
+    detected?.classList.add("detected");
+  }
+  const sums = assets.find((a) => /checksums\.txt$/i.test(a.name));
+  const sumsLink = document.getElementById(
+    "dl-checksums-link",
+  ) as HTMLAnchorElement | null;
+  if (sumsLink && sums) sumsLink.href = sums.browser_download_url;
+}
+
 function renderDownloads(): void {
   const assets = releaseData?.assets ?? [];
   const find = (test: (a: ReleaseAsset) => boolean): ReleaseAsset | null =>
@@ -225,6 +320,7 @@ function renderDownloads(): void {
   } else {
     othersLabel.hidden = true;
   }
+  renderAllDownloads();
 }
 
 function applyVersion(tag: string | undefined): void {
@@ -762,8 +858,12 @@ if (heroCanvas && heroCanvas.parentElement) {
 const tiltFine =
   window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
   !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-if (tiltFine) {
-  document.querySelectorAll<HTMLElement>(".tilt").forEach((el) => {
+function bindTilt(scope: ParentNode): void {
+  if (!tiltFine) return;
+  scope
+    .querySelectorAll<HTMLElement>(".tilt:not([data-tilt-bound])")
+    .forEach((el) => {
+      el.dataset.tiltBound = "1";
     const max = Number(el.dataset.tilt || 6);
     let raf = 0;
     let rx = 0;
@@ -792,5 +892,6 @@ if (tiltFine) {
         el.style.transition = "";
       }, 480);
     });
-  });
+    });
 }
+bindTilt(document);
