@@ -443,7 +443,7 @@ impl PdmApp {
             tray_stats_item,
             tray_stats_last: String::new(),
             tray_available,
-            close_to_tray,
+            close_to_tray: close_to_tray.clone(),
             tray_hint_shown: false,
             context_menu: None,
             deferred_events: Vec::new(),
@@ -877,10 +877,10 @@ impl PdmApp {
             WindowBounds::Fullscreen(bounds) | WindowBounds::Windowed(bounds) => (bounds, false),
         };
         let mut next = self.settings.clone();
-        next.window_x = Some(bounds.origin.x.0 as i64);
-        next.window_y = Some(bounds.origin.y.0 as i64);
-        next.window_width = Some(bounds.size.width.0 as i64);
-        next.window_height = Some(bounds.size.height.0 as i64);
+        next.window_x = Some(f32::from(bounds.origin.x) as i64);
+        next.window_y = Some(f32::from(bounds.origin.y) as i64);
+        next.window_width = Some(f32::from(bounds.size.width) as i64);
+        next.window_height = Some(f32::from(bounds.size.height) as i64);
         next.window_maximized = maximized;
         self.settings = next.clone();
         self.send(Command::SaveSettings(next));
