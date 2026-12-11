@@ -627,7 +627,7 @@ impl Element for TextElement {
         } else if cursor_pos > scroll_offset + width {
             scroll_offset = cursor_pos - width;
         }
-        let max_offset = (line.width() - width).max(px(0.0));
+        let max_offset = (line.x_for_index(line.text.len()) - width).max(px(0.0));
         scroll_offset = scroll_offset.min(max_offset).max(px(0.0));
         let (selection, cursor) = if selected_range.is_empty() {
             (
