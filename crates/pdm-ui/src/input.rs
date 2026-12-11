@@ -720,6 +720,7 @@ pub struct Input {
     bordered: bool,
     appearance: bool,
     cleanable: bool,
+    leading_icon: Option<IconName>,
 }
 
 impl Input {
@@ -730,7 +731,13 @@ impl Input {
             bordered: true,
             appearance: true,
             cleanable: false,
+            leading_icon: None,
         }
+    }
+
+    pub fn leading_icon(mut self, icon: IconName) -> Self {
+        self.leading_icon = Some(icon);
+        self
     }
 
     pub fn h(mut self, height: Pixels) -> Self {
@@ -773,8 +780,16 @@ impl RenderOnce for Input {
             .px(px(8.0))
             .rounded(px(6.0))
             .text_size(px(13.0))
-            .text_color(theme.foreground)
-            .child(div().flex_1().min_w_0().h_full().child(self.entity.clone()));
+            .text_color(theme.foreground);
+        if let Some(icon) = self.leading_icon {
+            el = el.child(
+                Icon::new(icon)
+                    .text_color(theme.muted_foreground)
+                    .w(px(14.0))
+                    .h(px(14.0)),
+            );
+        }
+        el = el.child(div().flex_1().min_w_0().h_full().child(self.entity.clone()));
         if self.appearance {
             el = el.bg(theme.list);
         }

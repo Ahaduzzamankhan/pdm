@@ -30,6 +30,7 @@ impl AssetSource for EmbeddedAssets {
             "icons/file.svg" => include_bytes!("../assets/icons/file.svg"),
             "icons/film.svg" => include_bytes!("../assets/icons/film.svg"),
             "icons/folder-open.svg" => include_bytes!("../assets/icons/folder-open.svg"),
+            "icons/gauge.svg" => include_bytes!("../assets/icons/gauge.svg"),
             "icons/inbox.svg" => include_bytes!("../assets/icons/inbox.svg"),
             "icons/info.svg" => include_bytes!("../assets/icons/info.svg"),
             "icons/list-checks.svg" => include_bytes!("../assets/icons/list-checks.svg"),

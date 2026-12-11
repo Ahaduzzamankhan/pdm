@@ -236,13 +236,13 @@ impl PdmApp {
             .gap_2()
             .w(px(320.0))
             .max_w(px(420.0))
-            .child(icon_element(AssetIcon::Search, palette.faint, px(15.0)))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.search_input.clone())
                         .appearance(false)
                         .bordered(true)
                         .cleanable(true)
+                        .leading_icon(AssetIcon::Search)
                         .h(px(28.0)),
                 ),
             )
@@ -336,7 +336,7 @@ impl PdmApp {
                             .small()
                             .compact()
                             .selected(self.show_telemetry)
-                            .icon(AssetIcon::Info)
+                            .icon(AssetIcon::Gauge)
                             .tooltip("Engine telemetry")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_telemetry = !this.show_telemetry;
