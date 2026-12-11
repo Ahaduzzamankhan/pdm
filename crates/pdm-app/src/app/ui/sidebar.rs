@@ -14,6 +14,7 @@ use gpui_kit::*;
 
 use crate::services::Command;
 
+use super::super::checkbox_visual;
 use super::super::{Filter, PdmApp, SortKey};
 use super::palette::Palette;
 use super::widgets::icon_element;
@@ -35,7 +36,11 @@ impl PdmApp {
             .id("sidebar")
             .flex()
             .flex_col()
-            .w(px(212.0))
+            .w(if self.sidebar_collapsed {
+                px(60.0)
+            } else {
+                px(232.0)
+            })
             .flex_shrink_0()
             .min_h_0()
             .h_full()
@@ -53,24 +58,30 @@ impl PdmApp {
                     .px_2()
                     .pt_1()
                     .pb_1()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.faint)
-                            .child("LIBRARY"),
-                    )
+                    .when(!self.sidebar_collapsed, |this| {
+                        this.child(
+                            div()
+                                .flex_1()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.faint)
+                                .child("LIBRARY"),
+                        )
+                    })
                     .child(
                         Button::new("collapse-sidebar")
                             .rounded(px(6.0))
                             .ghost()
                             .xsmall()
                             .compact()
-                            .icon(AssetIcon::PanelLeftClose)
-                            .tooltip("Collapse sidebar (Ctrl+B)")
+                            .icon(if self.sidebar_collapsed {
+                                AssetIcon::PanelLeftOpen
+                            } else {
+                                AssetIcon::PanelLeftClose
+                            })
+                            .tooltip("Toggle sidebar labels (Ctrl+B)")
                             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.show_sidebar = false;
+                                this.sidebar_collapsed = !this.sidebar_collapsed;
                                 cx.notify();
                             })),
                     ),
@@ -85,6 +96,7 @@ impl PdmApp {
                 Some(Filter::All),
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -97,6 +109,7 @@ impl PdmApp {
                 Some(Filter::Downloading),
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -109,6 +122,7 @@ impl PdmApp {
                 Some(Filter::Queued),
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -121,6 +135,7 @@ impl PdmApp {
                 Some(Filter::Paused),
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -133,6 +148,7 @@ impl PdmApp {
                 Some(Filter::Completed),
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -145,18 +161,21 @@ impl PdmApp {
                 Some(Filter::Failed),
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ))
             .child(div().h(px(10.0)))
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette.faint)
-                    .px_2()
-                    .pb_1()
-                    .child("CATEGORIES"),
-            )
+            .when(!self.sidebar_collapsed, |this| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.faint)
+                        .px_2()
+                        .pb_1()
+                        .child("CATEGORIES"),
+                )
+            })
             .child(self.nav_item(
                 palette,
                 "cat-all",
@@ -167,6 +186,7 @@ impl PdmApp {
                 None,
                 Some(None),
                 None,
+                self.sidebar_collapsed,
                 cx,
             ));
 
@@ -183,6 +203,7 @@ impl PdmApp {
                 None,
                 Some(Some(category.id)),
                 Some(color),
+                self.sidebar_collapsed,
                 cx,
             ));
         }
@@ -199,15 +220,18 @@ impl PdmApp {
                     .px_2()
                     .rounded_md()
                     .cursor_pointer()
+                    .when(self.sidebar_collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(AssetIcon::Clock, palette.faint, px(16.0)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(palette.text)
-                            .child("History"),
-                    )
+                    .when(!self.sidebar_collapsed, |this| {
+                        this.child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .text_color(palette.text)
+                                .child("History"),
+                        )
+                    })
                     .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                         this.show_history = true;
                         this.send(Command::LoadHistory);
@@ -225,15 +249,18 @@ impl PdmApp {
                     .px_2()
                     .rounded_md()
                     .cursor_pointer()
+                    .when(self.sidebar_collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(AssetIcon::Settings, palette.faint, px(16.0)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(palette.text)
-                            .child("Settings"),
-                    )
+                    .when(!self.sidebar_collapsed, |this| {
+                        this.child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .text_color(palette.text)
+                                .child("Settings"),
+                        )
+                    })
                     .on_click(cx.listener(|this: &mut Self, _, window, cx| {
                         this.open_settings(window, cx);
                     })),
@@ -256,6 +283,14 @@ impl PdmApp {
                     .map(|c| c.name.clone())
             })
             .unwrap_or_else(|| self.filter.label().to_string());
+        let pill_title = title.clone();
+        let visible_ids: Vec<String> = self
+            .visible_indices()
+            .iter()
+            .map(|i| self.downloads[*i].id.clone())
+            .collect();
+        let all_visible_selected =
+            !visible_ids.is_empty() && visible_ids.iter().all(|id| self.selection.contains(id));
         let mut row = div()
             .id("list-header")
             .flex()
@@ -277,14 +312,22 @@ impl PdmApp {
                             .ghost()
                             .xsmall()
                             .compact()
-                            .icon(if self.show_sidebar {
+                            .icon(if self.show_sidebar && !self.sidebar_collapsed {
                                 AssetIcon::PanelLeftClose
                             } else {
                                 AssetIcon::PanelLeftOpen
                             })
                             .tooltip("Toggle sidebar (Ctrl+B)")
                             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.show_sidebar = !this.show_sidebar;
+                                if !this.show_sidebar {
+                                    this.show_sidebar = true;
+                                    this.sidebar_collapsed = false;
+                                } else if !this.sidebar_collapsed {
+                                    this.sidebar_collapsed = true;
+                                } else {
+                                    this.show_sidebar = false;
+                                    this.sidebar_collapsed = false;
+                                }
                                 cx.notify();
                             })),
                     )
@@ -306,6 +349,66 @@ impl PdmApp {
                                 if self.downloads.len() == 1 { "" } else { "s" }
                             ))),
                     )
+                    .when(self.category_filter.is_some(), |this| {
+                        this.child(
+                            div()
+                                .flex_shrink_0()
+                                .px_2()
+                                .py(px(1.0))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(palette.primary.opacity(0.4))
+                                .bg(palette.accent)
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(div().size(px(6.0)).rounded_full().bg(palette.primary))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(palette.accent_fg)
+                                        .child(pill_title.clone()),
+                                ),
+                        )
+                    })
+                    .when(!self.selection.is_empty(), |this| {
+                        let count = self.selection.len();
+                        this.child(
+                            div()
+                                .flex_shrink_0()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .py(px(3.0))
+                                .rounded_md()
+                                .border_1()
+                                .border_color(palette.primary.opacity(0.4))
+                                .bg(palette.accent)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(palette.accent_fg)
+                                        .child(format!("{count} selected")),
+                                )
+                                .child(
+                                    Button::new("clear-selection")
+                                        .rounded(px(4.0))
+                                        .ghost()
+                                        .xsmall()
+                                        .compact()
+                                        .label("Clear")
+                                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                            this.selection.clear();
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                    })
                     .child(div().flex_1()),
             );
 
@@ -369,7 +472,33 @@ impl PdmApp {
                 .border_t_1()
                 .border_color(palette.border)
                 .bg(palette.surface)
-                .child(div().w(px(20.0)).flex_shrink_0())
+                .child(
+                    div()
+                        .id("select-all")
+                        .w(px(20.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .child(checkbox_visual(palette, all_visible_selected))
+                        .on_click(cx.listener({
+                            let visible_ids = visible_ids.clone();
+                            move |this: &mut Self, _, _, cx| {
+                                let all = !visible_ids.is_empty()
+                                    && visible_ids.iter().all(|id| this.selection.contains(id));
+                                if all {
+                                    this.selection.retain(|id| !visible_ids.contains(id));
+                                } else {
+                                    for id in &visible_ids {
+                                        if !this.selection.contains(id) {
+                                            this.selection.push(id.clone());
+                                        }
+                                    }
+                                }
+                                cx.notify();
+                            }
+                        })),
+                )
                 .child(
                     div()
                         .flex_1()

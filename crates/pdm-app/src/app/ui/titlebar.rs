@@ -16,7 +16,7 @@ use crate::services::Command;
 
 use super::super::{Filter, PdmApp};
 use super::palette::Palette;
-use super::widgets::icon_element;
+use super::widgets::{icon_element, mono_element};
 
 impl PdmApp {
     pub(crate) fn render_titlebar(
@@ -127,6 +127,20 @@ impl PdmApp {
                             .text_xs()
                             .text_color(palette.faint)
                             .child("Public Download Manager"),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1()
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(palette.border)
+                            .bg(palette.surface)
+                            .font_family("Space Mono")
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
                     ),
             ))
             .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
@@ -135,9 +149,34 @@ impl PdmApp {
                     div()
                         .flex()
                         .flex_row()
+                        .items_center()
                         .h_full()
                         .flex_shrink_0()
                         .ml_2()
+                        .child(
+                            div()
+                                .w(px(1.0))
+                                .h(px(14.0))
+                                .bg(palette.border)
+                                .mx_1()
+                                .flex_shrink_0(),
+                        )
+                        .child(
+                            Button::new("tb-theme")
+                                .rounded(px(6.0))
+                                .ghost()
+                                .small()
+                                .compact()
+                                .icon(if self.theme_dark {
+                                    AssetIcon::Sun
+                                } else {
+                                    AssetIcon::Moon
+                                })
+                                .tooltip("Switch theme")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_theme(window, cx);
+                                })),
+                        )
                         .child(window_control("win-min", AssetIcon::Minus, false, cx))
                         .child(window_control(
                             "win-max",
@@ -162,6 +201,7 @@ impl PdmApp {
     ) -> AnyElement {
         let has_selection = !self.effective_selection().is_empty();
         let search = div()
+            .relative()
             .flex()
             .flex_row()
             .items_center()
@@ -177,6 +217,22 @@ impl PdmApp {
                         .cleanable(true)
                         .h(px(28.0)),
                 ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(30.0))
+                    .top(px(5.0))
+                    .px_1()
+                    .py(px(1.0))
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(palette.border)
+                    .bg(palette.surface)
+                    .font_family("Space Mono")
+                    .text_xs()
+                    .text_color(palette.faint)
+                    .child("Ctrl+F"),
             );
 
         let action = |id: &'static str,
@@ -245,6 +301,111 @@ impl PdmApp {
                     })),
             )
             .child(
+                div()
+                    .relative()
+                    .child(
+                        Button::new("act-telemetry")
+                            .rounded(px(6.0))
+                            .ghost()
+                            .small()
+                            .compact()
+                            .selected(self.show_telemetry)
+                            .icon(AssetIcon::Info)
+                            .tooltip("Engine telemetry")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_telemetry = !this.show_telemetry;
+                                cx.notify();
+                            })),
+                    )
+                    .when(self.show_telemetry, |this| {
+                        let row = |label: &'static str, value: String| {
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .child(div().text_xs().text_color(palette.faint).child(label))
+                                .child(mono_element(
+                                    value,
+                                    palette.text,
+                                    px(12.0),
+                                    FontWeight::MEDIUM,
+                                ))
+                        };
+                        let session_total: i64 = self
+                            .downloads
+                            .iter()
+                            .map(|d| d.downloaded_bytes.max(0))
+                            .sum();
+                        let limit_text = self
+                            .settings
+                            .global_speed_limit
+                            .map(|v| crate::format::format_speed(v as i64))
+                            .unwrap_or_else(|| "unlimited".to_string());
+                        this.child(
+                            div()
+                                .absolute()
+                                .left(px(0.0))
+                                .top(px(36.0))
+                                .w(px(264.0))
+                                .p_3()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(palette.border)
+                                .bg(palette.surface)
+                                .shadow_lg()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .pb_2()
+                                        .border_b_1()
+                                        .border_color(palette.border)
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(palette.text)
+                                                .child("Engine telemetry"),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_1()
+                                                .py(px(1.0))
+                                                .rounded(px(4.0))
+                                                .border_1()
+                                                .border_color(palette.success)
+                                                .bg(palette.success.opacity(0.15))
+                                                .font_family("Space Mono")
+                                                .text_xs()
+                                                .text_color(palette.success)
+                                                .child("MULTI-CONN"),
+                                        ),
+                                )
+                                .child(row(
+                                    "Max connections / file",
+                                    self.settings.max_connections.to_string(),
+                                ))
+                                .child(row(
+                                    "Total budget",
+                                    self.settings.max_total_connections.to_string(),
+                                ))
+                                .child(row("Protocol", "HTTP / HTTPS".to_string()))
+                                .child(row("Speed limit", limit_text))
+                                .child(row(
+                                    "Downloaded (listed)",
+                                    crate::format::format_bytes(Some(session_total)),
+                                )),
+                        )
+                    }),
+            )
+            .child(
                 Button::new("act-details")
                     .rounded(px(6.0))
                     .ghost()
@@ -310,6 +471,7 @@ impl PdmApp {
         filter: Option<Filter>,
         category_id: Option<Option<i64>>,
         color_override: Option<Hsla>,
+        collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let color = color_override.unwrap_or(if active {
@@ -327,6 +489,7 @@ impl PdmApp {
             .px_2()
             .rounded_md()
             .cursor_pointer()
+            .when(collapsed, |this| this.justify_center())
             .when(active, |this| this.bg(palette.accent))
             .when(!active, |this| this.hover(|s| s.bg(palette.hover)))
             .when(active, |this| {
@@ -340,21 +503,23 @@ impl PdmApp {
                 )
             })
             .child(icon_element(icon, color, px(16.0)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .when(active, |this| this.font_weight(FontWeight::MEDIUM))
-                    .text_color(if active {
-                        palette.accent_fg
-                    } else {
-                        palette.text
-                    })
-                    .child(label.to_string()),
-            );
-        if let Some(count) = count.filter(|value| *value > 0) {
+            .when(!collapsed, |this| {
+                this.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .when(active, |this| this.font_weight(FontWeight::MEDIUM))
+                        .text_color(if active {
+                            palette.accent_fg
+                        } else {
+                            palette.text
+                        })
+                        .child(label.to_string()),
+                )
+            });
+        if !collapsed && let Some(count) = count.filter(|value| *value > 0) {
             item = item.child(
                 div()
                     .flex_shrink_0()

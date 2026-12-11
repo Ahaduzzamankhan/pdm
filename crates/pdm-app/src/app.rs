@@ -15,7 +15,7 @@ use download_engine::{EngineEvent, EnginePhase};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+    Sizable as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     theme::ThemeMode,
@@ -34,8 +34,8 @@ mod ui;
 
 use self::ui::palette::{Palette, hex_color, overlay_color};
 use self::ui::widgets::{
-    field_row, file_icon, icon_element, input_value, make_input, mono_element, progress_bar,
-    set_input, status_rank, text_element,
+    domain_of, field_row, file_icon, icon_element, input_value, make_input, mono_element,
+    progress_bar, set_input, status_rank, text_element,
 };
 
 gpui_kit::actions!(
@@ -83,7 +83,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Filter {
+pub(crate) enum Filter {
     All,
     Downloading,
     Queued,
@@ -116,7 +116,7 @@ impl Filter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SortKey {
+pub(crate) enum SortKey {
     Name,
     Size,
     Status,
@@ -188,6 +188,8 @@ pub struct PdmApp {
     focused_id: Option<String>,
     show_details: bool,
     show_sidebar: bool,
+    sidebar_collapsed: bool,
+    show_telemetry: bool,
 
     search_focus_pending: bool,
 
@@ -378,6 +380,8 @@ impl PdmApp {
             focused_id: None,
             show_details: false,
             show_sidebar: true,
+            sidebar_collapsed: false,
+            show_telemetry: false,
             search_focus_pending: false,
             show_add: false,
             add_url: add_url.clone(),
@@ -797,6 +801,34 @@ impl PdmApp {
             self.tray_stats_last = text.clone();
             item.set_text(text);
         }
+    }
+
+    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut next = self.settings.clone();
+        next.theme = if self.theme_dark {
+            "light".to_string()
+        } else {
+            "dark".to_string()
+        };
+        self.settings = next.clone();
+        self.send(Command::SaveSettings(next));
+        self.apply_theme(window, cx);
+        cx.notify();
+    }
+
+    fn cycle_speed_limit(&mut self, cx: &mut Context<Self>) {
+        const MB: u64 = 1024 * 1024;
+        let next_limit = match self.settings.global_speed_limit {
+            None => Some(25 * MB),
+            Some(v) if v >= 25 * MB => Some(10 * MB),
+            Some(v) if v >= 10 * MB => Some(2 * MB),
+            _ => None,
+        };
+        let mut next = self.settings.clone();
+        next.global_speed_limit = next_limit;
+        self.settings = next.clone();
+        self.send(Command::SaveSettings(next));
+        cx.notify();
     }
 
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1658,14 +1690,14 @@ impl Render for PdmApp {
                                     .h_full()
                                     .min_h_0()
                                     .child(self.render_list_header(&palette, visible.len(), cx))
-                                    .child(self.render_list(&palette, &visible, cx)),
+                                    .child(self.render_list(&palette, &visible, window, cx)),
                             ),
                     )
                     .when(self.show_details, |this| {
                         this.child(self.render_details(&palette, cx))
                     }),
             )
-            .child(self.render_status_bar(&palette));
+            .child(self.render_status_bar(&palette, cx));
 
         root.when(self.show_add, |this| {
             this.child(self.render_add_dialog(&palette, cx))
@@ -1693,6 +1725,7 @@ impl PdmApp {
         &self,
         palette: &Palette,
         visible: &[usize],
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.loading && !self.loaded_once {
@@ -1724,7 +1757,10 @@ impl PdmApp {
                     "Add a URL to start your first download.",
                 )
             } else if !self.search_query.trim().is_empty() {
-                ("No matches", "Nothing matches the current search.")
+                (
+                    "No matching downloads",
+                    "Try clearing your search query or switching to a different library filter.",
+                )
             } else {
                 ("Nothing here", "No downloads match this view.")
             };
@@ -1787,6 +1823,24 @@ impl PdmApp {
                                 px(11.0),
                                 FontWeight::NORMAL,
                             )),
+                    )
+                })
+                .when(!self.downloads.is_empty(), |this| {
+                    this.child(
+                        Button::new("empty-reset")
+                            .rounded(px(6.0))
+                            .ghost()
+                            .small()
+                            .label("Reset filters")
+                            .on_click(cx.listener(|this: &mut Self, _, window, cx| {
+                                this.search_query.clear();
+                                this.filter = Filter::All;
+                                this.category_filter = None;
+                                this.selection.clear();
+                                let search = this.search_input.clone();
+                                set_input(&search, "", window, cx);
+                                cx.notify();
+                            })),
                     )
                 })
                 .into_any_element();
@@ -1913,6 +1967,62 @@ impl PdmApp {
             );
         }
 
+        let meta: AnyElement = if item.status == "failed" {
+            div()
+                .truncate()
+                .text_xs()
+                .text_color(palette.danger)
+                .child(
+                    item.error
+                        .clone()
+                        .unwrap_or_else(|| "Download failed".to_string()),
+                )
+                .into_any_element()
+        } else if item.queued || item.status == "queued" {
+            div()
+                .truncate()
+                .text_xs()
+                .text_color(palette.faint)
+                .child(
+                    item.scheduled_at
+                        .as_ref()
+                        .map(|at| format!("Scheduled for {}", format::format_date(at)))
+                        .unwrap_or_else(|| "Waiting in queue".to_string()),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(category_color)
+                        .child(item.category.clone().unwrap_or_else(|| "Other".to_string())),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(palette.faint)
+                        .child("•"),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .font_family("Space Mono")
+                        .text_color(palette.faint)
+                        .child(domain_of(item.final_url.as_deref().unwrap_or(&item.url))),
+                )
+                .into_any_element()
+        };
+
         div()
             .id(SharedString::from(format!("row-{}", item.id)))
             .flex()
@@ -1976,28 +2086,7 @@ impl PdmApp {
                             .text_color(palette.text)
                             .child(item.file_name.clone()),
                     )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(if item.status == "failed" {
-                                palette.danger
-                            } else {
-                                palette.faint
-                            })
-                            .child(if item.status == "failed" {
-                                item.error
-                                    .clone()
-                                    .unwrap_or_else(|| "Download failed".to_string())
-                            } else if item.queued || item.status == "queued" {
-                                item.scheduled_at
-                                    .as_ref()
-                                    .map(|at| format!("Scheduled for {}", format::format_date(at)))
-                                    .unwrap_or_else(|| "Waiting in queue".to_string())
-                            } else {
-                                format::short_path(&item.destination, 64)
-                            }),
-                    ),
+                    .child(meta),
             )
             .child(
                 div()
@@ -2006,20 +2095,32 @@ impl PdmApp {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
                     .child(
                         div()
-                            .size(px(8.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py(px(2.0))
                             .rounded_full()
-                            .flex_shrink_0()
-                            .bg(status_color),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .text_color(palette.text)
-                            .child(format::status_label(&item.status)),
+                            .border_1()
+                            .border_color(status_color.opacity(0.4))
+                            .bg(status_color.opacity(0.14))
+                            .child(
+                                div()
+                                    .size(px(6.0))
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .bg(status_color),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(status_color)
+                                    .child(format::status_label(&item.status)),
+                            ),
                     ),
             )
             .child(
@@ -2037,11 +2138,16 @@ impl PdmApp {
                             .items_center()
                             .gap_2()
                             .child(mono_element(
-                                format::progress_label(
-                                    &item.status,
-                                    item.downloaded_bytes,
-                                    item.total_bytes,
-                                ),
+                                match item.total_bytes {
+                                    Some(total) if total > 0 => {
+                                        format!("{}%", (fraction * 100.0).round() as i64)
+                                    }
+                                    _ => format::progress_label(
+                                        &item.status,
+                                        item.downloaded_bytes,
+                                        item.total_bytes,
+                                    ),
+                                },
                                 palette.faint,
                                 px(11.0),
                                 FontWeight::MEDIUM,
@@ -2068,7 +2174,11 @@ impl PdmApp {
                     .gap_0()
                     .child(mono_element(
                         format::format_speed(item.speed),
-                        palette.text,
+                        if format::is_active(&item.status) {
+                            palette.primary
+                        } else {
+                            palette.faint
+                        },
                         px(13.0),
                         if format::is_active(&item.status) {
                             FontWeight::MEDIUM
@@ -2108,14 +2218,14 @@ impl PdmApp {
                         .truncate()
                         .text_sm()
                         .text_color(palette.faint)
-                        .child(format::format_date(&item.created_at)),
+                        .child(format::format_relative(&item.created_at)),
                 )
             })
             .child(row_actions)
             .into_any_element()
     }
 
-    fn render_status_bar(&self, palette: &Palette) -> AnyElement {
+    fn render_status_bar(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let active = self
             .downloads
             .iter()
@@ -2179,6 +2289,18 @@ impl PdmApp {
                     .text_xs()
                     .text_color(palette.faint)
                     .child(left),
+            )
+            .child(
+                Button::new("status-limit")
+                    .rounded(px(4.0))
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .label("Change limit")
+                    .tooltip("Cycle speed limit")
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.cycle_speed_limit(cx);
+                    })),
             )
             .child(
                 div()
@@ -2967,6 +3089,55 @@ impl PdmApp {
                         .into_any_element(),
                 ),
             )
+            .child({
+                let mut presets_row = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child("Quick fill:"),
+                    );
+                for (id, label, url, name) in [
+                    (
+                        "preset-kernel",
+                        "Linux Kernel .tar.xz",
+                        "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.4.tar.xz",
+                        "linux-6.12.4.tar.xz",
+                    ),
+                    (
+                        "preset-ubuntu",
+                        "Ubuntu ISO",
+                        "https://releases.ubuntu.com/24.04.2/ubuntu-24.04.2-desktop-amd64.iso",
+                        "ubuntu-24.04.2-desktop-amd64.iso",
+                    ),
+                    (
+                        "preset-blender",
+                        "Blender .msi",
+                        "https://download.blender.org/release/Blender4.3/blender-4.3.2-windows-x64.msi",
+                        "Blender-4.3.2-windows-x64.msi",
+                    ),
+                ] {
+                    presets_row = presets_row.child(
+                        Button::new(id)
+                            .rounded(px(6.0))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .label(label)
+                            .on_click(cx.listener(move |this: &mut Self, _, window, cx| {
+                                let url_input = this.add_url.clone();
+                                let name_input = this.add_name.clone();
+                                set_input(&url_input, url, window, cx);
+                                set_input(&name_input, name, window, cx);
+                            })),
+                    );
+                }
+                presets_row
+            })
             .child(
                 self.form_field(
                     palette,

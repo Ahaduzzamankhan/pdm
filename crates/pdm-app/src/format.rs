@@ -76,6 +76,27 @@ pub fn format_clock(iso: &str) -> String {
     local.format("%I:%M %p").to_string()
 }
 
+/// Compact relative age for the Added column ("4m ago"); falls back to
+/// the absolute date for old or unparsable timestamps.
+pub fn format_relative(iso: &str) -> String {
+    let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
+        return format_date(iso);
+    };
+    let local: DateTime<Local> = DateTime::from(parsed);
+    let secs = Local::now().signed_duration_since(local).num_seconds();
+    if secs < 60 {
+        "just now".to_string()
+    } else if secs < 3600 {
+        format!("{}m ago", secs / 60)
+    } else if secs < 86400 {
+        format!("{}h ago", secs / 3600)
+    } else if secs < 86400 * 30 {
+        format!("{}d ago", secs / 86400)
+    } else {
+        format_date(iso)
+    }
+}
+
 /// Average transfer rate since the download started. `—` when the start
 /// time is unknown or no time has elapsed yet.
 pub fn average_speed(

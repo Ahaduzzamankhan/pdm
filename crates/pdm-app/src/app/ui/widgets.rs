@@ -9,6 +9,13 @@ use crate::app::PdmApp;
 
 use super::palette::Palette;
 
+pub(crate) fn domain_of(url: &str) -> String {
+    match url::Url::parse(url.trim()) {
+        Ok(parsed) => parsed.host_str().unwrap_or("direct link").to_string(),
+        Err(_) => "direct link".to_string(),
+    }
+}
+
 pub(crate) fn set_input(
     input: &Entity<InputState>,
     value: &str,
