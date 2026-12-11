@@ -182,6 +182,18 @@ pub fn ffmpeg_on_path() -> bool {
     std::env::split_paths(&paths).any(|dir| dir.join(ffmpeg_binary_name()).is_file())
 }
 
+/// True when a usable ffmpeg is already available (provisioned in the
+/// tools dir or on PATH) without downloading anything.
+pub fn ffmpeg_ready() -> bool {
+    if ffmpeg_on_path() {
+        return true;
+    }
+    match tools_dir() {
+        Some(dir) => dir.join(ffmpeg_binary_name()).is_file(),
+        None => false,
+    }
+}
+
 fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(current) = stack.pop() {
@@ -362,7 +374,9 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
                 "--extractor-retries",
                 "2",
                 "--js-runtimes",
-                "deno,node",
+                "deno",
+                "--js-runtimes",
+                "node",
                 url,
             ])
             .output(),

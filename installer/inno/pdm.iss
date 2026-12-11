@@ -4,7 +4,7 @@
 ;
 ; Build (from repo root):
 ;   ISCC.exe /DAppVersion=0.2.1 /DStageDir=<abs stage dir> installer\inno\pdm.iss
-; The stage dir must contain: pdm.exe, pdm-native-host.exe, README.md, LICENSE.
+; The stage dir must contain: pdm.exe, pdm-native-host.exe, pdm-cli.exe, README.md, LICENSE.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"
@@ -46,6 +46,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#StageDir}\pdm.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\pdm-native-host.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\pdm-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.md"; DestDir: "{app}"
 Source: "{#StageDir}\LICENSE"; DestDir: "{app}"
 

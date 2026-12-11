@@ -401,7 +401,7 @@ impl PdmApp {
             add_start_now: true,
             add_speed: add_speed.clone(),
             video_probe: None,
-            video_format: "bv*+ba/best".to_string(),
+            video_format: "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best".to_string(),
             probing: false,
             probe_seq: 0,
             probe: None,
@@ -3309,22 +3309,22 @@ impl PdmApp {
                             cx,
                             "fmt-best",
                             "Best",
-                            "bv*+ba/best",
-                            self.video_format == "bv*+ba/best",
+                            "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best",
+                            self.video_format == "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best",
                         ))
                         .child(chip(
                             cx,
                             "fmt-720",
                             "720p",
-                            "bv*[height<=720]+ba/best[height<=720]/best",
-                            self.video_format == "bv*[height<=720]+ba/best[height<=720]/best",
+                            "bv*[ext=mp4][height<=720]+ba[ext=m4a]/bv*[height<=720]+ba/best[height<=720]",
+                            self.video_format == "bv*[ext=mp4][height<=720]+ba[ext=m4a]/bv*[height<=720]+ba/best[height<=720]",
                         ))
                         .child(chip(
                             cx,
                             "fmt-360",
                             "360p",
-                            "bv*[height<=360]+ba/best[height<=360]/best",
-                            self.video_format == "bv*[height<=360]+ba/best[height<=360]/best",
+                            "bv*[ext=mp4][height<=360]+ba[ext=m4a]/bv*[height<=360]+ba/best[height<=360]",
+                            self.video_format == "bv*[ext=mp4][height<=360]+ba[ext=m4a]/bv*[height<=360]+ba/best[height<=360]",
                         ))
                         .child(chip(
                             cx,

@@ -650,9 +650,25 @@ async fn run_video_download(
         .join(format!("{title}.%(ext)s"))
         .display()
         .to_string();
-    let ffmpeg_dir = crate::services::ytdlp::ensure_ffmpeg_location().await;
-    let has_ffmpeg = ffmpeg_dir.is_some() || crate::services::ytdlp::ffmpeg_on_path();
-    let mut args: Vec<String> = vec!["--no-playlist".to_string(), "--newline".to_string()];
+    // Provision ffmpeg only when a merge actually needs it; otherwise use
+    // whatever is already available (tools dir or PATH) with no download.
+    // (Provisioning first made every video download stall on an ~80MB
+    // archive fetch even when it ultimately failed.)
+    let needs_merge = format.contains('+');
+    let ffmpeg_dir = if needs_merge {
+        crate::services::ytdlp::ensure_ffmpeg_location().await
+    } else {
+        None
+    };
+    let has_ffmpeg = ffmpeg_dir.is_some() || crate::services::ytdlp::ffmpeg_ready();
+    let mut args: Vec<String> = vec![
+        "--no-playlist".to_string(),
+        "--newline".to_string(),
+        "--js-runtimes".to_string(),
+        "deno".to_string(),
+        "--js-runtimes".to_string(),
+        "node".to_string(),
+    ];
     if let Some(dir) = &ffmpeg_dir {
         args.push("--ffmpeg-location".to_string());
         args.push(dir.display().to_string());
@@ -679,8 +695,11 @@ async fn run_video_download(
             args.push("mp3".to_string());
         }
     } else if has_ffmpeg {
+        // Let yt-dlp pick the first container the codecs actually fit:
+        // forcing mp4 remuxes VP9/AV1+Opus into containers many players
+        // reject as corrupt.
         args.push("--merge-output-format".to_string());
-        args.push("mp4".to_string());
+        args.push("mp4/mkv/webm".to_string());
     }
     args.push("-o".to_string());
     args.push(template);
@@ -785,7 +804,31 @@ async fn run_video_download(
             }
         }
         if let Some((file, _)) = found {
+            let file_len = tokio::fs::metadata(&file)
+                .await
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            let actual_name = file
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(title)
+                .to_string();
+            let _ =
+                repo::set_progress(&session.db, id, file_len as i64, Some(file_len as i64)).await;
             let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
+            let _ = repo::set_file_name(&session.db, id, &actual_name).await;
+            if file_len == 0 || !media_magic_ok(&file) {
+                // yt-dlp exited 0 but what landed on disk is not media
+                // (e.g. an HTML watch page saved under a media name).
+                // Never report that as a successful download.
+                let message = "downloaded file is not a valid media file (a webpage or empty file was saved instead — try again)".to_string();
+                let _ = repo::set_status(&session.db, id, "failed", Some(&message)).await;
+                if let Ok(Some(row)) = repo::get(&session.db, id).await {
+                    let _ = repo::push_history(&session.db, &row, "failed", &now_iso()).await;
+                }
+                session.emit_queue().await;
+                return Err(message);
+            }
             let _ = repo::set_status(&session.db, id, "completed", None).await;
             let _ = repo::mark_completed(&session.db, id, &now_iso()).await;
             if let Ok(Some(row)) = repo::get(&session.db, id).await {
@@ -817,6 +860,54 @@ async fn run_video_download(
         }
         session.emit_queue().await;
         Err(message)
+    }
+}
+
+/// Sniff-check that a finished file really is the media its extension
+/// claims. Catches the failure mode where a watch page (HTML) gets saved
+/// under a media name and would otherwise be marked Completed.
+fn media_magic_ok(path: &Path) -> bool {
+    use std::io::Read;
+
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut buf = [0u8; 16];
+    let Ok(n) = file.read(&mut buf) else {
+        return false;
+    };
+    if n == 0 {
+        return false;
+    }
+    let head = &buf[..n];
+    let text_start: Vec<u8> = head
+        .iter()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(15)
+        .copied()
+        .collect();
+    let text_lower: String = text_start
+        .iter()
+        .map(|b| b.to_ascii_lowercase() as char)
+        .collect();
+    if text_lower.starts_with("<!doctype") || text_lower.starts_with("<html") {
+        return false;
+    }
+    match ext.as_str() {
+        "mp4" | "mov" | "m4v" | "m4a" | "3gp" => n >= 8 && &head[4..8] == b"ftyp",
+        "webm" | "mkv" => head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
+        "mp3" => {
+            head.starts_with(b"ID3") || (n >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0)
+        }
+        "opus" | "ogg" => head.starts_with(b"OggS"),
+        "wav" => head.starts_with(b"RIFF"),
+        "flac" => head.starts_with(b"fLaC"),
+        _ => true,
     }
 }
 

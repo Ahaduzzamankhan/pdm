@@ -292,17 +292,16 @@ fn fmt_size(total: Option<i64>) -> String {
 }
 
 fn truncate(text: &str, width: usize) -> String {
-    let mut out = String::new();
-    let mut count = 0usize;
-    for ch in text.chars() {
-        if count >= width.saturating_sub(1) && width > 0 {
-            out.push('…');
-            return out;
-        }
-        out.push(ch);
-        count += 1;
+    if width == 0 {
+        return String::new();
     }
-    out
+    let mut chars = text.chars();
+    let taken: String = chars.by_ref().take(width - 1).collect();
+    if chars.next().is_some() {
+        format!("{taken}…")
+    } else {
+        taken
+    }
 }
 
 fn pad(text: &str, width: usize) -> String {
@@ -448,7 +447,7 @@ async fn resolve_ids(_ctx: &Ctx, pool: &SqlitePool, args: &[String]) -> CliResul
                 let names: Vec<String> = matches
                     .iter()
                     .take(5)
-                    .map(|r| format!("{} ({})", r.id[..8].to_string(), r.file_name))
+                    .map(|r| format!("{} ({})", &r.id[..8], r.file_name))
                     .collect();
                 return Err(CliError::Runtime(format!(
                     "ambiguous id '{arg}' matches {n} downloads: {}",
@@ -584,7 +583,7 @@ async fn cmd_add(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                 "{} {} {}",
                 ctx.paint.green("queued:"),
                 ctx.paint.bold(&name),
-                ctx.paint.dim(&raw_url)
+                ctx.paint.dim(raw_url)
             );
         }
     }

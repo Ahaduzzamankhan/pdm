@@ -128,6 +128,19 @@ pub async fn set_destination(
         .map(|_| ())
 }
 
+pub async fn set_file_name(
+    pool: &SqlitePool,
+    id: &str,
+    file_name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE downloads SET file_name = ? WHERE id = ?")
+        .bind(file_name)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
 pub async fn set_status(
     pool: &SqlitePool,
     id: &str,

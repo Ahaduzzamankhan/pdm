@@ -86,7 +86,7 @@ jobs:
       - name: Build release binary
         env:
           PDM_UPDATE_PUBKEY_HEX: ${{ vars.PDM_UPDATE_PUBKEY_HEX }}
-        run: cargo build --locked --release -p pdm-app --target ${{ matrix.target }}
+        run: cargo build --locked --release -p pdm-app -p pdm-cli --target ${{ matrix.target }}
       - name: Build installer tools
         run: cargo build --locked --release -p installer-packager -p installer-runtime -p installer-ui --target ${{ matrix.target }}
       - name: Package assets
@@ -99,12 +99,15 @@ jobs:
             windows-*)
               cp "target/${{ matrix.target }}/release/pdm.exe" "dist-assets/pdm-$version-$suffix.exe"
               cp "target/${{ matrix.target }}/release/pdm-native-host.exe" "dist-assets/pdm-native-host-$suffix.exe"
+              cp "target/${{ matrix.target }}/release/pdm-cli.exe" "dist-assets/pdm-cli-$version-$suffix.exe"
               ;;
             *)
               cp "target/${{ matrix.target }}/release/pdm" "dist-assets/pdm-$version-$suffix"
               chmod +x "dist-assets/pdm-$version-$suffix"
               cp "target/${{ matrix.target }}/release/pdm-native-host" "dist-assets/pdm-native-host-$suffix"
               chmod +x "dist-assets/pdm-native-host-$suffix"
+              cp "target/${{ matrix.target }}/release/pdm-cli" "dist-assets/pdm-cli-$version-$suffix"
+              chmod +x "dist-assets/pdm-cli-$version-$suffix"
               ;;
           esac
       - name: Package Debian installer
@@ -119,6 +122,8 @@ jobs:
           chmod 755 "$root/usr/bin/pdm"
           cp "target/${{ matrix.target }}/release/pdm-native-host" "$root/usr/bin/pdm-native-host"
           chmod 755 "$root/usr/bin/pdm-native-host"
+          cp "target/${{ matrix.target }}/release/pdm-cli" "$root/usr/bin/pdm-cli"
+          chmod 755 "$root/usr/bin/pdm-cli"
           cp installer/pdm.desktop "$root/usr/share/applications/pdm.desktop"
           cp crates/pdm-app/assets/icons/icon.png "$root/usr/share/icons/hicolor/256x256/apps/pdm.png"
           cp LICENSE "$root/usr/share/doc/pdm/copyright"
@@ -146,14 +151,15 @@ jobs:
           mkdir -p "$stage"
           cp "target/${{ matrix.target }}/release/pdm" "$stage/pdm"
           cp "target/${{ matrix.target }}/release/pdm-native-host" "$stage/pdm-native-host"
+          cp "target/${{ matrix.target }}/release/pdm-cli" "$stage/pdm-cli"
           cp installer/pdm.desktop "$stage/pdm.desktop"
           cp crates/pdm-app/assets/icons/icon.png "$stage/icon.png"
-          chmod +x "$stage/pdm" "$stage/pdm-native-host"
+          chmod +x "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm-cli"
           ./target/release/pdm-packager manifest --stage "$stage" --out "dist-assets/pdm-installer-manifest-linux-x86_64.json" --version "$version" --os linux --arch x86_64
           ./target/release/pdm-packager verify --manifest "dist-assets/pdm-installer-manifest-linux-x86_64.json" --stage "$stage"
           tar --zstd -cf "dist-assets/pdm-$version-linux-x86_64.tar.zst" -C "$stage" .
           mkdir -p rpmbuild/BUILD rpmbuild/RPMS rpmbuild/SOURCES rpmbuild/SPECS rpmbuild/SRPMS
-          cp "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm.desktop" "$stage/icon.png" rpmbuild/SOURCES/
+          cp "$stage/pdm" "$stage/pdm-native-host" "$stage/pdm-cli" "$stage/pdm.desktop" "$stage/icon.png" rpmbuild/SOURCES/
           cp installer/linux/pdm.spec rpmbuild/SPECS/
           rpmbuild --define "_topdir $PWD/rpmbuild" --define "_version $version" -bb rpmbuild/SPECS/pdm.spec
           cp rpmbuild/RPMS/x86_64/*.rpm "dist-assets/pdm-$version-linux-x86_64.rpm"
@@ -170,6 +176,8 @@ jobs:
           chmod +x "$app/Contents/MacOS/pdm"
           cp "target/${{ matrix.target }}/release/pdm-native-host" "$app/Contents/MacOS/pdm-native-host"
           chmod +x "$app/Contents/MacOS/pdm-native-host"
+          cp "target/${{ matrix.target }}/release/pdm-cli" "$app/Contents/MacOS/pdm-cli"
+          chmod +x "$app/Contents/MacOS/pdm-cli"
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -218,6 +226,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
           Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-cli.exe" "$stage\pdm-cli.exe"
           Copy-Item README.md "$stage\README.md"
           Copy-Item LICENSE "$stage\LICENSE"
           choco install innosetup -y --no-progress
@@ -238,6 +247,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
           Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-cli.exe" "$stage\pdm-cli.exe"
           Copy-Item README.md "$stage\README.md"
           Copy-Item LICENSE "$stage\LICENSE"
           & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-$suffix.json" --version $version --os windows --arch $arch
@@ -439,6 +449,7 @@ jobs:
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           lipo -create "artifacts/arm64/pdm-$version-macos-aarch64" "artifacts/x86_64/pdm-$version-macos-x86_64" -output "$app/Contents/MacOS/pdm"
           lipo -create artifacts/arm64/pdm-native-host-macos-aarch64 artifacts/x86_64/pdm-native-host-macos-x86_64 -output "$app/Contents/MacOS/pdm-native-host"
+          lipo -create "artifacts/arm64/pdm-cli-$version-macos-aarch64" "artifacts/x86_64/pdm-cli-$version-macos-x86_64" -output "$app/Contents/MacOS/pdm-cli"
           chmod +x "$app/Contents/MacOS"/*
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>

@@ -446,6 +446,7 @@ impl PdmApp {
                                         .label("Clear")
                                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                                             this.selection.clear();
+                                            this.focused_id = None;
                                             cx.notify();
                                         })),
                                 ),
