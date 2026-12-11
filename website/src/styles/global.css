@@ -55,18 +55,6 @@ a { color: var(--primary); }
 }
 .js .reveal.in { opacity: 1; transform: none; }
 
-/* ---------- 3D perspective entrances (same .in reveal observer) ---------- */
-.js .rs3d {
-  opacity: 0;
-  transform: perspective(1200px) rotateX(9deg) translateY(26px);
-  transform-origin: center top;
-  transition: opacity .6s ease, transform .65s cubic-bezier(.22,.61,.36,1);
-}
-.js .rs3d.in { opacity: 1; transform: perspective(1200px) rotateX(0deg) translateY(0); }
-
-/* ---------- mouse-tracking 3D tilt (JS sets the transform) ---------- */
-.tilt:hover { will-change: transform; }
-
 /* ---------- top bar (mirrors the app titlebar) ---------- */
 header.topbar {
   position: sticky; top: 0; z-index: 10;
@@ -107,48 +95,34 @@ nav.links a:hover { color: var(--text); }
   border: 1px solid var(--primary);
 }
 .nav-dl:hover { filter: brightness(1.08); }
-.nav-dl {
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -2px 0 rgba(0,0,0,.25), 0 6px 16px var(--shadow);
-  transition: transform .12s ease, filter .12s ease, box-shadow .12s ease;
-}
-.nav-dl:active {
-  transform: translateY(1px);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), inset 0 -1px 0 rgba(0,0,0,.2), 0 2px 6px var(--shadow);
-}
 
 /* ---------- hero ---------- */
 .hero {
   text-align: center; padding: 72px 0 8px;
-  position: relative; overflow: hidden; perspective: 1200px;
+  position: relative; overflow: visible;
 }
-#hero-canvas {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none;
-  -webkit-mask-image: radial-gradient(ellipse 115% 100% at 50% 42%, black 68%, transparent 100%);
-  mask-image: radial-gradient(ellipse 115% 100% at 50% 42%, black 68%, transparent 100%);
-}
-.hero > *:not(#hero-canvas):not(.hero-side) { position: relative; z-index: 1; }
+.hero > *:not(.hero-side) { position: relative; z-index: 1; }
 .hero-side {
-  position: absolute; top: 36%; width: 232px; z-index: 1;
+  position: absolute; top: 26%; width: 208px; z-index: 1;
   text-align: left; padding: 16px 18px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 18px 40px var(--shadow);
   pointer-events: none;
-  animation: heroFloat 7s ease-in-out infinite;
 }
 .hero-side.side-left { left: 4px; }
-.hero-side.side-right { right: 4px; animation-delay: -3.5s; }
+.hero-side.side-right { right: 4px; top: 26%; }
 .hero-side h3 {
   margin: 0 0 10px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
   color: var(--primary); font-family: "Space Mono", monospace; font-weight: 700;
 }
 .hero-side ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--muted); }
 .hero-side li b { color: var(--primary); font-family: "Space Mono", monospace; }
-@keyframes heroFloat {
-  0%, 100% { transform: translateY(0) translateZ(24px); }
-  50% { transform: translateY(-8px) translateZ(24px); }
+@media (max-width: 1149px) { .hero-side { display: none; } }
+@media (min-width: 1700px) {
+  .hero-side { width: 232px; }
+  .hero-side.side-left { left: -252px; }
+  .hero-side.side-right { right: -252px; }
 }
-@media (max-width: 1249px) { .hero-side { display: none; } }
 .hero .kicker-chip {
   display: inline-flex; align-items: center; gap: 8px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
@@ -175,16 +149,8 @@ h1 .accent { color: var(--primary); }
   transition: transform .12s ease, border-color .12s ease, background .12s ease, filter .12s ease;
 }
 .dl-btn:hover { border-color: var(--primary); transform: translateY(-1px); }
-.dl-btn:active { transform: translateY(1px); }
-.dl-btn.primary {
-  background: var(--primary); color: var(--primary-fg); border-color: var(--primary);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -2px 0 rgba(0,0,0,.25), 0 10px 24px var(--shadow);
-}
+.dl-btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 .dl-btn.primary:hover { filter: brightness(1.07); }
-.dl-btn.primary:active {
-  transform: translateY(1px);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), inset 0 -1px 0 rgba(0,0,0,.2), 0 3px 8px var(--shadow);
-}
 .dl-btn.ghost { background: transparent; color: var(--muted); }
 .dl-btn.ghost:hover { color: var(--text); }
 .dl-btn .os { display: block; font-size: 11.5px; font-weight: 400; opacity: .8; font-family: "Space Mono", monospace; }
@@ -198,14 +164,9 @@ h1 .accent { color: var(--primary); }
   color: var(--muted); font-size: 12.5px; text-decoration: none;
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
   padding: 5px 12px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 2px 6px var(--shadow);
-  transition: transform .12s ease, border-color .12s ease, color .12s ease, box-shadow .12s ease;
+  transition: border-color .12s ease, color .12s ease;
 }
-.dl-others a:hover { color: var(--primary); border-color: var(--primary); transform: translateY(-1px); }
-.dl-others a:active {
-  transform: translateY(1px);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.03), 0 1px 3px var(--shadow);
-}
+.dl-others a:hover { color: var(--primary); border-color: var(--primary); }
 .dl-note { color: var(--muted); font-size: 13px; }
 .dl-note .mono { font-size: 12.5px; }
 
@@ -255,8 +216,8 @@ h1 .accent { color: var(--primary); }
 .ph-close:hover { color: var(--text); }
 
 /* ---------- app preview (real screenshots, window frame) ---------- */
-.preview { margin: 40px auto 0; max-width: 1020px; perspective: 1200px; }
-.shot-3d { position: relative; transform-style: preserve-3d; }
+.preview { margin: 40px auto 0; max-width: 1020px; }
+.shot-wrap { position: relative; }
 .shot-frame {
   border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
   background: var(--sidebar);
@@ -286,7 +247,6 @@ html[data-theme="light"] .shot-frame img.shot-dark { display: none; }
 .shot-tags span b { color: var(--primary); font-weight: 700; }
 .shot-badge {
   position: absolute; z-index: 2;
-  transform: translateZ(30px);
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
   color: var(--muted); font-size: 12px; padding: 6px 12px; white-space: nowrap;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 12px 28px var(--shadow);
@@ -297,7 +257,7 @@ html[data-theme="light"] .shot-frame img.shot-dark { display: none; }
 .shot-badge.b-resume { top: 44%; left: -10px; }
 
 /* ---------- all downloads (every variant) ---------- */
-.dl-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; perspective: 1200px; }
+.dl-groups { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
 .dl-card { display: flex; flex-direction: column; gap: 8px; }
 .dl-card.detected { border-color: var(--primary); }
 .dl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -311,8 +271,7 @@ html[data-theme="light"] .shot-frame img.shot-dark { display: none; }
   padding: 8px 11px; text-decoration: none; color: var(--text);
   transition: transform .12s ease, border-color .12s ease, background .12s ease;
 }
-.dl-file:hover { border-color: var(--primary); transform: translateY(-1px); }
-.dl-file:active { transform: translateY(1px); }
+.dl-file:hover { border-color: var(--primary); }
 .dl-file .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Space Mono", monospace; font-size: 11.5px; }
 .dl-file .fkind { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dl-file .fget { color: var(--primary); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
@@ -485,6 +444,7 @@ footer {
 @media (max-width: 760px) {
   nav.links { display: none; }
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .dl-groups { grid-template-columns: 1fr; }
   .stats .stat:nth-child(3) { border-left: none; }
   .stats .stat:nth-child(n+3) { border-top: 1px solid var(--border); }
   .hero { padding-top: 56px; }
@@ -529,5 +489,4 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .js .reveal { opacity: 1; transform: none; }
-  .js .rs3d { opacity: 1; transform: none; }
 }

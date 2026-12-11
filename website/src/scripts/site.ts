@@ -33,11 +33,41 @@ document.getElementById("theme-toggle")?.addEventListener("click", () => {
 });
 
 // ------------------------------------------------------- Product Hunt
+// Show only after the visitor has scrolled past the hero (or after 20s) so
+// it never covers the download buttons, and never again once dismissed.
 const phBanner = document.getElementById("ph-banner");
-window.setTimeout(() => phBanner?.classList.add("show"), 2000);
-document
-  .getElementById("ph-close")
-  ?.addEventListener("click", () => phBanner?.classList.remove("show"));
+const phDismissed = ((): boolean => {
+  try {
+    return localStorage.getItem("pdm-ph-dismissed") === "1";
+  } catch {
+    return false;
+  }
+})();
+if (phBanner && !phDismissed) {
+  let phShown = false;
+  const showPh = (): void => {
+    if (!phShown) {
+      phShown = true;
+      phBanner.classList.add("show");
+    }
+  };
+  const onPhScroll = (): void => {
+    if (window.scrollY > 480) {
+      showPh();
+      window.removeEventListener("scroll", onPhScroll);
+    }
+  };
+  window.addEventListener("scroll", onPhScroll, { passive: true });
+  window.setTimeout(showPh, 20000);
+}
+document.getElementById("ph-close")?.addEventListener("click", () => {
+  phBanner?.classList.remove("show");
+  try {
+    localStorage.setItem("pdm-ph-dismissed", "1");
+  } catch {
+    /* storage unavailable — dismissal lasts for this view only */
+  }
+});
 
 // ------------------------------------------------------------- downloads
 interface ReleaseAsset {
@@ -498,401 +528,3 @@ if (
   }
 }
 
-// ------------------------------------------------- hero stream canvas (3D)
-// Lightweight 2D-canvas visualisation behind the hero: 32 streams feed a
-// wireframe file block split into 8 segments. One segment periodically
-// stalls; donor streams split off to steal its remaining work, then it
-// catches up. DPR capped at 1.5, paused while off-screen, and rendered as
-// a single static frame under reduced-motion. No dependencies.
-const heroCanvas = document.getElementById(
-  "hero-canvas",
-) as HTMLCanvasElement | null;
-if (heroCanvas && heroCanvas.parentElement) {
-  const ctx = heroCanvas.getContext("2d");
-  const hero = heroCanvas.parentElement;
-  if (ctx) {
-    interface HeroPalette {
-      stream: string;
-      streamDim: string;
-      blue: string;
-      edge: string;
-      faceTop: string;
-      faceSide: string;
-      grid: string;
-    }
-    const withAlpha = (hex: string, alpha: number): string => {
-      const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
-      if (!m) return hex;
-      const n = parseInt(m[1], 16);
-      return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
-    };
-    const readPalette = (): HeroPalette => {
-      const dark =
-        document.documentElement.getAttribute("data-theme") !== "light";
-      const primary =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--primary")
-          .trim() || "#2563eb";
-      return dark
-        ? {
-            stream: "rgba(148,163,184,0.15)",
-            streamDim: "rgba(148,163,184,0.05)",
-            blue: primary,
-            edge: "rgba(148,163,184,0.55)",
-            faceTop: "rgba(148,163,184,0.10)",
-            faceSide: "rgba(13,14,17,0.85)",
-            grid: "rgba(148,163,184,0.32)",
-          }
-        : {
-            stream: "rgba(100,116,139,0.16)",
-            streamDim: "rgba(100,116,139,0.07)",
-            blue: primary,
-            edge: "rgba(100,116,139,0.55)",
-            faceTop: "rgba(100,116,139,0.10)",
-            faceSide: "rgba(243,244,246,0.88)",
-            grid: "rgba(100,116,139,0.32)",
-          };
-    };
-    let pal = readPalette();
-    new MutationObserver(() => {
-      pal = readPalette();
-    }).observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-theme"],
-    });
-    const rand = (i: number, salt: number): number => {
-      const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    };
-    interface Pt {
-      x: number;
-      y: number;
-    }
-    const SEG_COLS = 4;
-    const SEG_ROWS = 2;
-    const SEGMENTS = SEG_COLS * SEG_ROWS;
-    const STREAMS = 32;
-    let W = 0;
-    let H = 0;
-    let block = { x: 0, y: 0, w: 0, h: 0, ox: 0, oy: 0 };
-    let sources: Pt[] = [];
-    let targets: Pt[] = [];
-    let segs: { x: number; y: number; w: number; h: number; cx: number; cy: number }[] = [];
-    const progress: number[] = new Array(SEGMENTS).fill(0);
-    const rates: number[] = Array.from(
-      { length: SEGMENTS },
-      (_, i) => 0.05 + rand(i, 7) * 0.045,
-    );
-    let stalled = -1;
-    let stealUntil = 0;
-    let stealFrom: number[] = [];
-    let nextStallAt = performance.now() + 3200;
-    let doneAt = 0;
-    const bendOf = (i: number): number => (rand(i, 3) - 0.5) * 34;
-    const bez = (p0: Pt, p1: Pt, t: number, bend: number): Pt => {
-      const cxp = p0.x + (p1.x - p0.x) * 0.45;
-      const cyp = p0.y + (p1.y - p0.y) * 0.45 + bend;
-      const u = 1 - t;
-      return {
-        x: u * u * p0.x + 2 * u * t * cxp + t * t * p1.x,
-        y: u * u * p0.y + 2 * u * t * cyp + t * t * p1.y,
-      };
-    };
-    const layout = (): void => {
-      W = hero.clientWidth;
-      H = hero.clientHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      heroCanvas.width = Math.max(1, Math.round(W * dpr));
-      heroCanvas.height = Math.max(1, Math.round(H * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const bw = Math.min(Math.max(W * 0.2, 140), 200);
-      const bh = bw * 0.6;
-      const maxBlockX = W - bw * 0.8 - 20;
-      block = {
-        x: Math.max(bw * 0.62, Math.min(W * 0.72, maxBlockX)),
-        y: H * 0.46,
-        w: bw,
-        h: bh,
-        ox: bw * 0.3,
-        oy: -bh * 0.46,
-      };
-      const fx = block.x - bw / 2;
-      const fy = block.y - bh / 2;
-      segs = [];
-      for (let r = 0; r < SEG_ROWS; r++) {
-        for (let c = 0; c < SEG_COLS; c++) {
-          segs.push({
-            x: fx + (c * bw) / SEG_COLS,
-            y: fy + (r * bh) / SEG_ROWS,
-            w: bw / SEG_COLS,
-            h: bh / SEG_ROWS,
-            cx: fx + ((c + 0.5) * bw) / SEG_COLS,
-            cy: fy + ((r + 0.5) * bh) / SEG_ROWS,
-          });
-        }
-      }
-      sources = Array.from({ length: STREAMS }, (_, i) => ({
-        x: -16,
-        y: H * 0.1 + (i / (STREAMS - 1)) * H * 0.8,
-      }));
-      targets = Array.from({ length: STREAMS }, (_, i) => {
-        const s = segs[i % SEGMENTS];
-        return {
-          x: s.x + 3 + rand(i, 1) * Math.max(1, s.w - 6),
-          y: s.cy + (rand(i, 2) - 0.5) * s.h * 0.6,
-        };
-      });
-    };
-    const poly = (pts: Pt[], fill: string): void => {
-      ctx.beginPath();
-      pts.forEach((p, i) => {
-        if (i === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = pal.edge;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    };
-    const drawBlock = (): void => {
-      const { x, y, w: bw, h: bh, ox, oy } = block;
-      const fx = x - bw / 2;
-      const fy = y - bh / 2;
-      const fl: Pt = { x: fx, y: fy };
-      const fr: Pt = { x: fx + bw, y: fy };
-      const fbr: Pt = { x: fx + bw, y: fy + bh };
-      const fbl: Pt = { x: fx, y: fy + bh };
-      const bl: Pt = { x: fl.x + ox, y: fl.y + oy };
-      const br: Pt = { x: fr.x + ox, y: fr.y + oy };
-      const bbr: Pt = { x: fbr.x + ox, y: fbr.y + oy };
-      const tbl: Pt = { x: fbl.x + ox, y: fbl.y + oy };
-      poly([fl, bl, br, fr], pal.faceTop);
-      poly([fl, fbl, tbl, bl], pal.faceSide);
-      for (let i = 0; i < SEGMENTS; i++) {
-        const s = segs[i];
-        ctx.fillStyle = "rgba(148,163,184,0.05)";
-        ctx.fillRect(s.x, s.y, s.w, s.h);
-        if (progress[i] > 0) {
-          ctx.fillStyle =
-            i === stalled ? "rgba(148,163,184,0.22)" : withAlpha(pal.blue, 0.26);
-          ctx.fillRect(s.x, s.y, Math.max(2, s.w * progress[i]), s.h);
-        }
-        ctx.strokeStyle = pal.grid;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(s.x + 0.5, s.y + 0.5, s.w - 1, s.h - 1);
-      }
-      ctx.strokeStyle = pal.edge;
-      ctx.beginPath();
-      ctx.moveTo(fl.x, fl.y);
-      ctx.lineTo(fr.x, fr.y);
-      ctx.lineTo(fbr.x, fbr.y);
-      ctx.lineTo(fbl.x, fbl.y);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(fr.x, fr.y);
-      ctx.lineTo(br.x, br.y);
-      ctx.lineTo(bbr.x, bbr.y);
-      ctx.moveTo(fl.x, fl.y);
-      ctx.lineTo(bl.x, bl.y);
-      ctx.stroke();
-    };
-    const curvePath = (p0: Pt, p1: Pt, bend: number): void => {
-      ctx.beginPath();
-      for (let s = 0; s <= 20; s++) {
-        const pt = bez(p0, p1, s / 20, bend);
-        if (s === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      }
-    };
-    const drawStreams = (now: number): void => {
-      const stealing = stalled >= 0 && now < stealUntil;
-      for (let i = 0; i < STREAMS; i++) {
-        const isStalled = i % SEGMENTS === stalled;
-        const p0 = sources[i];
-        const p1 = targets[i];
-        const bend = bendOf(i);
-        curvePath(p0, p1, bend);
-        ctx.strokeStyle = isStalled ? pal.streamDim : pal.stream;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        const speed = (0.22 + rand(i, 5) * 0.2) * (isStalled ? 0.12 : 1);
-        for (let k = 0; k < 3; k++) {
-          const t = ((now / 1000) * speed + k / 3 + rand(i, 6)) % 1;
-          const pt = bez(p0, p1, t, bend);
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
-          ctx.fillStyle = isStalled
-            ? "rgba(148,163,184,0.35)"
-            : withAlpha(pal.blue, 0.6);
-          ctx.fill();
-        }
-      }
-      if (stealing) {
-        const end: Pt = { x: segs[stalled].cx, y: segs[stalled].cy };
-        for (const di of stealFrom) {
-          const mid = bez(sources[di], targets[di], 0.55, bendOf(di));
-          const bend = bendOf(di) * -0.5;
-          curvePath(mid, end, bend);
-          ctx.strokeStyle = withAlpha(pal.blue, 0.55);
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-          for (let k = 0; k < 2; k++) {
-            const t = ((now / 1000) * 0.55 + k / 2 + rand(di, 9)) % 1;
-            const pt = bez(mid, end, t, bend);
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
-            ctx.fillStyle = withAlpha(pal.blue, 0.9);
-            ctx.fill();
-          }
-        }
-      }
-    };
-    const step = (now: number, dt: number): void => {
-      for (let i = 0; i < SEGMENTS; i++) {
-        if (i === stalled) {
-          if (now < stealUntil) progress[i] = Math.min(1, progress[i] + dt * 0.3);
-        } else {
-          progress[i] = Math.min(1, progress[i] + dt * rates[i]);
-        }
-      }
-      if (stalled >= 0 && now >= stealUntil) {
-        stalled = -1;
-        stealFrom = [];
-        nextStallAt = now + 3200 + Math.random() * 2800;
-      }
-      if (stalled < 0 && now >= nextStallAt) {
-        let cand = -1;
-        let min = 2;
-        for (let i = 0; i < SEGMENTS; i++) {
-          if (progress[i] < 0.92 && progress[i] < min) {
-            min = progress[i];
-            cand = i;
-          }
-        }
-        if (cand >= 0) {
-          stalled = cand;
-          const donors = [...Array(SEGMENTS).keys()]
-            .filter((s) => s !== cand)
-            .sort((a, b) => progress[b] - progress[a])
-            .slice(0, 2);
-          stealFrom = [];
-          for (const s of donors) {
-            for (let i = 0; i < STREAMS; i++) {
-              if (i % SEGMENTS === s) {
-                stealFrom.push(i);
-                break;
-              }
-            }
-          }
-          stealUntil = now + 2000;
-        }
-      }
-      if (progress.every((p) => p >= 1)) {
-        if (!doneAt) doneAt = now;
-        if (now - doneAt > 1400) {
-          progress.fill(0);
-          doneAt = 0;
-          stalled = -1;
-          stealFrom = [];
-          nextStallAt = now + 2800;
-        }
-      } else {
-        doneAt = 0;
-      }
-    };
-    const drawFrame = (now: number): void => {
-      ctx.clearRect(0, 0, W, H);
-      drawStreams(now);
-      drawBlock();
-    };
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    layout();
-    if (reducedMotion) {
-      for (let i = 0; i < SEGMENTS; i++) progress[i] = 0.35 + i * 0.06;
-      drawFrame(1200);
-    } else {
-      let raf = 0;
-      let last = performance.now();
-      let running = false;
-      const frame = (now: number): void => {
-        if (!running) {
-          raf = 0;
-          return;
-        }
-        raf = requestAnimationFrame(frame);
-        const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
-        last = now;
-        step(now, dt);
-        drawFrame(now);
-      };
-      const start = (): void => {
-        if (!raf) {
-          last = performance.now();
-          raf = requestAnimationFrame(frame);
-        }
-      };
-      new IntersectionObserver(
-        (entries) => {
-          running = entries.some((e) => e.isIntersecting);
-          if (running) start();
-        },
-        { threshold: 0.02 },
-      ).observe(hero);
-      let resizeTimer: number | undefined;
-      new ResizeObserver(() => {
-        window.clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(layout, 120);
-      }).observe(hero);
-    }
-  }
-}
-
-// ------------------------------------------------------------- 3D tilt cards
-// Pointer-tracked rotateX/rotateY (rAF-throttled) for .tilt elements inside
-// perspective containers; resets cleanly on leave. Skipped for touch and
-// reduced-motion users.
-const tiltFine =
-  window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
-  !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-function bindTilt(scope: ParentNode): void {
-  if (!tiltFine) return;
-  scope
-    .querySelectorAll<HTMLElement>(".tilt:not([data-tilt-bound])")
-    .forEach((el) => {
-      el.dataset.tiltBound = "1";
-    const max = Number(el.dataset.tilt || 6);
-    let raf = 0;
-    let rx = 0;
-    let ry = 0;
-    const apply = (): void => {
-      raf = 0;
-      el.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-    };
-    el.addEventListener("pointermove", (e) => {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) return;
-      const px = (e.clientX - r.left) / r.width - 0.5;
-      const py = (e.clientY - r.top) / r.height - 0.5;
-      ry = px * 2 * max;
-      rx = -py * 2 * max;
-      el.style.transition = "transform .12s ease-out";
-      if (!raf) raf = requestAnimationFrame(apply);
-    });
-    el.addEventListener("pointerleave", () => {
-      el.style.transition = "transform .45s cubic-bezier(.22,.61,.36,1)";
-      rx = 0;
-      ry = 0;
-      if (!raf) raf = requestAnimationFrame(apply);
-      window.setTimeout(() => {
-        el.style.transform = "";
-        el.style.transition = "";
-      }, 480);
-    });
-    });
-}
-bindTilt(document);
