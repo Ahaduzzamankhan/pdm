@@ -613,7 +613,7 @@ impl Element for TextElement {
             vec![run]
         };
 
-        let font_size = style.font_size.to_pixels(window.rem_size());
+        let font_size = px(13.0);
         let line = window
             .text_system()
             .shape_line(display_text, font_size, &runs, None);

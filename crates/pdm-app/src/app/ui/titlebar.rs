@@ -8,6 +8,24 @@ use pdm_ui::{Button, IconName as AssetIcon, Input};
 use crate::services::Command;
 
 use super::super::{Filter, PdmApp};
+
+/// Restore a maximized window. Upstream gpui's Windows `zoom()` only ever
+/// issues SW_MAXIMIZE (no toggle), so un-maximizing goes through Win32.
+#[cfg(windows)]
+fn restore_window(window: &Window) {
+    use raw_window_handle::HasWindowHandle;
+    if let Ok(handle) = window.window_handle()
+        && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
+    {
+        let hwnd = handle.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                hwnd,
+                windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+            );
+        }
+    }
+}
 use super::palette::Palette;
 use super::widgets::{icon_element, mono_element};
 
@@ -76,7 +94,16 @@ impl PdmApp {
                     // if it doesn't, the button still works.
                     .on_click(cx.listener(move |this, _, window, _cx| match id {
                         "win-min" => window.minimize_window(),
-                        "win-max" => window.zoom_window(),
+                        "win-max" => {
+                            if window.is_maximized() {
+                                #[cfg(windows)]
+                                restore_window(window);
+                                #[cfg(not(windows))]
+                                window.zoom_window();
+                            } else {
+                                window.zoom_window();
+                            }
+                        }
                         "win-close" => {
                             if this.close_to_tray {
                                 window.minimize_window();
@@ -342,7 +369,7 @@ impl PdmApp {
                             .global_speed_limit
                             .map(|v| crate::format::format_speed(v as i64))
                             .unwrap_or_else(|| "unlimited".to_string());
-                        this.child(
+                        this.child(gpui::deferred(
                             div()
                                 .absolute()
                                 .left(px(0.0))
@@ -401,7 +428,7 @@ impl PdmApp {
                                     "Downloaded (listed)",
                                     crate::format::format_bytes(Some(session_total)),
                                 )),
-                        )
+                        ))
                     }),
             )
             .child(
@@ -529,7 +556,7 @@ impl PdmApp {
                     .bg(if active {
                         palette.primary_fg.opacity(0.18)
                     } else {
-                        palette.muted
+                        palette.border
                     })
                     .flex()
                     .items_center()

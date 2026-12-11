@@ -3259,7 +3259,7 @@ impl PdmApp {
                             .text_color(if selected {
                                 palette.primary_fg
                             } else {
-                                palette.muted
+                                palette.faint
                             })
                             .child(label),
                     )

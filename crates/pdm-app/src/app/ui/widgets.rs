@@ -125,7 +125,7 @@ pub(crate) fn progress_bar(
         .w_full()
         .h(height)
         .rounded_full()
-        .bg(palette.muted)
+        .bg(palette.border)
         .overflow_hidden()
         .child(
             div()
