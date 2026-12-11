@@ -607,8 +607,9 @@ if (heroCanvas && heroCanvas.parentElement) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const bw = Math.min(Math.max(W * 0.2, 140), 200);
       const bh = bw * 0.6;
+      const maxBlockX = W - bw * 0.8 - 20;
       block = {
-        x: Math.min(W * 0.72, Math.max(bw * 0.7, W - bw * 0.62)),
+        x: Math.max(bw * 0.62, Math.min(W * 0.72, maxBlockX)),
         y: H * 0.46,
         w: bw,
         h: bh,

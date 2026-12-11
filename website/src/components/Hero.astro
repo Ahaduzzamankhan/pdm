@@ -13,6 +13,24 @@ const STATS = [
 
 <div class="hero">
   <canvas id="hero-canvas" aria-hidden="true"></canvas>
+  <div class="hero-side side-left" aria-hidden="true">
+    <h3>Core engine</h3>
+    <ul>
+      <li><b>32</b> parallel streams / file</li>
+      <li>Segment stealing on stalls</li>
+      <li>10s stall watchdog</li>
+      <li>Mirror rotation</li>
+    </ul>
+  </div>
+  <div class="hero-side side-right" aria-hidden="true">
+    <h3>Safe &amp; exact</h3>
+    <ul>
+      <li>Byte-exact resume</li>
+      <li>SHA-256 verified</li>
+      <li>Range-checked segments</li>
+      <li>Never overwrites silently</li>
+    </ul>
+  </div>
   <span class="kicker-chip"><span class="dot-live"></span> Free &amp; open source · MIT · Windows · Linux · macOS</span>
   <img class="logo" src={`${base}icon.png`} alt="PDM app icon" />
   <h1>Downloads,<br /><span class="accent">handled properly.</span></h1>
