@@ -1,0 +1,398 @@
+#![allow(unused_imports)]
+//! Custom title bar, toolbar, and sidebar nav item.
+
+use gpui_kit::assets::IconName as AssetIcon;
+use gpui_kit::base::InteractiveElementExt as _;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    input::{Input, InputEvent, InputState},
+    theme::ThemeMode,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::services::Command;
+
+use super::super::{Filter, PdmApp};
+use super::palette::Palette;
+use super::widgets::icon_element;
+
+impl PdmApp {
+    pub(crate) fn render_titlebar(
+        &mut self,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let maximized = window.is_maximized();
+
+        let drag_zone = |id: &'static str, this: Div| {
+            this.id(id)
+                .on_mouse_down(MouseButton::Left, |_, window, _cx| {
+                    window.start_window_move();
+                })
+                .on_double_click(|_, window, _cx| {
+                    window.zoom_window();
+                })
+        };
+
+        let window_control =
+            |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
+                div()
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(44.0))
+                    .h_full()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(palette.text)
+                    .hover(|s| {
+                        if is_close {
+                            s.bg(palette.danger).text_color(palette.danger_fg)
+                        } else {
+                            s.bg(palette.hover)
+                        }
+                    })
+                    .active(|s| {
+                        if is_close {
+                            s.bg(palette.danger)
+                        } else {
+                            s.bg(palette.selected)
+                        }
+                    })
+                    .child(icon_element(icon, palette.text, px(15.0)))
+                    // On Windows the platform hit-test must classify these
+                    // as caption buttons; unmarked areas become drag regions
+                    // and swallow the click (the maximize button then looks
+                    // stuck once maximized). The OS handles the action there,
+                    // so no click handler is registered on Windows.
+                    .when(cfg!(target_os = "windows"), |this| {
+                        this.window_control_area(match id {
+                            "win-min" => WindowControlArea::Min,
+                            "win-max" => WindowControlArea::Max,
+                            _ => WindowControlArea::Close,
+                        })
+                    })
+                    .when(!cfg!(target_os = "windows"), |this| {
+                        this.on_click(cx.listener(move |_this, _, window, _cx| match id {
+                            "win-min" => window.minimize_window(),
+                            "win-max" => window.zoom_window(),
+                            "win-close" => window.remove_window(),
+                            _ => window.remove_window(),
+                        }))
+                    })
+            };
+
+        div()
+            .id("titlebar")
+            .flex()
+            .flex_row()
+            .items_center()
+            .h(px(44.0))
+            .flex_shrink_0()
+            .when(cfg!(target_os = "macos"), |this| this.pl(px(84.0)))
+            .border_b_1()
+            .border_color(palette.border)
+            .bg(palette.sidebar)
+            .child(drag_zone(
+                "titlebar-drag-start",
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .h_full()
+                    .px_3()
+                    .flex_shrink_0()
+                    .child(
+                        img("icons/icon.png")
+                            .w(px(20.0))
+                            .h(px(20.0))
+                            .rounded(px(5.0))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.text)
+                            .child("PDM"),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child("Public Download Manager"),
+                    ),
+            ))
+            .child(drag_zone("titlebar-drag-fill", div().flex_1().h_full()))
+            .when(!cfg!(target_os = "macos"), |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .h_full()
+                        .flex_shrink_0()
+                        .ml_2()
+                        .child(window_control("win-min", AssetIcon::Minus, false, cx))
+                        .child(window_control(
+                            "win-max",
+                            if maximized {
+                                AssetIcon::Copy
+                            } else {
+                                AssetIcon::Square
+                            },
+                            false,
+                            cx,
+                        ))
+                        .child(window_control("win-close", AssetIcon::X, true, cx)),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(crate) fn render_toolbar(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let has_selection = !self.effective_selection().is_empty();
+        let search = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .w(px(320.0))
+            .max_w(px(420.0))
+            .child(icon_element(AssetIcon::Search, palette.faint, px(15.0)))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search_input.clone())
+                        .appearance(false)
+                        .bordered(true)
+                        .cleanable(true)
+                        .h(px(28.0)),
+                ),
+            );
+
+        let action = |id: &'static str,
+                      icon: AssetIcon,
+                      label: &'static str,
+                      disabled: bool,
+                      danger: bool,
+                      _this: &Self,
+                      cx: &mut Context<Self>| {
+            let mut button = Button::new(id)
+                .rounded(px(6.0))
+                .ghost()
+                .small()
+                .icon(icon)
+                .label(label)
+                .disabled(disabled);
+            if danger {
+                button = button.danger();
+            }
+            button.on_click(cx.listener(move |this: &mut Self, _, _, cx| match id {
+                "act-pause" => this.pause_selection(cx),
+                "act-resume" => this.resume_selection(cx),
+                "act-cancel" => this.cancel_selection(cx),
+                "act-remove" => this.request_remove(cx),
+                _ => {}
+            }))
+        };
+
+        div()
+            .id("toolbar")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .h(px(48.0))
+            .flex_shrink_0()
+            .px_3()
+            .border_b_1()
+            .border_color(palette.border)
+            .bg(palette.background)
+            .child(search)
+            .child(
+                div().px_1().child(
+                    Button::new("tb-add")
+                        .rounded(px(6.0))
+                        .primary()
+                        .small()
+                        .icon(AssetIcon::Plus)
+                        .label("Add download")
+                        .tooltip("Add download (Ctrl+N)")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_add(window, cx);
+                        })),
+                ),
+            )
+            .child(
+                Button::new("act-refresh")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .icon(AssetIcon::RefreshCw)
+                    .tooltip("Refresh (F5)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(Command::Load);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("act-details")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .selected(self.show_details)
+                    .icon(AssetIcon::Info)
+                    .tooltip("Toggle details (Ctrl+I)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_details = !this.show_details;
+                        cx.notify();
+                    })),
+            )
+            .child(div().flex_1())
+            .child(action(
+                "act-pause",
+                AssetIcon::Pause,
+                "Pause",
+                !self.selection_can_pause(),
+                false,
+                self,
+                cx,
+            ))
+            .child(action(
+                "act-resume",
+                AssetIcon::Play,
+                "Resume",
+                !self.selection_can_resume(),
+                false,
+                self,
+                cx,
+            ))
+            .child(action(
+                "act-cancel",
+                AssetIcon::Square,
+                "Cancel",
+                !self.selection_can_cancel(),
+                false,
+                self,
+                cx,
+            ))
+            .child(div().w(px(1.0)).h(px(20.0)).bg(palette.border))
+            .child(action(
+                "act-remove",
+                AssetIcon::Trash,
+                "Remove",
+                !has_selection,
+                true,
+                self,
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn nav_item(
+        &self,
+        palette: &Palette,
+        id: impl Into<SharedString>,
+        icon: AssetIcon,
+        label: &str,
+        count: Option<usize>,
+        active: bool,
+        filter: Option<Filter>,
+        category_id: Option<Option<i64>>,
+        color_override: Option<Hsla>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let color = color_override.unwrap_or(if active {
+            palette.accent_fg
+        } else {
+            palette.faint
+        });
+        let mut item = div()
+            .id(SharedString::from(format!("nav-{}", id.into())))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .h(px(32.0))
+            .px_2()
+            .rounded_md()
+            .cursor_pointer()
+            .when(active, |this| this.bg(palette.accent))
+            .when(!active, |this| this.hover(|s| s.bg(palette.hover)))
+            .when(active, |this| {
+                this.child(
+                    div()
+                        .w(px(3.0))
+                        .h(px(16.0))
+                        .rounded_full()
+                        .bg(palette.primary)
+                        .flex_shrink_0(),
+                )
+            })
+            .child(icon_element(icon, color, px(16.0)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .when(active, |this| this.font_weight(FontWeight::MEDIUM))
+                    .text_color(if active {
+                        palette.accent_fg
+                    } else {
+                        palette.text
+                    })
+                    .child(label.to_string()),
+            );
+        if let Some(count) = count.filter(|value| *value > 0) {
+            item = item.child(
+                div()
+                    .flex_shrink_0()
+                    .min_w(px(20.0))
+                    .h(px(18.0))
+                    .px_1()
+                    .rounded_full()
+                    .bg(if active {
+                        palette.primary_fg.opacity(0.18)
+                    } else {
+                        palette.muted
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_family("Space Mono")
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if active {
+                        palette.accent_fg
+                    } else {
+                        palette.faint
+                    })
+                    .child(count.to_string()),
+            );
+        }
+        item.on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+            if let Some(filter) = filter {
+                this.filter = filter;
+                this.category_filter = None;
+                this.selection.clear();
+            }
+            if let Some(category) = category_id {
+                this.category_filter = category;
+                this.selection.clear();
+            }
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+}
