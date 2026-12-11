@@ -455,8 +455,10 @@ footer {
 .foot-links a:hover { color: var(--primary); }
 
 /* ---------- responsive ---------- */
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .brand .sub { display: none; }
+}
+@media (max-width: 900px) {
   nav.links { gap: 14px; }
 }
 @media (max-width: 760px) {
