@@ -104,7 +104,7 @@ impl PdmApp {
     pub(crate) fn render_titlebar(
         &mut self,
         palette: &Palette,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let drag_zone = |id: &'static str, this: Div| {
