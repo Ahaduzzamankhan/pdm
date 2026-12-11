@@ -14,7 +14,7 @@ use super::super::{Filter, PdmApp};
 #[cfg(windows)]
 fn restore_window(window: &Window) {
     use raw_window_handle::HasWindowHandle;
-    if let Ok(handle) = window.window_handle()
+    if let Ok(handle) = HasWindowHandle::window_handle(window)
         && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
     {
         let hwnd = handle.hwnd.get() as windows_sys::Win32::Foundation::HWND;

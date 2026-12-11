@@ -829,7 +829,7 @@ impl InstallerApp {
                         FontWeight::NORMAL,
                     )),
             )
-            .child(mono_el(summary, p.muted, px(12.0), FontWeight::NORMAL))
+            .child(mono_el(summary, p.faint, px(12.0), FontWeight::NORMAL))
             .child(
                 div()
                     .flex()
@@ -886,13 +886,13 @@ impl InstallerApp {
                     .gap_4()
                     .child(mono_el(
                         format!("Required: {}", fmt_bytes(self.required_bytes)),
-                        p.muted,
+                        p.faint,
                         px(12.0),
                         FontWeight::NORMAL,
                     ))
                     .child(mono_el(
                         available,
-                        if space_warn { p.danger } else { p.muted },
+                        if space_warn { p.danger } else { p.faint },
                         px(12.0),
                         FontWeight::NORMAL,
                     )),
@@ -1050,7 +1050,7 @@ impl InstallerApp {
                 } else {
                     format!("{} of {} files", self.progress_done, self.progress_total)
                 },
-                p.muted,
+                p.faint,
                 px(12.0),
                 FontWeight::NORMAL,
             ))
@@ -1097,7 +1097,7 @@ impl InstallerApp {
                 px(20.0),
                 FontWeight::SEMIBOLD,
             ))
-            .child(mono_el(dir, p.muted, px(12.0), FontWeight::NORMAL))
+            .child(mono_el(dir, p.faint, px(12.0), FontWeight::NORMAL))
             .child(
                 div()
                     .flex()
