@@ -167,7 +167,10 @@ impl Icon {
 
 impl RenderOnce for Icon {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        img(self.icon.path())
+        // `svg()` (not `img()`) so the element's text color tints the
+        // `currentColor` strokes instead of baking them black.
+        gpui::svg()
+            .path(self.icon.path())
             .w(self.size)
             .h(self.size)
             .text_color(self.color)

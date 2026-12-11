@@ -101,7 +101,7 @@ impl PdmApp {
                 self.filter == Filter::Downloading && self.category_filter.is_none(),
                 Some(Filter::Downloading),
                 Some(None),
-                None,
+                Some(palette.primary),
                 self.sidebar_collapsed,
                 cx,
             ))
@@ -114,7 +114,7 @@ impl PdmApp {
                 self.filter == Filter::Queued && self.category_filter.is_none(),
                 Some(Filter::Queued),
                 Some(None),
-                None,
+                Some(palette.info),
                 self.sidebar_collapsed,
                 cx,
             ))
@@ -127,7 +127,7 @@ impl PdmApp {
                 self.filter == Filter::Paused && self.category_filter.is_none(),
                 Some(Filter::Paused),
                 Some(None),
-                None,
+                Some(palette.warning),
                 self.sidebar_collapsed,
                 cx,
             ))
@@ -140,7 +140,7 @@ impl PdmApp {
                 self.filter == Filter::Completed && self.category_filter.is_none(),
                 Some(Filter::Completed),
                 Some(None),
-                None,
+                Some(palette.success),
                 self.sidebar_collapsed,
                 cx,
             ))
@@ -153,7 +153,7 @@ impl PdmApp {
                 self.filter == Filter::Failed && self.category_filter.is_none(),
                 Some(Filter::Failed),
                 Some(None),
-                None,
+                Some(palette.danger),
                 self.sidebar_collapsed,
                 cx,
             ))

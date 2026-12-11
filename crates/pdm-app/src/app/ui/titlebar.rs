@@ -70,14 +70,15 @@ impl PdmApp {
                             _ => WindowControlArea::Close,
                         })
                     })
-                    .when(!cfg!(target_os = "windows"), |this| {
-                        this.on_click(cx.listener(move |_this, _, window, _cx| match id {
-                            "win-min" => window.minimize_window(),
-                            "win-max" => window.zoom_window(),
-                            "win-close" => window.remove_window(),
-                            _ => window.remove_window(),
-                        }))
-                    })
+                    // Click handler on every platform as a fallback: if the
+                    // OS caption hit-test claims the click, this never fires;
+                    // if it doesn't, the button still works.
+                    .on_click(cx.listener(move |_this, _, window, _cx| match id {
+                        "win-min" => window.minimize_window(),
+                        "win-max" => window.zoom_window(),
+                        "win-close" => window.remove_window(),
+                        _ => window.remove_window(),
+                    }))
             };
 
         div()
@@ -195,7 +196,6 @@ impl PdmApp {
     ) -> AnyElement {
         let has_selection = !self.effective_selection().is_empty();
         let search = div()
-            .relative()
             .flex()
             .flex_row()
             .items_center()
@@ -214,9 +214,7 @@ impl PdmApp {
             )
             .child(
                 div()
-                    .absolute()
-                    .right(px(30.0))
-                    .top(px(5.0))
+                    .flex_shrink_0()
                     .px_1()
                     .py(px(1.0))
                     .rounded(px(4.0))

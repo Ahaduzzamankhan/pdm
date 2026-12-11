@@ -2777,7 +2777,10 @@ impl PdmApp {
 
     fn section_label(palette: &Palette, label: &str) -> AnyElement {
         div()
-            .pt_2()
+            .pt_3()
+            .pb_1()
+            .border_b_1()
+            .border_color(palette.border)
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette.faint)
@@ -3285,9 +3288,9 @@ impl PdmApp {
             .id("settings-dialog-body")
             .flex()
             .flex_col()
-            .gap_3()
-            .px_4()
-            .py_3()
+            .gap_4()
+            .px_5()
+            .py_4()
             .overflow_y_scroll()
             .child(Self::section_label(palette, "GENERAL"))
             .child(self.form_field(
