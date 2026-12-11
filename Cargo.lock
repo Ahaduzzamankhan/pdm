@@ -1607,7 +1607,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "download-engine"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "futures-util",
@@ -3271,7 +3271,7 @@ dependencies = [
 
 [[package]]
 name = "installer-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3282,14 +3282,14 @@ dependencies = [
 
 [[package]]
 name = "installer-packager"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "installer-core",
 ]
 
 [[package]]
 name = "installer-platform"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "installer-runtime"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "installer-core",
@@ -3312,7 +3312,7 @@ dependencies = [
 
 [[package]]
 name = "installer-ui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "gpui",
@@ -4443,7 +4443,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-app"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "download-engine",
@@ -4475,7 +4475,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-tray"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "tracing",
  "tray-icon",
@@ -4483,7 +4483,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-ui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "gpui",
  "unicode-segmentation",

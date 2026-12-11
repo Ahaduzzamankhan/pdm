@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PDM — Download Capture",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Send browser downloads straight to PDM (Public Download Manager) instead of downloading them in the browser.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAshOsfJ3DBrNsYN6N2a1PCQRep0K09X3wqz8QkJQEx2uR9KexUDeu5I4b1X+jta5BWPR4f4gXcs5IiRtoekg+h9DaxeQFT0n0Z0/8yDUj5s3n0VBByFkCL4OGpVJ/prZc5VayGrxSWr7FRRVqQOFVkQ6sEKynuv44kn+YhEDSMQpf8R6Ajh7ZJTm9KL0FQkzFS3E9eZv4q8TVywG1JLXrSH66pyM6DtOFez4ktezIO70IH7sC5Sy2X6x6i2s5htOSGVptPHZLLGnfz04czj9G649juLQyWc8kzA+ljs91Pio1wQ8R62Xe8izwOeXg34ofq5sMUMur/Kl/mBOXCmX8ewIDAQAB",
   "icons": {

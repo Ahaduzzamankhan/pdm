@@ -6,6 +6,38 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-11
+
+Changes since v0.2.1.
+
+### Added
+
+- Redesigned interface (from the new UI prototype): version chip and
+  theme toggle in the title bar, `Ctrl+F` hint in search, engine telemetry
+  popover, category pill and selection bar in the list header, working
+  select-all checkbox, tinted status pills, category • domain meta line,
+  relative "Added" times, Reset-filters empty state, Change-limit chip in
+  the status bar, and quick-fill preset URLs in the Add dialog.
+- Sidebar icon-rail collapse mode (icons remain, labels hide).
+- New obsidian (dark) / daylight (light) themes with a blue primary,
+  replacing the previous palettes.
+
+### Changed
+
+- Under the hood: migrated from gpui-kit to upstream gpui 0.2.2 with
+  hand-written `pdm-ui` (button, text input, icons, theme) and `pdm-tray`
+  crates. No premade component kit.
+- Tray lifecycle: closing the window minimizes to the tray (downloads keep
+  running, tray Quit exits, left-click shows the window).
+
+### Fixed
+
+- Minimize/close caption buttons (including minimize after maximize).
+- SVG icon tinting: icons render in their intended colors in both themes
+  instead of flat black/mono.
+- Long text in input fields now scrolls inside the box instead of
+  overflowing it.
+
 ## [0.2.1] - 2026-12-10
 
 Changes since v0.2.0.
@@ -83,5 +115,6 @@ Changes since v0.2.0.
   the extensions-page opener tries Chrome install locations before
   Edge/Brave/Firefox.
 
-[Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.0...v0.2.1
