@@ -19,15 +19,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants as _},
-    input::{Input, InputState},
-    theme::ThemeMode,
-    ActiveTheme as _,
-};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
+use pdm_ui::{Button, IconName as AssetIcon, Input, InputState};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../pdm-app/assets/icons/icon.png");
 const SPACE_MONO_REGULAR: &[u8] =
@@ -144,22 +138,13 @@ fn arg_has(args: &[String], name: &str) -> bool {
 struct InstallerAssets;
 
 impl AssetSource for InstallerAssets {
-    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
-        gpui_kit::assets::AllAssets.load(path)
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        pdm_ui::EmbeddedAssets.load(path)
     }
 
-    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
-        gpui_kit::assets::AllAssets.list(path)
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        pdm_ui::EmbeddedAssets.list(path)
     }
-}
-
-fn hex_color(value: u32) -> Hsla {
-    Hsla::from(Rgba {
-        r: ((value >> 16) & 0xff) as f32 / 255.0,
-        g: ((value >> 8) & 0xff) as f32 / 255.0,
-        b: (value & 0xff) as f32 / 255.0,
-        a: 1.0,
-    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -179,88 +164,37 @@ struct Palette {
 
 impl Palette {
     fn from_theme(cx: &App) -> Self {
-        let c = &cx.theme().colors;
+        let t = cx
+            .try_global::<pdm_ui::Theme>()
+            .cloned()
+            .unwrap_or_default();
         Self {
-            background: c.background,
-            surface: c.list,
-            sidebar: c.sidebar,
-            border: c.border,
-            text: c.foreground,
-            muted: c.muted,
-            faint: c.muted_foreground,
-            primary: c.primary,
-            primary_fg: c.primary_foreground,
-            hover: c.list_hover,
-            danger: c.danger,
+            background: t.background,
+            surface: t.list,
+            sidebar: t.sidebar,
+            border: t.border,
+            text: t.foreground,
+            muted: t.muted,
+            faint: t.muted_foreground,
+            primary: t.primary,
+            primary_fg: t.primary_foreground,
+            hover: t.list_hover,
+            danger: t.danger,
         }
     }
 }
 
-/// Align gpui-kit theme colors with PDM's palette overrides (same values
-/// the application applies in `apply_theme`).
+/// Install the shared PDM theme (same values the app's `apply_theme` uses).
 fn apply_initial_theme(dark: bool, cx: &mut App) {
-    let mode = if dark {
-        ThemeMode::Dark
+    cx.set_global(if dark {
+        pdm_ui::Theme::dark()
     } else {
-        ThemeMode::Light
-    };
-    gpui_kit::component::theme::Theme::change(mode, None, cx);
-    gpui_kit::component::theme::Theme::update(cx, |theme| {
-        theme.mono_font_family = "Space Mono".into();
-        theme.radius = px(6.0);
-        theme.radius_lg = px(8.0);
-        theme.shadow = true;
-        let c = &mut theme.colors;
-        if dark {
-            c.background = hex_color(0x262426);
-            c.sidebar = hex_color(0x2b282b);
-            c.list = hex_color(0x2e2a2e);
-            c.list_hover = hex_color(0x3a363a);
-            c.list_active = hex_color(0x454043);
-            c.border = hex_color(0x403c40);
-            c.foreground = hex_color(0xece5d8);
-            c.muted = hex_color(0x3a363a);
-            c.muted_foreground = hex_color(0xa79b8d);
-            c.primary = hex_color(0x6ea8d8);
-            c.primary_foreground = hex_color(0x10151c);
-            c.button_primary = hex_color(0x6ea8d8);
-            c.button_primary_hover = hex_color(0x82bce2);
-            c.button_primary_active = hex_color(0x5b97c6);
-            c.button_primary_foreground = hex_color(0x10151c);
-            c.button_secondary = hex_color(0x3a363a);
-            c.button_secondary_hover = hex_color(0x454043);
-            c.button_secondary_active = hex_color(0x302d30);
-            c.button_secondary_foreground = hex_color(0xece5d8);
-            c.danger = hex_color(0xd96a57);
-        } else {
-            c.background = hex_color(0xe3dbc5);
-            c.sidebar = hex_color(0xdbd0b2);
-            c.list = hex_color(0xf0e8d2);
-            c.list_hover = hex_color(0xd8cdb0);
-            c.list_active = hex_color(0xcbbd9b);
-            c.border = hex_color(0xc4b694);
-            c.foreground = hex_color(0x2e2a23);
-            c.muted = hex_color(0xdcd1b4);
-            c.muted_foreground = hex_color(0x6f6552);
-            c.primary = hex_color(0x2f6db3);
-            c.primary_foreground = hex_color(0xffffff);
-            c.button_primary = hex_color(0x2f6db3);
-            c.button_primary_hover = hex_color(0x3a7cc4);
-            c.button_primary_active = hex_color(0x28609e);
-            c.button_primary_foreground = hex_color(0xffffff);
-            c.danger = hex_color(0xb3402e);
-        }
+        pdm_ui::Theme::light()
     });
 }
 
-fn load_window_icon() -> Option<Arc<image::RgbaImage>> {
-    image::load_from_memory(APP_ICON_PNG)
-        .ok()
-        .map(|img| Arc::new(img.to_rgba8()))
-}
-
 fn icon_element(icon: AssetIcon, color: Hsla, size: Pixels) -> AnyElement {
-    gpui_kit::component::Icon::new(icon)
+    pdm_ui::Icon::new(icon)
         .text_color(color)
         .w(size)
         .h(size)
@@ -1336,10 +1270,11 @@ fn main() {
         std::process::exit(installer_runtime::run_cli(&args));
     }
 
-    gpui_kit::application()
+    gpui::Application::new()
         .with_assets(InstallerAssets)
         .run(move |cx| {
-            gpui_kit::init(cx);
+            cx.set_global(pdm_ui::Theme::dark());
+            pdm_ui::input::bind_text_input_keys(cx);
             if let Err(err) = cx.text_system().add_fonts(vec![
                 Cow::Borrowed(SPACE_MONO_REGULAR),
                 Cow::Borrowed(SPACE_MONO_BOLD),
@@ -1347,10 +1282,6 @@ fn main() {
             ]) {
                 tracing::warn!(error = %err, "failed to register Space Mono fonts");
             }
-            gpui_kit::component::theme::Theme::update(cx, |theme| {
-                theme.mono_font_family = "Space Mono".into();
-            });
-
             let mut options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("PDM Installer".into()),
@@ -1362,15 +1293,12 @@ fn main() {
             options.window_bounds =
                 Some(WindowBounds::centered(None, size(px(680.0), px(540.0)), cx));
             options.window_min_size = Some(size(px(600.0), px(460.0)));
-            options.icon = load_window_icon();
 
-            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+            match cx.open_window(options, move |window, cx| {
                 cx.new(move |cx| InstallerApp::new(window, cx))
-            });
-            cx.spawn(async move |_| match opened.await {
+            }) {
                 Ok(_) => tracing::info!("installer window opened"),
                 Err(err) => tracing::error!(error = %err, "failed to open installer window"),
-            })
-            .detach();
+            }
         });
 }

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/download-engine", "crates/pdm-app", "crates/installer-core", "crates/installer-packager", "crates/installer-platform", "crates/installer-runtime", "crates/installer-ui"]
+members = ["crates/download-engine", "crates/pdm-app", "crates/pdm-ui", "crates/installer-core", "crates/installer-packager", "crates/installer-platform", "crates/installer-runtime", "crates/installer-ui"]
 resolver = "2"
 
 [workspace.package]

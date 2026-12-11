@@ -12,16 +12,9 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use download_engine::{EngineEvent, EnginePhase};
-use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::{
-    Sizable as _,
-    button::{Button, ButtonVariants as _},
-    input::{Input, InputEvent, InputState},
-    theme::ThemeMode,
-};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
+use pdm_ui::{Button, IconName as AssetIcon, Input, InputEvent, InputState};
 use tray_icon::menu::MenuItem;
 
 use crate::format;
@@ -32,13 +25,13 @@ use crate::services::{AddRequest, Command, NoticeKind, PickTarget, UiEvent, Upda
 
 mod ui;
 
-use self::ui::palette::{Palette, hex_color, overlay_color};
+use self::ui::palette::{Palette, overlay_color};
 use self::ui::widgets::{
     domain_of, field_row, file_icon, icon_element, input_value, make_input, mono_element,
     progress_bar, set_input, status_rank, text_element,
 };
 
-gpui_kit::actions!(
+gpui::actions!(
     pdm,
     [
         AddDownload,
@@ -846,87 +839,10 @@ impl PdmApp {
             return;
         }
         self.applied_theme = Some(key);
-        let mode = if dark {
-            ThemeMode::Dark
+        cx.set_global(if dark {
+            pdm_ui::Theme::dark()
         } else {
-            ThemeMode::Light
-        };
-        gpui_kit::component::theme::Theme::change(mode, None, cx);
-        gpui_kit::component::theme::Theme::update(cx, |theme| {
-            theme.radius = px(6.0);
-            theme.radius_lg = px(8.0);
-            theme.shadow = true;
-            theme.mono_font_family = "Space Mono".into();
-            let c = &mut theme.colors;
-            if dark {
-                c.background = hex_color(0x262426);
-                c.sidebar = hex_color(0x2b282b);
-                c.list = hex_color(0x2e2a2e);
-                c.list_hover = hex_color(0x3a363a);
-                c.list_active = hex_color(0x454043);
-                c.border = hex_color(0x403c40);
-                c.foreground = hex_color(0xece5d8);
-                c.muted = hex_color(0x3a363a);
-                c.muted_foreground = hex_color(0xa79b8d);
-                c.primary = hex_color(0x6ea8d8);
-                c.primary_foreground = hex_color(0x10151c);
-                c.button_primary = hex_color(0x6ea8d8);
-                c.button_primary_hover = hex_color(0x82bce2);
-                c.button_primary_active = hex_color(0x5b97c6);
-                c.button_primary_foreground = hex_color(0x10151c);
-                c.button_secondary = hex_color(0x3a363a);
-                c.button_secondary_hover = hex_color(0x454043);
-                c.button_secondary_active = hex_color(0x302d30);
-                c.button_secondary_foreground = hex_color(0xece5d8);
-                c.button_danger = hex_color(0xd96a57);
-                c.button_danger_hover = hex_color(0xe07d6b);
-                c.button_danger_active = hex_color(0xc45845);
-                c.button_danger_foreground = hex_color(0xf5ece8);
-                c.accent = hex_color(0x31465c);
-                c.accent_foreground = hex_color(0xece5d8);
-                c.secondary = hex_color(0x3a363a);
-                c.success = hex_color(0x8fae7c);
-                c.warning = hex_color(0xd9a441);
-                c.danger = hex_color(0xd96a57);
-                c.danger_foreground = hex_color(0xf5ece8);
-                c.info = hex_color(0x8aa5b8);
-                c.chart_1 = hex_color(0x6ea8d8);
-                c.chart_2 = hex_color(0x8fae7c);
-            } else {
-                c.background = hex_color(0xe3dbc5);
-                c.sidebar = hex_color(0xdbd0b2);
-                c.list = hex_color(0xf0e8d2);
-                c.list_hover = hex_color(0xd8cdb0);
-                c.list_active = hex_color(0xcbbd9b);
-                c.border = hex_color(0xc4b694);
-                c.foreground = hex_color(0x2e2a23);
-                c.muted = hex_color(0xdcd1b4);
-                c.muted_foreground = hex_color(0x6f6552);
-                c.primary = hex_color(0x2f6db3);
-                c.primary_foreground = hex_color(0xffffff);
-                c.button_primary = hex_color(0x2f6db3);
-                c.button_primary_hover = hex_color(0x3a7cc4);
-                c.button_primary_active = hex_color(0x28609e);
-                c.button_primary_foreground = hex_color(0xffffff);
-                c.button_secondary = hex_color(0xdcd1b4);
-                c.button_secondary_hover = hex_color(0xd2c5a4);
-                c.button_secondary_active = hex_color(0xc9bb96);
-                c.button_secondary_foreground = hex_color(0x2e2a23);
-                c.button_danger = hex_color(0xb3402e);
-                c.button_danger_hover = hex_color(0xc04a38);
-                c.button_danger_active = hex_color(0x9c3727);
-                c.button_danger_foreground = hex_color(0xf5efe0);
-                c.accent = hex_color(0xc3d3e2);
-                c.accent_foreground = hex_color(0x2e2a23);
-                c.secondary = hex_color(0xdcd1b4);
-                c.success = hex_color(0x4e7a3a);
-                c.warning = hex_color(0xa96e14);
-                c.danger = hex_color(0xb3402e);
-                c.danger_foreground = hex_color(0xf5efe0);
-                c.info = hex_color(0x4a6b84);
-                c.chart_1 = hex_color(0x2f6db3);
-                c.chart_2 = hex_color(0x4e7a3a);
-            }
+            pdm_ui::Theme::light()
         });
     }
 

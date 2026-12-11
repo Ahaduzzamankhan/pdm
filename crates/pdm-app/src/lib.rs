@@ -14,9 +14,10 @@ pub mod update;
 use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
 
 use crate::app::{PdmApp, bind_keys};
 use crate::services::UiEvent;
@@ -32,15 +33,15 @@ const APP_ICON_PATH: &str = "icons/icon.png";
 struct AppAssets;
 
 impl AssetSource for AppAssets {
-    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if path == APP_ICON_PATH {
             return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
         }
-        gpui_kit::assets::AllAssets.load(path)
+        pdm_ui::EmbeddedAssets.load(path)
     }
 
-    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
-        let mut paths = gpui_kit::assets::AllAssets.list(path)?;
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        let mut paths = pdm_ui::EmbeddedAssets.list(path)?;
         if APP_ICON_PATH.starts_with(path) {
             paths.push(APP_ICON_PATH.into());
         }
@@ -54,12 +55,6 @@ fn tray_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
         let (width, height) = (rgba.width(), rgba.height());
         (rgba.into_raw(), width, height)
     })
-}
-
-fn load_window_icon() -> Option<Arc<image::RgbaImage>> {
-    image::load_from_memory(APP_ICON_PNG)
-        .ok()
-        .map(|img| Arc::new(img.to_rgba8()))
 }
 
 /// Record panics (especially startup ones, which are invisible in release
@@ -135,10 +130,11 @@ pub fn run() {
     let tray_ui_tx = ui_tx.clone();
     services::spawn_service(cmd_rx, ui_tx);
 
-    gpui_kit::application()
+    gpui::Application::new()
         .with_assets(AppAssets)
         .run(move |cx| {
-            gpui_kit::init(cx);
+            cx.set_global(pdm_ui::Theme::dark());
+            pdm_ui::input::bind_text_input_keys(cx);
             if let Err(err) = cx.text_system().add_fonts(vec![
                 Cow::Borrowed(SPACE_MONO_REGULAR),
                 Cow::Borrowed(SPACE_MONO_BOLD),
@@ -146,9 +142,6 @@ pub fn run() {
             ]) {
                 tracing::warn!(error = %err, "failed to register Space Mono fonts");
             }
-            gpui_kit::component::theme::Theme::update(cx, |theme| {
-                theme.mono_font_family = "Space Mono".into();
-            });
             bind_keys(cx);
             let (tray_stats_item, tray_ok) = services::tray::init_tray(tray_icon_rgba());
             if tray_ok {
@@ -176,10 +169,9 @@ pub fn run() {
                 cx,
             ));
             options.window_min_size = Some(size(px(880.0), px(560.0)));
-            options.icon = load_window_icon();
 
             let saved_theme = saved_theme_preference();
-            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+            match cx.open_window(options, move |window, cx| {
                 tracing::info!("building main window");
                 cx.new(move |cx| {
                     PdmApp::new(
@@ -191,11 +183,9 @@ pub fn run() {
                         saved_theme.clone(),
                     )
                 })
-            });
-            cx.spawn(async move |_| match opened.await {
+            }) {
                 Ok(_) => tracing::info!("main window opened"),
                 Err(err) => tracing::error!(error = %err, "failed to open main window"),
-            })
-            .detach();
+            }
         });
 }

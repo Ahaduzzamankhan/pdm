@@ -1,16 +1,9 @@
 #![allow(unused_imports)]
 //! Sidebar navigation and the list header (title, sort row, captions).
 
-use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    input::{Input, InputEvent, InputState},
-    theme::ThemeMode,
-};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
+use pdm_ui::{Button, IconName as AssetIcon};
 
 use crate::services::Command;
 

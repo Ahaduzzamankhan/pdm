@@ -1,9 +1,9 @@
 #![allow(unused_imports)]
 //! Small shared UI helpers: inputs, text elements, progress bars, icons.
 
-use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::component::input::InputState;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
+use pdm_ui::{IconName as AssetIcon, InputState};
 
 use crate::app::PdmApp;
 
@@ -78,7 +78,7 @@ pub(crate) fn file_icon(name: &str) -> AssetIcon {
 }
 
 pub(crate) fn icon_element(icon: AssetIcon, color: Hsla, size: Pixels) -> AnyElement {
-    gpui_kit::component::Icon::new(icon)
+    pdm_ui::Icon::new(icon)
         .text_color(color)
         .w(size)
         .h(size)

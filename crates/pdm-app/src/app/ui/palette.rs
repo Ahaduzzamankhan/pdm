@@ -1,8 +1,7 @@
 #![allow(unused_imports)]
 //! Semantic color palette derived from the active gpui-kit theme.
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::*;
+use gpui::*;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Palette {
@@ -30,29 +29,31 @@ pub(crate) struct Palette {
 
 impl Palette {
     pub(crate) fn from_theme(cx: &App) -> Self {
-        let t = cx.theme();
-        let c = &t.colors;
+        let t = cx
+            .try_global::<pdm_ui::Theme>()
+            .cloned()
+            .unwrap_or_default();
         Self {
-            background: c.background,
-            surface: c.list,
-            sidebar: c.sidebar,
-            border: c.border,
-            text: c.foreground,
-            muted: c.muted,
-            faint: c.muted_foreground,
-            primary: c.primary,
-            primary_fg: c.primary_foreground,
-            accent: c.accent,
-            accent_fg: c.accent_foreground,
-            hover: c.list_hover,
-            selected: c.list_active,
-            success: c.success,
-            warning: c.warning,
-            danger: c.danger,
-            danger_fg: c.danger_foreground,
-            info: c.info,
-            chart_1: c.chart_1,
-            chart_2: c.chart_2,
+            background: t.background,
+            surface: t.list,
+            sidebar: t.sidebar,
+            border: t.border,
+            text: t.foreground,
+            muted: t.muted,
+            faint: t.muted_foreground,
+            primary: t.primary,
+            primary_fg: t.primary_foreground,
+            accent: t.accent,
+            accent_fg: t.accent_foreground,
+            hover: t.list_hover,
+            selected: t.list_active,
+            success: t.success,
+            warning: t.warning,
+            danger: t.danger,
+            danger_fg: t.danger_foreground,
+            info: t.info,
+            chart_1: t.chart_1,
+            chart_2: t.chart_2,
         }
     }
 

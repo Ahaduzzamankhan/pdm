@@ -10,7 +10,8 @@ name = "pdm-installer-ui"
 path = "src/main.rs"
 
 [dependencies]
-gpui-kit = "=0.13.0"
+gpui = "=0.2.2"
+pdm-ui = { path = "../pdm-ui" }
 installer-core = { path = "../installer-core" }
 installer-runtime = { path = "../installer-runtime" }
 image = { version = "0.25", default-features = false, features = ["png"] }
