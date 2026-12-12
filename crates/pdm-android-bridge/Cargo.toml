@@ -9,7 +9,11 @@ description = "UniFFI bridge exposing the shared PDM download engine to Android 
 crate-type = ["cdylib", "rlib"]
 name = "pdm_android_bridge"
 
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
 [dependencies]
 download-engine = { path = "../download-engine" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync"] }
-uniffi = { version = "=0.28.3", features = ["bindgen", "tokio"] }
+uniffi = { version = "=0.28.3", features = ["cli", "tokio"] }
