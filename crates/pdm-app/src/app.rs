@@ -836,6 +836,13 @@ impl PdmApp {
                 // let every window close.
                 self.capture_window_bounds(window);
                 crate::services::tray::shutdown();
+                // A tray/background thread can keep the process alive after
+                // the window loop ends, so leave no copy behind in the
+                // background after an explicit Quit.
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    std::process::exit(0);
+                });
                 cx.quit();
             }
         }
@@ -2111,10 +2118,14 @@ impl PdmApp {
                 cx.notify();
             }));
 
+        // Fixed width so the column captions stay above their columns: the
+        // header row reserves the same width for these trailing buttons.
         let mut row_actions = div()
+            .w(px(72.0))
             .flex()
             .flex_row()
             .items_center()
+            .justify_end()
             .gap_1()
             .flex_shrink_0();
         if format::is_active(&item.status) {

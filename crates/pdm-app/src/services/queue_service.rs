@@ -521,27 +521,45 @@ pub async fn move_to_top(session: &AppSession, ids: &[String]) -> Result<(), App
     pump(session).await
 }
 
-fn parse_yt_progress(line: &str) -> Option<(f64, u64)> {
-    let tokens: Vec<&str> = line.split_whitespace().collect();
-    let pct_idx = tokens.iter().position(|token| token.ends_with('%'))?;
-    let pct: f64 = tokens[pct_idx].trim_end_matches('%').parse().ok()?;
-    let of_idx = tokens.iter().position(|token| *token == "of")?;
-    let mut i = of_idx + 1;
-    if tokens.get(i) == Some(&"~") {
-        i += 1;
+/// One machine-readable progress sample from yt-dlp (see
+/// `--progress-template` in `run_video_download`).
+#[derive(Debug, Clone, Copy)]
+struct YtProgress {
+    downloaded: u64,
+    total: Option<u64>,
+    speed: Option<u64>,
+    eta: Option<u64>,
+}
+
+/// yt-dlp writes `NA` when a value is unknown. Parsing the raw numbers
+/// avoids the human-readable percentage line, whose size estimate changes
+/// between the video and audio stream and made the shown size jump.
+fn yt_number(value: Option<&str>) -> Option<u64> {
+    let value = value?;
+    if value == "NA" || value == "None" {
+        return None;
     }
-    let token = *tokens.get(i)?;
-    let split_at = token.find(|c: char| c.is_ascii_alphabetic())?;
-    let (number, unit) = token.split_at(split_at);
-    let value: f64 = number.parse().ok()?;
-    let multiplier = match unit {
-        "B" => 1.0,
-        "KiB" => 1024.0,
-        "MiB" => 1024.0 * 1024.0,
-        "GiB" => 1024.0 * 1024.0 * 1024.0,
-        _ => return None,
-    };
-    Some((pct, (value * multiplier) as u64))
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite() && *number >= 0.0)
+        .map(|number| number as u64)
+}
+
+fn parse_yt_progress(line: &str) -> Option<YtProgress> {
+    let rest = line.trim().strip_prefix("PDMPROGRESS ")?;
+    let mut parts = rest.split_whitespace();
+    let downloaded = yt_number(parts.next())?;
+    let raw_total = parts.next();
+    let raw_estimate = parts.next();
+    let raw_speed = parts.next();
+    let raw_eta = parts.next();
+    Some(YtProgress {
+        downloaded,
+        total: yt_number(raw_total).or_else(|| yt_number(raw_estimate)),
+        speed: yt_number(raw_speed),
+        eta: yt_number(raw_eta),
+    })
 }
 
 /// Start a yt-dlp video/audio download as a pseudo download row driven by
@@ -605,6 +623,7 @@ pub async fn download_video(
         },
     )
     .await?;
+    let _ = repo::mark_started(&session.db, &id, &now_iso()).await;
 
     let task_session = session.clone();
     let task_id = id.clone();
@@ -664,6 +683,12 @@ async fn run_video_download(
     let mut args: Vec<String> = vec![
         "--no-playlist".to_string(),
         "--newline".to_string(),
+        // One stable, machine-readable progress line per sample instead of
+        // the display line, whose size can change between streams.
+        "--progress-template".to_string(),
+        "download:PDMPROGRESS %(progress.downloaded_bytes)s %(progress.total_bytes)s \
+         %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s"
+            .to_string(),
         "--socket-timeout".to_string(),
         "20".to_string(),
         "--retries".to_string(),
@@ -749,40 +774,67 @@ async fn run_video_download(
 
     let mut last_emit = Instant::now();
     let mut last_line = String::new();
+    // yt-dlp downloads the video stream, then the audio stream: each starts
+    // again at 0. Keep the finished bytes so the bar never goes backwards.
+    let mut base_bytes: u64 = 0;
+    let mut stream_downloaded: u64 = 0;
+    let mut stream_total: Option<u64> = None;
+    let mut max_total: u64 = 0;
     while let Some(line) = rx.recv().await {
         if !line.trim().is_empty() {
             last_line = line.clone();
         }
-        if let Some((pct, total)) = parse_yt_progress(&line)
-            && last_emit.elapsed() >= Duration::from_millis(500)
-        {
-            last_emit = Instant::now();
-            let downloaded = (pct / 100.0 * total as f64) as i64;
-            let _ = repo::set_progress(&session.db, id, downloaded, Some(total as i64)).await;
-            let snapshot = download_engine::DownloadSnapshot {
-                id: id.to_string(),
-                url: url.to_string(),
-                final_url: url.to_string(),
-                file_name: title.to_string(),
-                destination: dest_dir.display().to_string(),
-                status: download_engine::DownloadStatus::Downloading,
-                total_bytes: Some(total),
-                downloaded_bytes: downloaded as u64,
-                speed: 0,
-                eta_secs: None,
-                connections: 0,
-                active_connections: 1,
-                supports_ranges: false,
-                segments: Vec::new(),
-                error: None,
-            };
-            let _ = session.ui_sender().send(crate::services::UiEvent::Engine(
-                download_engine::EngineEvent {
-                    phase: download_engine::EnginePhase::Progress,
-                    snapshot,
-                    checkpoint: false,
-                },
-            ));
+        if let Some(progress) = parse_yt_progress(&line) {
+            if stream_downloaded > 0 && progress.downloaded < stream_downloaded / 2 {
+                base_bytes += stream_total
+                    .unwrap_or(stream_downloaded)
+                    .max(stream_downloaded);
+                stream_total = None;
+                last_emit = Instant::now() - Duration::from_secs(1);
+            }
+            stream_downloaded = progress.downloaded;
+            if let Some(total) = progress.total {
+                stream_total = Some(total);
+            }
+            let downloaded = base_bytes + stream_downloaded;
+            if let Some(total) = stream_total {
+                max_total = max_total.max(base_bytes + total);
+            }
+            let total = (max_total > 0).then_some(max_total);
+            if last_emit.elapsed() >= Duration::from_millis(500) {
+                last_emit = Instant::now();
+                let _ = repo::set_progress(
+                    &session.db,
+                    id,
+                    downloaded as i64,
+                    total.map(|value| value as i64),
+                )
+                .await;
+                let snapshot = download_engine::DownloadSnapshot {
+                    id: id.to_string(),
+                    url: url.to_string(),
+                    final_url: url.to_string(),
+                    file_name: title.to_string(),
+                    destination: dest_dir.display().to_string(),
+                    status: download_engine::DownloadStatus::Downloading,
+                    total_bytes: total,
+                    downloaded_bytes: downloaded,
+                    speed: progress.speed.unwrap_or(0),
+                    eta_secs: progress.eta,
+                    connections: 1,
+                    active_connections: 1,
+                    supports_ranges: false,
+                    segments: Vec::new(),
+                    error: None,
+                };
+                let _ = session.ui_sender().send(crate::services::UiEvent::Engine(
+                    download_engine::EngineEvent {
+                        phase: download_engine::EnginePhase::Progress,
+                        snapshot,
+                        checkpoint: false,
+                    },
+                ));
+            }
         }
     }
 

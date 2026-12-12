@@ -23,6 +23,14 @@ All notable changes to PDM are documented here. This project follows
   merge video and audio.
 - The details panel no longer covers the list columns, the settings number
   fields keep equal widths, and the Clear button clears the selection.
+- Column captions in the download list now sit above their own columns
+  instead of shifted right of them.
+- The Clear button in the selection bar clears the selection again.
+- Video downloads report the real size, speed and ETA while they run. The
+  size no longer jumps when yt-dlp moves from the video to the audio
+  stream, and the average speed works.
+- Quit from the system tray closes PDM fully. No copy keeps running in the
+  background.
 
 ## [0.2.3] - 2026-12-11
 

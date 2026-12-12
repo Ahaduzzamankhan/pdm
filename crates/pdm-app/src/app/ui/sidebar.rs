@@ -438,18 +438,12 @@ impl PdmApp {
                                         .child(format!("{count} selected")),
                                 )
                                 .child(
-                                    div()
-                                        .id("clear-selection")
-                                        .flex_shrink_0()
-                                        .px_2()
-                                        .py(px(1.0))
+                                    Button::new("clear-selection")
                                         .rounded(px(4.0))
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(palette.accent_fg)
-                                        .hover(|style| style.bg(palette.primary.opacity(0.18)))
-                                        .child("Clear")
+                                        .ghost()
+                                        .xsmall()
+                                        .compact()
+                                        .label("Clear")
                                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                                             cx.stop_propagation();
                                             this.selection.clear();
@@ -566,7 +560,10 @@ impl PdmApp {
                             .text_color(palette.faint)
                             .child("Added"),
                     )
-                }),
+                })
+                // Reserve the row action buttons' width so the captions line
+                // up with the rows below (the rows end with these buttons).
+                .child(div().w(px(72.0)).flex_shrink_0()),
         )
         .into_any_element()
     }
