@@ -484,7 +484,10 @@ fn derive_file_name(raw_url: &str) -> String {
             return derive_file_name(inner);
         }
     }
-    if let Some(query) = raw_url.strip_prefix("magnet:").and_then(|rest| rest.split_once('?')) {
+    if let Some(query) = raw_url
+        .strip_prefix("magnet:")
+        .and_then(|rest| rest.split_once('?'))
+    {
         if let Some(name) = query
             .1
             .split('&')
@@ -495,8 +498,14 @@ fn derive_file_name(raw_url: &str) -> String {
         }
     }
     if raw_url.starts_with("file:") || raw_url.starts_with("torrent:file:") {
-        let path = raw_url.trim_start_matches("torrent:").trim_start_matches("file:///");
-        if let Some(name) = path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()) {
+        let path = raw_url
+            .trim_start_matches("torrent:")
+            .trim_start_matches("file:///");
+        if let Some(name) = path
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty())
+        {
             return name.to_string();
         }
     }
@@ -574,9 +583,7 @@ async fn cmd_add(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             parsed.scheme(),
             "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent" | "file"
         ) {
-            return Err(usage(format!(
-                "unsupported URL scheme in {raw_url}"
-            )));
+            return Err(usage(format!("unsupported URL scheme in {raw_url}")));
         }
         let derived = if urls.len() == 1 {
             filename

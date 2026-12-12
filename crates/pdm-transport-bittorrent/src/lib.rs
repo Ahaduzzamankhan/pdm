@@ -316,6 +316,8 @@ mod tests {
             .to_string();
         assert!(local_torrent_path(&torrent).unwrap().is_some());
         assert!(local_torrent_path(&other).is_err());
-        assert!(local_torrent_path("magnet:?xt=urn:btih:00").unwrap().is_none());
+        assert!(local_torrent_path("magnet:?xt=urn:btih:00")
+            .unwrap()
+            .is_none());
     }
 }

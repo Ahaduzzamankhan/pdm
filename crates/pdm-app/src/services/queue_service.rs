@@ -72,9 +72,7 @@ pub async fn create(
                 "Only .torrent files can be added from disk".to_string(),
             ));
         }
-    } else if parsed.scheme() != "magnet"
-        && parsed.host_str().map(str::is_empty).unwrap_or(true)
-    {
+    } else if parsed.scheme() != "magnet" && parsed.host_str().map(str::is_empty).unwrap_or(true) {
         return Err(AppError::Invalid("The URL is missing a host".to_string()));
     }
     if let Some(scheduled) = request.scheduled_at.as_deref()
