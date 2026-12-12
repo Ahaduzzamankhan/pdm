@@ -78,19 +78,22 @@ jobs:
         with:
           tool: cargo-ndk
 
+      # NOTE: dev profile on purpose — the workspace release profile strips
+      # binaries (strip = true), and UniFFI library-mode discovery reads the
+      # ELF symbol table of the host library to find components.
       - name: Build host library for UniFFI bindings
-        run: cargo build -p pdm-android-bridge --release
+        run: cargo build -p pdm-android-bridge
 
       - name: Generate Kotlin bindings from the Rust library
         run: |
           cargo run -p pdm-android-bridge --features uniffi/cli --bin uniffi-bindgen -- generate \
-            --library target/release/libpdm_android_bridge.so \
+            --library target/debug/libpdm_android_bridge.so \
             --language kotlin \
             --out-dir android/app/src/main/java
           echo "--- pwd: $(pwd) ---"
           echo "--- UniFFI symbols in host library ---"
-          nm -D target/release/libpdm_android_bridge.so 2>/dev/null | grep -i uniffi | head -n 40 || true
-          strings target/release/libpdm_android_bridge.so | grep -E 'uniffi_|pdm_android_bridge' | sort -u | head -n 40 || true
+          nm -D target/debug/libpdm_android_bridge.so 2>/dev/null | grep -i uniffi | head -n 40 || true
+          strings target/debug/libpdm_android_bridge.so | grep -E 'uniffi_|pdm_android_bridge' | sort -u | head -n 40 || true
           echo "--- .kt files under src/main/java ---"
           find android/app/src/main/java -name '*.kt' | sort
           echo "--- bridge file anywhere in repo ---"
