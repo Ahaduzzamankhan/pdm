@@ -296,7 +296,11 @@ mod tests {
     fn scheme_identifies_protocol_without_guessing_capabilities() {
         assert_eq!(Protocol::from_scheme("HTTPS"), Some(Protocol::Http));
         assert_eq!(Protocol::from_scheme("ftps"), Some(Protocol::Ftps));
-        assert_eq!(Protocol::from_scheme("file"), None);
+        // Local .torrent files arrive as file: URLs and route to the
+        // BitTorrent adapter (which re-validates the extension).
+        assert_eq!(Protocol::from_scheme("file"), Some(Protocol::BitTorrent));
+        assert_eq!(Protocol::from_scheme("magnet"), Some(Protocol::BitTorrent));
+        assert_eq!(Protocol::from_scheme("unknown-scheme"), None);
         assert!(!Capabilities::conservative().parallel);
     }
 
