@@ -23,6 +23,7 @@ export const NAV_LINKS = [
   { label: "Features", href: "/features" },
   { label: "Download", href: "/download" },
   { label: "Changelog", href: "/changelog" },
+  { label: "Roadmap", href: "/roadmap" },
   { label: "Blog", href: "/blogs" },
   { label: "More", href: "/more" },
 ] as const;

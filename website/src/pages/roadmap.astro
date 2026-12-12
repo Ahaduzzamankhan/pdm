@@ -1,0 +1,1099 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+
+const STAGES = [
+  {
+    id: "foundation",
+    version: "Foundation",
+    short: "Foundation",
+    title: "Rust engine first",
+    status: "done",
+    summary:
+      "PDM started below the UI: a small, UI-independent Rust engine that could fetch a file in parallel segments, resume exactly, and prove every byte before calling it finished.",
+    points: [
+      "UI-independent download engine in Rust",
+      "Segmented downloads with SQLite checkpoints",
+      "Strict Range and length validation before completion",
+    ],
+    note: "This layer is why the desktop app, CLI and future ports can share one core.",
+  },
+  {
+    id: "pdm-app",
+    version: "0.1 – 0.2",
+    short: "PDM app",
+    title: "The native desktop app",
+    status: "done",
+    summary:
+      "The engine got a face: a native GPUI desktop app for Windows, Linux and macOS with queues, settings, tray controls and a proper details view.",
+    points: [
+      "Native GPUI app for Windows, Linux and macOS",
+      "Queue, schedule, settings and tray workflows",
+      "Installer and portable builds from tagged releases",
+    ],
+    note: "Shipped through the 0.2.x release line.",
+  },
+  {
+    id: "protocols",
+    version: "0.2.x",
+    short: "Protocols",
+    title: "Protocols, extension and CLI",
+    status: "done",
+    summary:
+      "One engine, more doors in: HTTP/HTTPS with HTTP/3 discovery, FTP/FTPS/SFTP and BitTorrent adapters, browser-extension capture, and the pdm-cli terminal client.",
+    points: [
+      "HTTP/HTTPS, HTTP/3, FTP/FTPS/SFTP and BitTorrent",
+      "Browser extension capture for Chrome, Edge and Firefox",
+      "pdm-cli for queueing and controlling downloads",
+    ],
+    note: "New protocols plug into the same probe, queue and resume machinery.",
+  },
+  {
+    id: "acceleration",
+    version: "On main",
+    short: "Acceleration",
+    title: "Network acceleration",
+    status: "loading",
+    summary:
+      "The current lap: squeeze overhead out of every transfer — warmer connection pools, fewer tiny reads, and keep-alive probes so segment sockets survive quiet moments.",
+    points: [
+      "Idle connection pool raised to 64 per host",
+      "HTTP chunk coalescing into ~256 KiB deliveries",
+      "HTTP/2 keep-alive on long-lived connections",
+    ],
+    note: "Implemented on main and in CI — it flips to Done in the next tagged release.",
+  },
+  {
+    id: "power",
+    version: "0.3.0",
+    short: "Power features",
+    title: "Power features",
+    status: "loading",
+    summary:
+      "0.3 is the power-user lap: deeper automation around queues and schedules, and more of the GUI's abilities reachable from the terminal.",
+    points: [
+      "Smarter queue and schedule automation",
+      "Video-aware downloads from the CLI path",
+      "Richer per-download actions and history tools",
+    ],
+    note: "Planned for 0.3.0 — nothing here is claimed as shipped yet.",
+  },
+  {
+    id: "signing",
+    version: "0.4.0",
+    short: "Signing",
+    title: "Signed and notarized builds",
+    status: "loading",
+    summary:
+      "0.4 removes the warnings: code signing for Windows and notarization for macOS, plus signed update verification once release keys are configured.",
+    points: [
+      "Authenticode signing for Windows builds",
+      "macOS notarization so Gatekeeper stays quiet",
+      "Signed update checks once keys are in place",
+    ],
+    note: "Depends on real certificates — until then every build stays honestly unsigned.",
+  },
+  {
+    id: "polish",
+    version: "0.5.0",
+    short: "Polish",
+    title: "Platform polish",
+    status: "loading",
+    summary:
+      "0.5 is fit and finish per platform: parity passes on Linux and macOS, accessibility reviews, and groundwork for localization.",
+    points: [
+      "Linux and macOS parity passes",
+      "Accessibility and keyboard-flow reviews",
+      "Localization groundwork in the UI layer",
+    ],
+    note: "Polish work is measured against the desktop workflows users already rely on.",
+  },
+  {
+    id: "ecosystem",
+    version: "0.6.0",
+    short: "Ecosystem",
+    title: "Ecosystem",
+    status: "loading",
+    summary:
+      "0.6 widens the circle: mature extension workflows, scriptable surfaces, and exploring Android on top of the same shared Rust core.",
+    points: [
+      "Browser extension deepened beyond capture",
+      "Scriptable CLI and service surfaces",
+      "Android exploration reusing the headless engine",
+    ],
+    note: "Android is exploration only — the desktop app stays the product until it earns its place.",
+  },
+  {
+    id: "performance",
+    version: "0.7.0",
+    short: "Performance",
+    title: "Performance pass",
+    status: "loading",
+    summary:
+      "0.7 puts numbers on the table: large-file and many-download benchmarks, a lower-overhead scheduler, and published results with the release.",
+    points: [
+      "Large-file and many-download benchmarks",
+      "Lower-overhead segment scheduling",
+      "Performance notes published per release",
+    ],
+    note: "Targets are set from measurements, not marketing numbers.",
+  },
+  {
+    id: "beta",
+    version: "0.8.0",
+    short: "Beta",
+    title: "Public beta",
+    status: "loading",
+    summary:
+      "0.8 opens the doors wider: public beta builds, feedback loops, and a feature freeze so stability gets the microphone.",
+    points: [
+      "Public beta builds for all platforms",
+      "Local-first crash and stall reporting",
+      "Feature scope freezes for stabilization",
+    ],
+    note: "Beta means honest rough edges — reported, tracked and fixed in the open.",
+  },
+  {
+    id: "rc",
+    version: "0.9.0",
+    short: "RCs",
+    title: "Release candidates",
+    status: "loading",
+    summary:
+      "0.9 is the dress rehearsal: release candidates on every platform, upgrade and rollback drills, and documentation ready for launch day.",
+    points: [
+      "Release candidates across Windows, Linux and macOS",
+      "Installer and update rollback drills",
+      "Documentation and support readiness",
+    ],
+    note: "Anything that breaks the rehearsal breaks the 1.0 date — by design.",
+  },
+  {
+    id: "stable",
+    version: "1.0",
+    short: "1.0",
+    title: "PDM 1.0",
+    status: "loading",
+    summary:
+      "1.0 is the promise kept: stable storage formats, signed builds by default, and the project's own home on the web.",
+    points: [
+      "Stable settings and storage formats",
+      "Signed, verified installs as the default path",
+      "The project's own web home for the 1.0 era",
+    ],
+    note: "1.0 ships when the loading stops — not before.",
+  },
+];
+
+const doneStages = STAGES.filter((s) => s.status === "done");
+const loadingStages = STAGES.filter((s) => s.status === "loading");
+const donePercent = Math.round((doneStages.length / STAGES.length) * 100);
+const railFillPercent =
+  doneStages.length > 1
+    ? ((doneStages.length - 1) / (STAGES.length - 1)) * 100
+    : 0;
+const defaultStage =
+  STAGES.find((s) => s.id === "acceleration") ?? STAGES[0];
+const currentStage = loadingStages[0] ?? STAGES[STAGES.length - 1];
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const stageData = (stage) => ({
+  "data-stage-id": stage.id,
+  "data-status": stage.status,
+  "data-version": stage.version,
+  "data-title": stage.title,
+  "data-summary": stage.summary,
+  "data-points": stage.points.join("|"),
+  "data-note": stage.note,
+});
+
+const statusLabel = (stage) =>
+  stage.status === "done" ? "Done" : "Loading";
+
+---
+
+<BaseLayout
+  title={`Roadmap — ${SITE.name}`}
+  description="The path from PDM's Rust foundation to 1.0: shipped milestones are checked off, everything ahead stays in loading state until it ships."
+>
+  <TopBar />
+  <main class="wrap roadmap-page" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Roadmap</div>
+      <h1 class="reveal">
+        Foundation <span class="accent">→ PDM →</span> 1.0
+      </h1>
+      <p class="lede reveal">
+        The journey from a small Rust engine to the 1.0 release. Finished
+        milestones are checked off — everything still ahead stays in a
+        <strong>loading</strong> state until it actually ships in a tagged release.
+      </p>
+    </div>
+
+    <section class="roadmap-summary reveal" aria-label="Roadmap progress">
+      <div class="summary-stats">
+        <div>
+          <span class="summary-num">{doneStages.length}</span>
+          <span class="summary-lbl">done</span>
+        </div>
+        <div>
+          <span class="summary-num">{loadingStages.length}</span>
+          <span class="summary-lbl">loading</span>
+        </div>
+        <div>
+          <span class="summary-num">{donePercent}%</span>
+          <span class="summary-lbl">of the road</span>
+        </div>
+        <div class="summary-now">
+          <span class="summary-lbl">loading now</span>
+          <span class="summary-current">
+            <span class="spinner spinner-sm" aria-hidden="true"></span>
+            {currentStage.version} · {currentStage.title}
+          </span>
+        </div>
+      </div>
+      <div
+        class="summary-bar"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={donePercent}
+        aria-label={`${donePercent}% of milestones done`}
+      >
+        <i style={`width:${donePercent}%`}></i>
+      </div>
+    </section>
+
+    <section class="reveal" aria-label="Roadmap controls">
+      <div class="roadmap-controls">
+        <div class="filter-chips" role="group" aria-label="Filter milestones">
+          <button type="button" class="filter-chip is-on" data-filter="all" aria-pressed="true">
+            All
+          </button>
+          <button type="button" class="filter-chip" data-filter="done" aria-pressed="false">
+            Done
+          </button>
+          <button type="button" class="filter-chip" data-filter="loading" aria-pressed="false">
+            <span class="spinner spinner-sm" aria-hidden="true"></span>
+            Loading
+          </button>
+        </div>
+        <span class="filter-note" id="filter-note">
+          Showing every milestone.
+        </span>
+        <span class="spacer"></span>
+        <button type="button" class="play-btn" id="play-journey">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4.5v15l13-7.5-13-7.5Z" /></svg>
+          <span id="play-label">Play journey</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="journey-panel reveal" aria-label="PDM journey">
+      <div class="journey-scroll">
+        <div class="journey-track">
+          <div class="track-rail" aria-hidden="true">
+            <div class="track-base"></div>
+            <div class="track-fill" style={`width:${railFillPercent}%`}></div>
+            <div class="track-runner"><span></span></div>
+          </div>
+          {
+            STAGES.map((stage) => (
+              <button
+                type="button"
+                class:list={[
+                  "j-node",
+                  stage.status === "done" ? "is-done" : "is-loading",
+                  stage.id === defaultStage.id ? "is-selected" : "",
+                ]}
+                {...stageData(stage)}
+                aria-pressed={stage.id === defaultStage.id ? "true" : "false"}
+                aria-label={`View ${stage.version}: ${stage.title} — ${statusLabel(stage)}`}
+              >
+                <span class="node-mark" aria-hidden="true">
+                  {stage.status === "done" ? (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5" /></svg>
+                  ) : (
+                    <span class="spinner"></span>
+                  )}
+                </span>
+                <span class="node-version">{stage.version}</span>
+                <span class="node-name">{stage.short}</span>
+              </button>
+            ))
+          }
+        </div>
+      </div>
+      <p class="journey-hint">
+        Solid line: shipped. Dashed line with the moving dot: still loading.
+        Tap any milestone to open it.
+      </p>
+    </section>
+
+    <section class="stage-detail reveal" aria-label="Milestone details">
+      <div class="detail-mark is-loading" id="detail-mark" aria-hidden="true">
+        <span class="spinner"></span>
+      </div>
+      <div class="detail-body">
+        <div class="detail-top">
+          <span class="status-pill is-loading" id="detail-status">
+            <span class="spinner spinner-sm" aria-hidden="true"></span>
+            <span>Loading</span>
+          </span>
+          <span class="detail-version" id="detail-version">{defaultStage.version}</span>
+          <span class="detail-step" id="detail-step">
+            Stage {STAGES.indexOf(defaultStage) + 1} of {STAGES.length}
+          </span>
+        </div>
+        <h2 id="detail-title">{defaultStage.title}</h2>
+        <p class="detail-summary" id="detail-summary" aria-live="polite">
+          {defaultStage.summary}
+        </p>
+        <ul class="detail-points" id="detail-points">
+          {defaultStage.points.map((point) => <li>{point}</li>)}
+        </ul>
+        <p class="detail-note" id="detail-note">{defaultStage.note}</p>
+      </div>
+      <div class="detail-nav">
+        <button type="button" class="nav-btn" id="stage-prev">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          Previous
+        </button>
+        <button type="button" class="nav-btn" id="stage-next">
+          Next
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+      </div>
+    </section>
+
+    <section aria-label="All milestones">
+      <div class="kicker reveal">Every milestone</div>
+      <h2 class="reveal">Click a stage to load its details.</h2>
+      <p class="section-sub reveal">
+        Checked means shipped in a tagged release. A spinner means the road
+        is still being built.
+      </p>
+      <div class="stage-grid">
+        {
+          STAGES.map((stage, index) => (
+            <button
+              type="button"
+              class:list={[
+                "stage-card",
+                stage.status === "done" ? "is-done" : "is-loading",
+                stage.id === defaultStage.id ? "is-selected" : "",
+                "reveal",
+              ]}
+              {...stageData(stage)}
+              aria-pressed={stage.id === defaultStage.id ? "true" : "false"}
+              aria-label={`View ${stage.version}: ${stage.title} — ${statusLabel(stage)}`}
+            >
+              <span class="card-top">
+                <span class="card-version">{stage.version}</span>
+                <span class="card-step mono">
+                  {String(index + 1).padStart(2, "0")} / {String(STAGES.length).padStart(2, "0")}
+                </span>
+              </span>
+              <span class="card-title">{stage.title}</span>
+              <span class="card-summary">{stage.summary}</span>
+              <span class="card-foot">
+                {stage.status === "done" ? (
+                  <>
+                    <span class="status-pill is-done">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" /></svg>
+                      Done
+                    </span>
+                  </>
+                ) : (
+                  <span class="status-pill is-loading">
+                    <span class="spinner spinner-sm" aria-hidden="true"></span>
+                    Loading
+                  </span>
+                )}
+                <span class="card-open">Details →</span>
+              </span>
+            </button>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="reveal" aria-label="After the roadmap">
+      <div class="roadmap-outro">
+        <div>
+          <h2>Roadmaps lie when they don't move.</h2>
+          <p>
+            Every milestone above flips from loading to done only when it
+            ships — with release notes, checksums and the same honesty
+            policy as the builds themselves.
+          </p>
+        </div>
+        <div class="outro-actions">
+          <a class="dl-btn" href={`${base}changelog`}>Read the changelog</a>
+          <a class="dl-btn ghost" href={SITE.releasesUrl} target="_blank" rel="noopener">
+            GitHub releases ↗
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <Footer />
+
+  <style>
+    .roadmap-page { padding-bottom: 24px; }
+    .roadmap-summary {
+      margin-top: 36px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 20px 22px;
+    }
+    .summary-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px 34px;
+      align-items: flex-end;
+    }
+    .summary-num {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -.02em;
+    }
+    .summary-lbl {
+      display: block;
+      margin-top: 3px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .summary-now { margin-left: auto; text-align: right; }
+    .summary-current {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 5px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .summary-bar {
+      margin-top: 16px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .summary-bar i {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--text);
+      transform-origin: left;
+      animation: roadmap-progress 1.1s ease both;
+    }
+    @keyframes roadmap-progress {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
+    .roadmap-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+      margin-top: 26px;
+    }
+    .filter-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color .12s ease, color .12s ease, background .12s ease;
+    }
+    .filter-chip:hover { border-color: var(--muted); color: var(--text); }
+    .filter-chip.is-on {
+      background: var(--text);
+      border-color: var(--text);
+      color: var(--bg);
+    }
+    .filter-chip.is-on .spinner { border-top-color: var(--bg); }
+    .filter-note { font-size: 12.5px; color: var(--muted); }
+    .roadmap-controls .spacer { flex: 1; }
+    .play-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 15px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color .12s ease, background .12s ease;
+    }
+    .play-btn:hover { border-color: var(--text); }
+    .play-btn.is-playing { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+    .spinner {
+      display: inline-block;
+      width: 18px;
+      height: 18px;
+      flex: none;
+      border-radius: 999px;
+      border: 2px solid var(--border);
+      border-top-color: var(--text);
+      animation: roadmap-spin .85s linear infinite;
+    }
+    .spinner-sm { width: 12px; height: 12px; border-width: 2px; }
+    @keyframes roadmap-spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .journey-panel {
+      margin-top: 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 26px 22px 18px;
+    }
+    .journey-scroll { overflow-x: auto; padding-bottom: 4px; }
+    .journey-track {
+      position: relative;
+      display: flex;
+      min-width: 1020px;
+      padding: 2px 2px 0;
+    }
+    .track-rail {
+      position: absolute;
+      left: calc(100% / 24 + 2px);
+      right: calc(100% / 24 + 2px);
+      top: 23px;
+      height: 2px;
+    }
+    .track-base {
+      position: absolute;
+      inset: 0;
+      border-top: 2px dashed var(--border);
+    }
+    .track-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 2px;
+      background: var(--text);
+      border-radius: 999px;
+    }
+    .track-runner {
+      position: absolute;
+      top: -3px;
+      left: 18%;
+      width: 8px;
+      height: 8px;
+      animation: roadmap-runner 2.6s ease-in-out infinite alternate;
+    }
+    .track-runner span {
+      display: block;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--text);
+      animation: roadmap-pulse 1.3s ease-in-out infinite;
+    }
+    @keyframes roadmap-runner {
+      from { left: 18%; }
+      to { left: 97%; }
+    }
+    @keyframes roadmap-pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: .55; }
+    }
+    .j-node {
+      flex: 1 1 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 0 2px;
+      background: none;
+      border: none;
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      transition: opacity .18s ease;
+    }
+    .node-mark {
+      position: relative;
+      z-index: 1;
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: grid;
+      place-items: center;
+      margin-bottom: 8px;
+      transition: outline-color .12s ease, transform .12s ease, border-color .12s ease;
+      outline: 2px solid transparent;
+      outline-offset: 3px;
+    }
+    .j-node.is-done .node-mark {
+      background: var(--text);
+      border-color: var(--text);
+      color: var(--bg);
+    }
+    .j-node.is-loading .node-mark { border-style: dashed; border-color: var(--muted); }
+    .j-node:hover .node-mark { transform: translateY(-2px); }
+    .j-node.is-selected .node-mark { outline-color: var(--primary); }
+    .j-node.is-selected .node-name { color: var(--text); }
+    .j-node.is-dimmed { opacity: .28; }
+    .node-version {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .node-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+      transition: color .12s ease;
+    }
+    .j-node:hover .node-name { color: var(--text); }
+    .journey-hint {
+      margin: 14px 2px 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .stage-detail {
+      margin-top: 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 26px;
+      display: grid;
+      grid-template-columns: 64px 1fr auto;
+      gap: 20px;
+      align-items: start;
+    }
+    .detail-mark {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: grid;
+      place-items: center;
+    }
+    .detail-mark.is-done {
+      background: var(--text);
+      border-color: var(--text);
+      color: var(--bg);
+    }
+    .detail-mark.is-loading { border-style: dashed; border-color: var(--muted); }
+    .detail-mark .spinner { width: 22px; height: 22px; }
+    .detail-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      margin-bottom: 10px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: transparent;
+    }
+    .status-pill.is-done { background: var(--text); border-color: var(--text); color: var(--bg); }
+    .status-pill.is-loading { border-style: dashed; border-color: var(--muted); color: var(--text); }
+    .detail-version {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .detail-step {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .stage-detail h2 { margin: 0 0 8px; }
+    .stage-detail h2 { font-size: clamp(22px, 3vw, 30px); }
+    .detail-summary {
+      margin: 0;
+      max-width: 640px;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.6;
+    }
+    .detail-points {
+      margin: 16px 0 0;
+      padding-left: 18px;
+      color: var(--text);
+      font-size: 13.5px;
+    }
+    .detail-points li { margin-bottom: 6px; }
+    .detail-points li::marker { color: var(--muted); }
+    .detail-note {
+      margin: 16px 0 0;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .detail-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color .12s ease;
+    }
+    .nav-btn:hover { border-color: var(--text); }
+    .nav-btn:disabled { opacity: .35; cursor: default; border-color: var(--border); }
+
+    .stage-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 6px;
+    }
+    .stage-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      padding: 18px;
+      cursor: pointer;
+      transition: border-color .12s ease, opacity .18s ease, transform .12s ease;
+    }
+    .stage-card:hover { border-color: var(--muted); transform: translateY(-2px); }
+    .stage-card.is-selected { border-color: var(--text); }
+    .stage-card.is-dimmed { opacity: .3; }
+    .card-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-version {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .card-step { font-size: 11px; color: var(--muted); }
+    .card-title { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+    .card-summary {
+      flex: 1;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .card-open {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .stage-card:hover .card-open { color: var(--text); }
+
+    .roadmap-outro {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      padding-top: 28px;
+    }
+    .roadmap-outro h2 { margin-top: 0; }
+    .roadmap-outro p { margin: 0; max-width: 560px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+    .outro-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    @media (max-width: 760px) {
+      .stage-detail { grid-template-columns: 1fr; padding: 20px; }
+      .detail-nav { flex-direction: row; }
+      .summary-now { margin-left: 0; text-align: left; }
+      .journey-panel { padding: 22px 14px 14px; }
+    }
+  </style>
+
+  <script>
+    var stageButtons = Array.prototype.slice.call(
+      document.querySelectorAll("[data-stage-id]"),
+    );
+    var stageIds = [];
+    stageButtons.forEach(function (btn) {
+      if (stageIds.indexOf(btn.getAttribute("data-stage-id")) === -1) {
+        stageIds.push(btn.getAttribute("data-stage-id"));
+      }
+    });
+
+    var detailMark = document.getElementById("detail-mark");
+    var detailStatus = document.getElementById("detail-status");
+    var detailVersion = document.getElementById("detail-version");
+    var detailStep = document.getElementById("detail-step");
+    var detailTitle = document.getElementById("detail-title");
+    var detailSummary = document.getElementById("detail-summary");
+    var detailPoints = document.getElementById("detail-points");
+    var detailNote = document.getElementById("detail-note");
+    var prevBtn = document.getElementById("stage-prev");
+    var nextBtn = document.getElementById("stage-next");
+    var playBtn = document.getElementById("play-journey");
+    var playLabel = document.getElementById("play-label");
+    var filterNote = document.getElementById("filter-note");
+
+    var CHECK_SVG =
+      '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg>';
+    var CHECK_SVG_SM =
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg>';
+    var SPINNER = '<span class="spinner spinner-sm" aria-hidden="true"></span>';
+    var SPINNER_BIG = '<span class="spinner" aria-hidden="true"></span>';
+
+    var currentId = null;
+    var playTimer = null;
+    var playIndex = 0;
+
+    function sourceButton(id) {
+      for (var i = 0; i < stageButtons.length; i++) {
+        if (stageButtons[i].getAttribute("data-stage-id") === id) {
+          return stageButtons[i];
+        }
+      }
+      return null;
+    }
+
+    function selectStage(id) {
+      var source = sourceButton(id);
+      if (!source) return;
+      currentId = id;
+      var isDone = source.getAttribute("data-status") === "done";
+      var index = stageIds.indexOf(id);
+
+      stageButtons.forEach(function (btn) {
+        var active = btn.getAttribute("data-stage-id") === id;
+        btn.classList.toggle("is-selected", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+
+      if (detailMark) {
+        detailMark.className =
+          "detail-mark " + (isDone ? "is-done" : "is-loading");
+        detailMark.innerHTML = isDone ? CHECK_SVG : SPINNER_BIG;
+      }
+      if (detailStatus) {
+        detailStatus.className =
+          "status-pill " + (isDone ? "is-done" : "is-loading");
+        detailStatus.innerHTML =
+          (isDone ? CHECK_SVG_SM : SPINNER) +
+          "<span>" +
+          (isDone ? "Done" : "Loading") +
+          "</span>";
+      }
+      if (detailVersion) {
+        detailVersion.textContent = source.getAttribute("data-version") || "";
+      }
+      if (detailStep) {
+        detailStep.textContent =
+          "Stage " + (index + 1) + " of " + stageIds.length;
+      }
+      if (detailTitle) {
+        detailTitle.textContent = source.getAttribute("data-title") || "";
+      }
+      if (detailSummary) {
+        detailSummary.textContent = source.getAttribute("data-summary") || "";
+      }
+      if (detailPoints) {
+        detailPoints.innerHTML = "";
+        var points = (source.getAttribute("data-points") || "").split("|");
+        points.forEach(function (point) {
+          if (!point) return;
+          var li = document.createElement("li");
+          li.textContent = point;
+          detailPoints.appendChild(li);
+        });
+      }
+      if (detailNote) {
+        detailNote.textContent = source.getAttribute("data-note") || "";
+      }
+      if (prevBtn) prevBtn.disabled = index <= 0;
+      if (nextBtn) nextBtn.disabled = index >= stageIds.length - 1;
+    }
+
+    function stopPlay() {
+      if (playTimer !== null) {
+        clearInterval(playTimer);
+        playTimer = null;
+      }
+      if (playBtn) playBtn.classList.remove("is-playing");
+      if (playLabel) playLabel.textContent = "Play journey";
+    }
+
+    stageButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        stopPlay();
+        selectStage(btn.getAttribute("data-stage-id"));
+      });
+    });
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", function () {
+        stopPlay();
+        var i = stageIds.indexOf(currentId);
+        if (i > 0) selectStage(stageIds[i - 1]);
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function () {
+        stopPlay();
+        var i = stageIds.indexOf(currentId);
+        if (i >= 0 && i < stageIds.length - 1) selectStage(stageIds[i + 1]);
+      });
+    }
+
+    if (playBtn) {
+      playBtn.addEventListener("click", function () {
+        if (playTimer !== null) {
+          stopPlay();
+          return;
+        }
+        var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var loadingIndex = -1;
+        stageButtons.forEach(function (btn) {
+          if (
+            loadingIndex === -1 &&
+            btn.getAttribute("data-status") === "loading" &&
+            btn.classList.contains("j-node")
+          ) {
+            loadingIndex = stageIds.indexOf(btn.getAttribute("data-stage-id"));
+          }
+        });
+        if (loadingIndex < 0) loadingIndex = 0;
+        playBtn.classList.add("is-playing");
+        if (playLabel) playLabel.textContent = "Stop";
+        playIndex = 0;
+        selectStage(stageIds[0]);
+        if (reduced) {
+          selectStage(stageIds[loadingIndex]);
+          stopPlay();
+          return;
+        }
+        playTimer = setInterval(function () {
+          playIndex += 1;
+          if (playIndex > loadingIndex) {
+            stopPlay();
+            return;
+          }
+          selectStage(stageIds[playIndex]);
+          if (playIndex >= loadingIndex) stopPlay();
+        }, 900);
+      });
+    }
+
+    var filterChips = document.querySelectorAll("[data-filter]");
+    filterChips.forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        var filter = chip.getAttribute("data-filter") || "all";
+        filterChips.forEach(function (c) {
+          var on = c === chip;
+          c.classList.toggle("is-on", on);
+          c.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        var shown = 0;
+        stageButtons.forEach(function (btn) {
+          var match =
+            filter === "all" || btn.getAttribute("data-status") === filter;
+          btn.classList.toggle("is-dimmed", !match);
+          if (match && btn.classList.contains("stage-card")) shown += 1;
+        });
+        if (filterNote) {
+          if (filter === "all") {
+            filterNote.textContent = "Showing every milestone.";
+          } else if (filter === "done") {
+            filterNote.textContent =
+              "Showing " + shown + " shipped milestone" + (shown === 1 ? "" : "s") + ".";
+          } else {
+            filterNote.textContent =
+              "Showing " + shown + " milestone" + (shown === 1 ? "" : "s") + " still loading.";
+          }
+        }
+      });
+    });
+
+    var initial = sourceButton("acceleration") || stageButtons[0];
+    if (initial) selectStage(initial.getAttribute("data-stage-id"));
+  </script>
+</BaseLayout>
