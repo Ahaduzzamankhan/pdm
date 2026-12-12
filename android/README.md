@@ -9,8 +9,10 @@ Kotlin through the `pdm-android-bridge` UniFFI crate.
 Nothing is built on a developer machine. Pushes touching `android/**` or
 `crates/pdm-android-bridge/**` run `.github/workflows/android.yml`, which:
 
-1. Cross-compiles the Rust bridge for `arm64-v8a` and `x86_64` with
-   cargo-ndk into `app/src/main/jniLibs/`.
+1. Cross-compiles the Rust bridge for `arm64-v8a`, `armeabi-v7a` and
+   `x86_64` with cargo-ndk into `app/src/main/jniLibs/`. The app targets
+   the latest Android (API 36), supports Android 9+ (API 28), and ships
+   per-ABI split APKs plus a universal APK.
 2. Generates the Kotlin UniFFI bindings from the host-built library into
    `app/build/generated/bindings/`.
 3. Generates the Gradle wrapper and runs `:app:assembleDebug`.

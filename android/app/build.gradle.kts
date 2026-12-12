@@ -6,12 +6,13 @@ plugins {
 
 android {
     namespace = "com.pdm.android"
-    compileSdk = 35
+    // Latest stable Android (API 36); oldest supported is Android 9 (API 28).
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.pdm.android"
-        minSdk = 26
-        targetSdk = 35
+        minSdk = 28
+        targetSdk = 36
         versionCode = 1
         versionName = "0.2.6-dev"
 
@@ -20,7 +21,18 @@ android {
         // The shared Rust engine ships as .so libraries built by CI
         // (cargo-ndk) into src/main/jniLibs for each ABI.
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+    }
+
+    // One APK per ABI (small downloads) plus a universal APK containing
+    // every ABI for direct/sideload distribution.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
         }
     }
 

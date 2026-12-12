@@ -62,7 +62,7 @@ jobs:
           SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKM" ] || SDKM="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
-          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;27.0.12077973"
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.0.12077973"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
@@ -71,7 +71,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Add Android Rust targets
-        run: rustup target add aarch64-linux-android x86_64-linux-android
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 
       - name: Install cargo-ndk
         uses: taiki-e/install-action@v2
@@ -117,7 +117,7 @@ jobs:
 
       - name: Build Rust engine libraries for Android ABIs
         run: >-
-          cargo ndk -t arm64-v8a -t x86_64
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64
           -o android/app/src/main/jniLibs
           build -p pdm-android-bridge --release
 
