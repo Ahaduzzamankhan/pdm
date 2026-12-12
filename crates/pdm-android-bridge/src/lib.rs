@@ -12,7 +12,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use download_engine::{DownloadSnapshot, DownloadSpec, Engine, EngineConfig, NullSink, Protocol};
+use download_engine::{
+    protocol_types::Protocol, DownloadSnapshot, DownloadSpec, Engine, EngineConfig, NullSink,
+};
 
 uniffi::setup_scaffolding!();
 
