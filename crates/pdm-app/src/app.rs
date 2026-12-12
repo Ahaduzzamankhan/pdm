@@ -754,6 +754,20 @@ impl PdmApp {
                     }
                 }
             }
+            UiEvent::TorrentFilePicked(path) => {
+                if let Some(path) = path {
+                    let path = path.replace('\\', "/");
+                    let url = if path.starts_with('/') {
+                        format!("file://{path}")
+                    } else {
+                        format!("file:///{path}")
+                    };
+                    set_input(&self.add_url.clone(), &url, window, cx);
+                    self.add_error = None;
+                    self.probe = None;
+                }
+                cx.notify();
+            }
             UiEvent::Notice(notice) => {
                 self.push_notice(notice.kind, notice.message);
             }
@@ -3444,7 +3458,7 @@ impl PdmApp {
                 self.form_field(
                     palette,
                     "Download URL",
-                    Some("HTTP or HTTPS. Press Enter to inspect the remote file."),
+                    Some("HTTP, HTTPS, FTP, FTPS or SFTP. A magnet link or a .torrent file also works."),
                     div()
                         .flex()
                         .flex_row()
@@ -3465,6 +3479,18 @@ impl PdmApp {
                                 .label(if self.probing { "Probing…" } else { "Probe" })
                                 .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                                     this.submit_probe(cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("add-torrent-file")
+                                .rounded(px(6.0))
+                                .ghost()
+                                .small()
+                                .icon(AssetIcon::FolderOpen)
+                                .label("Torrent file")
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    this.send(Command::PickTorrentFile);
+                                    cx.notify();
                                 })),
                         )
                         .when(self.probing, |this| {

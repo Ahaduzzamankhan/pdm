@@ -72,6 +72,7 @@ pub enum Command {
         target: PickTarget,
         default: Option<String>,
     },
+    PickTorrentFile,
     OpenFile(String),
     Reveal(String),
     RevealDirectory(String),
@@ -180,6 +181,7 @@ pub enum UiEvent {
         target: PickTarget,
         path: Option<String>,
     },
+    TorrentFilePicked(Option<String>),
     Notice(NoticeMsg),
     Update(UpdateUiEvent),
     NativeHostResult(Result<String, String>),
@@ -626,6 +628,33 @@ async fn execute_cli_command(
     Ok(())
 }
 
+/// A readable name for a magnet link or a local torrent file, used by the
+/// add dialog before any metadata arrives.
+fn torrent_display_name(url: &str) -> String {
+    if url.starts_with("magnet:") {
+        if let Some(query) = url.split_once('?').map(|(_, query)| query)
+            && let Some(name) = query.split('&').find_map(|pair| pair.strip_prefix("dn="))
+        {
+            let decoded = name.replace('+', " ");
+            if !decoded.trim().is_empty() {
+                return decoded;
+            }
+        }
+        return "torrent download".to_string();
+    }
+    let path = url
+        .strip_prefix("torrent:")
+        .unwrap_or(url)
+        .trim_start_matches("file:///");
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let name = name.strip_suffix(".torrent").unwrap_or(name);
+    if name.trim().is_empty() {
+        "torrent download".to_string()
+    } else {
+        format!("{name}.torrent")
+    }
+}
+
 async fn handle(
     session: &Arc<session::AppSession>,
     cmd: Command,
@@ -642,21 +671,60 @@ async fn handle(
             let ui_tx = ui_tx.clone();
             tokio::spawn(async move {
                 let result = async {
-                    let probe = tokio::time::timeout(
-                        std::time::Duration::from_secs(45),
-                        session.engine.probe(url.trim()),
-                    )
-                    .await
-                    .map_err(|_| AppError::Message("probe timed out".to_string()))?
-                    .map_err(AppError::from)?;
-                    Ok::<ProbeDto, AppError>(ProbeDto {
-                        url: probe.requested_url,
-                        final_url: probe.final_url,
-                        file_name: probe.file_name,
-                        content_type: probe.content_type,
-                        total_bytes: probe.total_bytes.map(|value| value as i64),
-                        supports_ranges: probe.supports_ranges,
-                    })
+                    let trimmed = url.trim().to_string();
+                    let parsed = url::Url::parse(&trimmed)
+                        .map_err(|_| AppError::Message("Enter a valid URL".to_string()))?;
+                    match parsed.scheme() {
+                        "http" | "https" => {
+                            let probe = tokio::time::timeout(
+                                std::time::Duration::from_secs(45),
+                                session.engine.probe(&trimmed),
+                            )
+                            .await
+                            .map_err(|_| AppError::Message("probe timed out".to_string()))?
+                            .map_err(AppError::from)?;
+                            Ok(ProbeDto {
+                                url: probe.requested_url,
+                                final_url: probe.final_url,
+                                file_name: probe.file_name,
+                                content_type: probe.content_type,
+                                total_bytes: probe.total_bytes.map(|value| value as i64),
+                                supports_ranges: probe.supports_ranges,
+                            })
+                        }
+                        // FTP, FTPS and SFTP report size and ranges through
+                        // their adapter instead of an HTTP request.
+                        "ftp" | "ftps" | "sftp" => {
+                            let info = tokio::time::timeout(
+                                std::time::Duration::from_secs(60),
+                                session.engine.inspect_with_adapter(&trimmed, &[]),
+                            )
+                            .await
+                            .map_err(|_| AppError::Message("probe timed out".to_string()))?
+                            .map_err(AppError::from)?;
+                            Ok(ProbeDto {
+                                url: info.requested_url,
+                                final_url: info.final_url,
+                                file_name: info.file_name,
+                                content_type: info.content_type,
+                                total_bytes: info.total_bytes.map(|value| value as i64),
+                                supports_ranges: info.capabilities.ranges,
+                            })
+                        }
+                        // A torrent link carries no HTTP headers to probe. The
+                        // real name and size arrive when the download starts.
+                        "magnet" | "torrent" | "file" => Ok(ProbeDto {
+                            file_name: torrent_display_name(&trimmed),
+                            url: trimmed.clone(),
+                            final_url: trimmed,
+                            content_type: None,
+                            total_bytes: None,
+                            supports_ranges: false,
+                        }),
+                        other => Err(AppError::Message(format!(
+                            "The {other} scheme is not supported"
+                        ))),
+                    }
                 }
                 .await
                 .map_err(|err: AppError| err.to_string());
@@ -1035,6 +1103,22 @@ async fn handle(
                 target,
                 path: picked.map(|path: PathBuf| path.display().to_string()),
             });
+        }
+        Command::PickTorrentFile => {
+            let picked = tokio::task::spawn_blocking(move || {
+                pollster::block_on(
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Open a .torrent file")
+                        .add_filter("Torrent file", &["torrent"])
+                        .pick_file(),
+                )
+                .map(|handle| handle.path().to_path_buf())
+            })
+            .await
+            .unwrap_or(None);
+            let _ = ui_tx.send(UiEvent::TorrentFilePicked(
+                picked.map(|path: PathBuf| path.display().to_string()),
+            ));
         }
         Command::OpenFile(id) => {
             let result = async {

@@ -32,7 +32,8 @@ Capture JSON fields (all optional except `url`): `url`, `filename`,
    restart the download in-browser; the agent should surface the error
    from PDM's Failed list instead of silently retrying forever.
 
-Rules: only http/https; never scrape cookies from a browser profile —
+Rules: http/https, ftp, ftps, sftp, magnet/torrent links and `.torrent`
+file URLs are accepted; never scrape cookies from a browser profile —
 `cookies`/`referer` only when the user provided them or the source page
 requires a referer the agent legitimately knows. Verify the final file
 (SHA-256 sidecar / inspector checksum) before telling the user it's good.

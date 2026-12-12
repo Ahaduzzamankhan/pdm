@@ -20,6 +20,7 @@ use librqbit::{AddTorrent, AddTorrentOptions, ManagedTorrent, Session, TorrentSt
 use pdm_core::{ByteRange, CancelToken, Capabilities, Protocol, ResourceInfo};
 use pdm_protocol::{ByteStream, ProtocolAdapter, ProtocolError, TransferTarget};
 use tokio_util::io::ReaderStream;
+use url::Url;
 
 type TorrentBytes = Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
 
@@ -59,8 +60,19 @@ impl BitTorrentAdapter {
             overwrite: true,
             ..Default::default()
         };
+        // A local `.torrent` file is read here; a magnet link or a torrent
+        // URL is handed to the session as is.
+        let torrent = match local_torrent_path(&source)? {
+            Some(path) => {
+                let bytes = tokio::fs::read(&path)
+                    .await
+                    .map_err(|err| ProtocolError::Network(err.to_string()))?;
+                AddTorrent::from_bytes(bytes)
+            }
+            None => AddTorrent::from_url(source),
+        };
         let response = session
-            .add_torrent(AddTorrent::from_url(source), Some(options))
+            .add_torrent(torrent, Some(options))
             .await
             .map_err(|err| ProtocolError::Protocol(format!("torrent add failed: {err}")))?;
         let handle = response
@@ -241,11 +253,34 @@ fn normalize_source(url: &str) -> Result<String, ProtocolError> {
         if inner.starts_with("http://")
             || inner.starts_with("https://")
             || inner.starts_with("magnet:")
+            || inner.starts_with("file:")
         {
             return Ok(inner.to_string());
         }
     }
+    if url.starts_with("file:") {
+        return Ok(url.to_string());
+    }
     Err(ProtocolError::Unsupported)
+}
+
+/// A `file:` URL that points at a local `.torrent` file, if that is what
+/// this source is. Everything else is left to the BitTorrent session.
+fn local_torrent_path(source: &str) -> Result<Option<std::path::PathBuf>, ProtocolError> {
+    let parsed = Url::parse(source)
+        .map_err(|_| ProtocolError::Protocol("torrent source is not a URL".to_string()))?;
+    if parsed.scheme() != "file" {
+        return Ok(None);
+    }
+    let path = parsed
+        .to_file_path()
+        .map_err(|_| ProtocolError::Protocol("torrent file path is not local".to_string()))?;
+    if path.extension().and_then(|ext| ext.to_str()) != Some("torrent") {
+        return Err(ProtocolError::Protocol(
+            "only .torrent files can be added from disk".to_string(),
+        ));
+    }
+    Ok(Some(path))
 }
 
 fn staging_folder(kind: &str) -> std::path::PathBuf {
@@ -264,7 +299,23 @@ mod tests {
     fn magnet_and_torrent_urls_are_accepted() {
         assert!(normalize_source("magnet:?xt=urn:btih:00").is_ok());
         assert!(normalize_source("torrent:https://example.com/a.torrent").is_ok());
+        assert!(normalize_source("torrent:file:///tmp/a.torrent").is_ok());
+        assert!(normalize_source("file:///tmp/a.torrent").is_ok());
         assert!(normalize_source("https://example.com/a.torrent").is_err());
         assert!(normalize_source("ftp://example.com/a.torrent").is_err());
+    }
+
+    #[test]
+    fn only_local_torrent_files_are_read() {
+        let folder = std::env::temp_dir();
+        let torrent = Url::from_file_path(folder.join("pdm-test-a.torrent"))
+            .unwrap()
+            .to_string();
+        let other = Url::from_file_path(folder.join("pdm-test-a.iso"))
+            .unwrap()
+            .to_string();
+        assert!(local_torrent_path(&torrent).unwrap().is_some());
+        assert!(local_torrent_path(&other).is_err());
+        assert!(local_torrent_path("magnet:?xt=urn:btih:00").unwrap().is_none());
     }
 }

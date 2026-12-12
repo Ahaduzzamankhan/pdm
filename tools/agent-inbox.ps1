@@ -147,8 +147,11 @@ if (-not $DryRun) {
 $queued = 0
 foreach ($req in $requests) {
     $url = $req.Url
-    if ($url -notmatch '^https?://') {
-        throw "Only http/https URLs are supported: $url"
+    if ($url -notmatch '^(https?|ftps?|sftp)://') {
+        if ($url -notmatch '^(magnet:|torrent:|file:)')
+        {
+            throw "Unsupported URL scheme: $url"
+        }
     }
     $rawName = $req.Filename
     if (-not $rawName) { $rawName = Get-DerivedFileName $url }

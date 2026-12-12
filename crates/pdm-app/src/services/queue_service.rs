@@ -57,14 +57,24 @@ pub async fn create(
     let http = matches!(parsed.scheme(), "http" | "https");
     if !matches!(
         parsed.scheme(),
-        "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent"
+        "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent" | "file"
     ) {
         return Err(AppError::Invalid(format!(
             "The {} scheme is not supported",
             parsed.scheme()
         )));
     }
-    if parsed.scheme() != "magnet" && parsed.host_str().map(str::is_empty).unwrap_or(true) {
+    if parsed.scheme() == "file" {
+        if parsed.path().to_ascii_lowercase().ends_with(".torrent") {
+            // Local torrent metadata; the adapter reads the file.
+        } else {
+            return Err(AppError::Invalid(
+                "Only .torrent files can be added from disk".to_string(),
+            ));
+        }
+    } else if parsed.scheme() != "magnet"
+        && parsed.host_str().map(str::is_empty).unwrap_or(true)
+    {
         return Err(AppError::Invalid("The URL is missing a host".to_string()));
     }
     if let Some(scheduled) = request.scheduled_at.as_deref()

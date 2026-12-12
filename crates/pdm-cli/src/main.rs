@@ -479,6 +479,27 @@ fn sanitize_file_name(name: &str) -> String {
 }
 
 fn derive_file_name(raw_url: &str) -> String {
+    if let Some(inner) = raw_url.strip_prefix("torrent:") {
+        if !inner.starts_with("file:") {
+            return derive_file_name(inner);
+        }
+    }
+    if let Some(query) = raw_url.strip_prefix("magnet:").and_then(|rest| rest.split_once('?')) {
+        if let Some(name) = query
+            .1
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("dn="))
+            .filter(|name| !name.trim().is_empty())
+        {
+            return name.replace('+', " ");
+        }
+    }
+    if raw_url.starts_with("file:") || raw_url.starts_with("torrent:file:") {
+        let path = raw_url.trim_start_matches("torrent:").trim_start_matches("file:///");
+        if let Some(name) = path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()) {
+            return name.to_string();
+        }
+    }
     if let Ok(parsed) = url::Url::parse(raw_url) {
         if let Some(last) = parsed.path_segments().and_then(|mut s| s.next_back()) {
             if !last.is_empty() {
@@ -549,9 +570,12 @@ async fn cmd_add(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     for raw_url in &urls {
         let parsed =
             url::Url::parse(raw_url).map_err(|_| usage(format!("invalid URL: {raw_url}")))?;
-        if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        if !matches!(
+            parsed.scheme(),
+            "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent" | "file"
+        ) {
             return Err(usage(format!(
-                "only http/https URLs are supported: {raw_url}"
+                "unsupported URL scheme in {raw_url}"
             )));
         }
         let derived = if urls.len() == 1 {

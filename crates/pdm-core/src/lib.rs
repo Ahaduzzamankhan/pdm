@@ -31,7 +31,7 @@ impl Protocol {
             "ftp" => Protocol::Ftp,
             "ftps" => Protocol::Ftps,
             "sftp" => Protocol::Sftp,
-            "magnet" | "torrent" => Protocol::BitTorrent,
+            "magnet" | "torrent" | "file" => Protocol::BitTorrent,
             _ => return None,
         })
     }
