@@ -117,13 +117,28 @@ const STAGES = [
     title: "Ecosystem",
     status: "loading",
     summary:
-      "0.6 widens the circle: mature extension workflows, scriptable surfaces, and exploring Android on top of the same shared Rust core.",
+      "0.6 widens the circle: mature extension workflows, scriptable surfaces, and preparing the shared headless core that mobile clients will reuse.",
     points: [
       "Browser extension deepened beyond capture",
       "Scriptable CLI and service surfaces",
-      "Android exploration reusing the headless engine",
+      "Shared headless core extracted for future clients",
     ],
-    note: "Android is exploration only — the desktop app stays the product until it earns its place.",
+    note: "The next milestone turns exploration into a planned mobile app.",
+  },
+  {
+    id: "android",
+    version: "Planned",
+    short: "Android",
+    title: "PDM for Android",
+    status: "loading",
+    summary:
+      "A planned mobile app: Kotlin screens on top of the same Rust engine that powers the desktop — same segments, same resume, same honesty rules, adapted to Android storage and background limits.",
+    points: [
+      "Shared Rust core via a UniFFI bridge — Kotlin only draws the UI",
+      "SAF folder picker and a foreground service with progress notification",
+      "Start with HTTP/HTTPS, then grow protocol by protocol",
+    ],
+    note: "Planned, not shipped: the mobile UI is already prototyped and designed, but no Android build exists yet. It stays Loading until an Android build actually ships.",
   },
   {
     id: "performance",
