@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import { SITE } from "../content/site";
+import AiSnow from "../components/AiSnow.astro";
 
 interface Props {
   title?: string;
@@ -35,7 +36,7 @@ const jsonLd = {
 ---
 
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="google-site-verification" content={SITE.googleVerification} />
@@ -43,8 +44,8 @@ const jsonLd = {
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={SITE.url} />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121317" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171A1E" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#E7E8E5" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE.productName} />
     <meta property="og:title" content={title} />
@@ -62,7 +63,7 @@ const jsonLd = {
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
       rel="stylesheet"
     />
     {/* Set the theme before first paint to avoid a flash. */}
@@ -73,18 +74,19 @@ const jsonLd = {
           var stored = localStorage.getItem("pdm-theme");
           var initial =
             stored ||
-            (window.matchMedia("(prefers-color-scheme: light)").matches
-              ? "light"
-              : "dark");
+            (window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light");
           document.documentElement.setAttribute("data-theme", initial);
         } catch (e) {
-          document.documentElement.setAttribute("data-theme", "dark");
+          document.documentElement.setAttribute("data-theme", "light");
         }
       })();
     </script>
   </head>
   <body>
     <slot />
+    <AiSnow />
     <script>
       import "../scripts/site";
     </script>
