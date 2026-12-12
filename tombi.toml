@@ -1,0 +1,10 @@
+# Tombi (TOML formatter/linter) configuration.
+# https://tombi-toml.github.io/docs/
+[format]
+line-width = 100
+indent-width = 4
+line-ending = "lf"
+trailing-comma = true
+
+[linter]
+enabled = true

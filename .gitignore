@@ -1,5 +1,33 @@
+# PDM — allowlist-based inclusion.
+# Everything at the repo root is ignored unless listed below.
+# New top-level files/directories stay untracked until added here on purpose.
+
+/*
+!.gitignore
+!.gitattributes
+!.editorconfig
+!rustfmt.toml
+!tombi.toml
+!.cargo/
+!.github/
+!Cargo.toml
+!Cargo.lock
+!README.md
+!LICENSE
+!AGENT.md
+!crates/
+!extension/
+!website/
+!installer/
+!tools/
+!docs/
+!vendor/
+
+# Nested build artifacts (override the allowlist above)
 target/
-dist/
-*.local
-.DS_Store
+**/node_modules/
+website/dist/
+website/.astro/
+**/.DS_Store
 Thumbs.db
+*.local

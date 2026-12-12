@@ -1,0 +1,7 @@
+# Cargo configuration for local development.
+# Keep this minimal: CI release jobs expect the default workspace
+# target/ layout (target/<triple>/release/...). Do not set target-dir,
+# custom linkers, or rustflags here without updating release.yml too.
+
+[alias]
+clippy-ci = "clippy --workspace --all-targets -- -D warnings"
