@@ -6,6 +6,38 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-12
+
+### Added
+
+- Torrent files and all protocol schemes in the Add flow: local
+  `.torrent` files, `magnet:` links and `torrent:` sources now route
+  through the BitTorrent adapter end to end (probe, queue, resume).
+- SupportKori support widget on the website and a GitHub Sponsor
+  button linking to the author's support page.
+- `AGENT.md` — complete architecture/API context for contributors and
+  AI agents, plus a launch copy pack in `docs/launch-copy.md`.
+
+### Fixed
+
+- Torrent scheme detection: `magnet:`, `torrent:` and local
+  `.torrent` files (`file:` URLs) are identified consistently across
+  the app, engine and CLI.
+- GitHub Sponsor button displays correctly (ASCII-only
+  `FUNDING.yml`).
+
+### Website
+
+- Restyled after zed.dev with dedicated pages (features, download,
+  changelog, blog, CLI, security, privacy, terms, license), an
+  all-variants downloads grid with correct Windows architecture
+  delivery, and tighter spacing throughout.
+
+### Internal
+
+- Repo tooling configs: allowlist `.gitignore`, `.gitattributes`,
+  `.editorconfig`, `rustfmt.toml`, `tombi.toml`, `.cargo/config.toml`.
+
 ## [0.2.5] - 2026-12-12
 
 ### Fixed
