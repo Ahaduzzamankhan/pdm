@@ -1,0 +1,105 @@
+name: Android
+
+# Builds the Android app entirely in CI: the shared Rust engine
+# (pdm-android-bridge) is cross-compiled with cargo-ndk, UniFFI Kotlin
+# bindings are generated from it, and the Jetpack Compose app is assembled
+# into a debug APK artifact. Nothing is built on a developer machine.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "crates/pdm-android-bridge/**"
+      - "crates/download-engine/**"
+      - "crates/pdm-core/**"
+      - "crates/pdm-network/**"
+      - "crates/pdm-protocol/**"
+      - "crates/pdm-scheduler/**"
+      - "crates/pdm-storage/**"
+      - "crates/pdm-transport-*/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "crates/pdm-android-bridge/**"
+      - "crates/download-engine/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: APK (Rust engine + Compose)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages and NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;27.0.12077973"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Add Android Rust targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build host library for UniFFI bindings
+        run: cargo build -p pdm-android-bridge --release
+
+      - name: Generate Kotlin bindings from the Rust library
+        run: |
+          mkdir -p android/app/build/generated/bindings
+          cargo run -p pdm-android-bridge --bin uniffi-bindgen -- generate \
+            --library target/release/libpdm_android_bridge.so \
+            --language kotlin \
+            --out-dir android/app/build/generated/bindings
+
+      - name: Build Rust engine libraries for Android ABIs
+        run: >-
+          cargo ndk -t arm64-v8a -t x86_64
+          -o android/app/src/main/jniLibs
+          build -p pdm-android-bridge --release
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Generate wrapper and assemble debug APK
+        working-directory: android
+        run: |
+          gradle wrapper --gradle-version 8.9 --distribution-type bin
+          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdm-android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
