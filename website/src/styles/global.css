@@ -215,6 +215,46 @@ h1 .accent { color: var(--primary); }
 }
 .ph-close:hover { color: var(--text); }
 
+/* ---------- development-build download warning ---------- */
+.dev-warn-overlay {
+  position: fixed; inset: 0; z-index: 80;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  background: color-mix(in srgb, #000 48%, transparent);
+  opacity: 0; pointer-events: none;
+  transition: opacity .18s ease;
+}
+.dev-warn-overlay.show { opacity: 1; pointer-events: auto; }
+.dev-warn {
+  width: min(460px, 100%);
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); color: var(--text);
+  padding: 28px;
+  box-shadow: 0 24px 60px var(--shadow);
+  transform: translateY(8px) scale(.98);
+  transition: transform .18s ease;
+}
+.dev-warn-overlay.show .dev-warn { transform: none; }
+.dev-warn-icon {
+  width: 44px; height: 44px; border-radius: 999px;
+  border: 1px solid var(--warning); color: var(--warning);
+  display: grid; place-items: center;
+  margin-bottom: 16px;
+}
+.dev-warn h2 { font-size: 21px; margin: 0 0 10px; letter-spacing: -.02em; }
+.dev-warn p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.dev-warn-file {
+  margin-top: 14px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg);
+  padding: 10px 12px;
+  font-family: var(--font-mono); font-size: 11.5px;
+  word-break: break-all;
+}
+.dev-warn-actions { display: flex; gap: 10px; margin-top: 22px; }
+.dev-warn-actions .dl-btn { flex: 1; justify-content: center; }
+body.dev-warn-open { overflow: hidden; }
+
 /* ---------- app preview (real screenshots, window frame) ---------- */
 .preview { margin: 40px auto 0; max-width: 1020px; }
 .shot-wrap { position: relative; }

@@ -425,6 +425,135 @@ function fetchLatest(): void {
 }
 fetchLatest();
 
+// ------------------------------------------- development-build warning
+// PDM is pre-1.0, so every app download (primary button, other-platform
+// links, and the all-variants grid) first shows a warning popup. Proceed
+// replays the original click; Cancel / Esc / overlay dismisses it.
+const DEV_WARN_SELECTOR = "#dl-primary, #dl-others a, .dl-file";
+let devWarnOverlay: HTMLDivElement | null = null;
+let devWarnAnchor: HTMLAnchorElement | null = null;
+
+function closeDevWarn(): void {
+  devWarnOverlay?.classList.remove("show");
+  document.body.classList.remove("dev-warn-open");
+  const anchor = devWarnAnchor;
+  devWarnAnchor = null;
+  anchor?.focus({ preventScroll: true });
+}
+
+function proceedDevWarn(): void {
+  const anchor = devWarnAnchor;
+  if (!anchor) {
+    closeDevWarn();
+    return;
+  }
+  closeDevWarn();
+  // Replay the click; the interceptor below lets this one through.
+  anchor.dataset.devWarnPassed = "1";
+  anchor.click();
+}
+
+function buildDevWarn(): HTMLDivElement {
+  const overlay = document.createElement("div");
+  overlay.className = "dev-warn-overlay";
+  overlay.innerHTML = `
+    <div class="dev-warn" role="dialog" aria-modal="true"
+         aria-labelledby="dev-warn-title" aria-describedby="dev-warn-desc">
+      <div class="dev-warn-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
+          <path d="M12 9v4M12 17h.01"/>
+        </svg>
+      </div>
+      <h2 id="dev-warn-title">Development build</h2>
+      <p id="dev-warn-desc">
+        PDM is still in development. You're about to download a pre-1.0
+        development build — it may contain bugs, rough edges, and unsigned
+        binaries. Proceed only if you want to try or test it.
+      </p>
+      <div class="dev-warn-file" id="dev-warn-file" hidden>
+        <span id="dev-warn-filename"></span>
+      </div>
+      <div class="dev-warn-actions">
+        <button type="button" class="dl-btn ghost" id="dev-warn-cancel">Cancel</button>
+        <button type="button" class="dl-btn primary" id="dev-warn-proceed">Proceed</button>
+      </div>
+    </div>`;
+  const cancelBtn = overlay.querySelector<HTMLButtonElement>("#dev-warn-cancel");
+  const proceedBtn = overlay.querySelector<HTMLButtonElement>("#dev-warn-proceed");
+  cancelBtn?.addEventListener("click", closeDevWarn);
+  proceedBtn?.addEventListener("click", proceedDevWarn);
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) closeDevWarn();
+  });
+  overlay.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeDevWarn();
+      return;
+    }
+    if (event.key === "Tab" && cancelBtn && proceedBtn) {
+      // Keep focus inside the popup (only two buttons).
+      if (event.shiftKey && document.activeElement === cancelBtn) {
+        event.preventDefault();
+        proceedBtn.focus();
+      } else if (!event.shiftKey && document.activeElement === proceedBtn) {
+        event.preventDefault();
+        cancelBtn.focus();
+      }
+    }
+  });
+  document.body.appendChild(overlay);
+  return overlay;
+}
+
+function openDevWarn(anchor: HTMLAnchorElement): void {
+  if (!devWarnOverlay) devWarnOverlay = buildDevWarn();
+  devWarnAnchor = anchor;
+  const rawSegment = anchor.href.split("/").pop()?.split("?")[0] ?? "";
+  let name = rawSegment;
+  try {
+    name = decodeURIComponent(rawSegment);
+  } catch {
+    /* keep the raw segment */
+  }
+  const fileBox = devWarnOverlay.querySelector<HTMLElement>("#dev-warn-file");
+  const fileName = devWarnOverlay.querySelector<HTMLElement>("#dev-warn-filename");
+  if (fileBox && fileName) {
+    const showFile = name.includes(".");
+    fileBox.hidden = !showFile;
+    if (showFile) fileName.textContent = name;
+  }
+  document.body.classList.add("dev-warn-open");
+  devWarnOverlay.classList.add("show");
+  // Focus Cancel first: the safe choice gets initial focus.
+  devWarnOverlay.querySelector<HTMLButtonElement>("#dev-warn-cancel")?.focus();
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target as Element | null;
+  const anchor = target?.closest?.(DEV_WARN_SELECTOR) as HTMLAnchorElement | null;
+  if (!anchor) return;
+  // Modified clicks (new tab/window) and already-confirmed replays pass.
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  if (anchor.dataset.devWarnPassed === "1") {
+    anchor.dataset.devWarnPassed = "";
+    return;
+  }
+  event.preventDefault();
+  openDevWarn(anchor);
+});
+
 // ------------------------------------------------------ scroll reveal
 // .reveal elements fade/slide in once when they enter the viewport.
 // (CSS hides them only under .js, set pre-paint in the head.)
