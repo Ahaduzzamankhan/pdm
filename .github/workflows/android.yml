@@ -87,7 +87,24 @@ jobs:
             --library target/release/libpdm_android_bridge.so \
             --language kotlin \
             --out-dir android/app/src/main/java
-          find android/app/src/main/java/uniffi -name '*.kt' | head -n 20
+          echo "--- .kt files under src/main/java ---"
+          find android/app/src/main/java -name '*.kt' | sort
+          GEN="$(find android/app/src/main/java -name 'pdm_android_bridge.kt' | head -n 1)"
+          echo "generated bridge file: $GEN"
+          test -n "$GEN"
+          grep -m1 '^package' "$GEN" || true
+          TARGET="android/app/src/main/java/uniffi/pdm_android_bridge/pdm_android_bridge.kt"
+          mkdir -p "$(dirname "$TARGET")"
+          if [ "$GEN" != "$TARGET" ]; then cp "$GEN" "$TARGET"; fi
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("android/app/src/main/java/uniffi/pdm_android_bridge/pdm_android_bridge.kt")
+          s = p.read_text()
+          s = re.sub(r'^package\s+[\w.]+', 'package uniffi.pdm_android_bridge', s, count=1, flags=re.M)
+          p.write_text(s)
+          print("normalized generated package -> uniffi.pdm_android_bridge")
+          PY
+          grep -m1 '^package' "$TARGET"
 
       - name: Build Rust engine libraries for Android ABIs
         run: >-
