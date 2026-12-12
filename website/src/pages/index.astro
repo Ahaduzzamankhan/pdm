@@ -3,15 +3,49 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import TopBar from "../components/TopBar.astro";
 import Hero from "../components/Hero.astro";
 import Preview from "../components/Preview.astro";
-import Downloads from "../components/Downloads.astro";
-import Features from "../components/Features.astro";
-import Compare from "../components/Compare.astro";
-import Shortcuts from "../components/Shortcuts.astro";
-import Requirements from "../components/Requirements.astro";
-import Faq from "../components/Faq.astro";
 import Extension from "../components/Extension.astro";
 import PhBanner from "../components/PhBanner.astro";
 import Footer from "../components/Footer.astro";
+
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const PAGES = [
+  {
+    title: "Features",
+    href: "features",
+    body: "32 connections per file, segment stealing, mirror rotation, exact resume and a stall watchdog.",
+  },
+  {
+    title: "Download",
+    href: "download",
+    body: "Every build for Windows, Linux and macOS — installers, portable archives and the browser extension.",
+  },
+  {
+    title: "Command line",
+    href: "cli",
+    body: "Queue, list, pause and resume downloads from the terminal. JSON output for scripts.",
+  },
+  {
+    title: "AI integration",
+    href: "aiintegration",
+    body: "Let an agent queue downloads through the CLI or the local inbox folder.",
+  },
+  {
+    title: "Changelog",
+    href: "changelog",
+    body: "Every release and every fix, from the first version to the latest.",
+  },
+  {
+    title: "Blog",
+    href: "blogs",
+    body: "Notes about releases and about how the download engine works.",
+  },
+  {
+    title: "More",
+    href: "more",
+    body: "Keyboard shortcuts, system requirements, common questions and project links.",
+  },
+];
 ---
 
 <BaseLayout>
@@ -19,12 +53,25 @@ import Footer from "../components/Footer.astro";
   <main class="wrap" id="top">
     <Hero />
     <Preview />
-    <Downloads />
-    <Features />
-    <Compare />
-    <Shortcuts />
-    <Requirements />
-    <Faq />
+    <section id="explore">
+      <div class="kicker reveal">Explore</div>
+      <h2 class="reveal">Everything about PDM</h2>
+      <p class="section-sub reveal">
+        The site has a page for each part: what PDM does, where to download it,
+        what changed, and what comes next.
+      </p>
+      <div class="grid explore-grid">
+        {
+          PAGES.map((page) => (
+            <a class="card reveal" href={`${base}${page.href}`}>
+              <h3>{page.title}</h3>
+              <p>{page.body}</p>
+              <span class="more">Open →</span>
+            </a>
+          ))
+        }
+      </div>
+    </section>
     <Extension />
   </main>
   <PhBanner />

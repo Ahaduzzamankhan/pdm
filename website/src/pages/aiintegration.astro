@@ -1,0 +1,199 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const FIELDS = [
+  ["url", "Yes", "The http or https link to download."],
+  ["filename", "No", "Save-as name. PDM derives a name from the URL when it is missing."],
+  ["referer", "No", "Referer header for servers that need it."],
+  ["cookies", "No", "Cookie header for a login-protected link. Only use cookies the user gave you."],
+  ["partial_path", "No", "Path to a part file that already has some bytes."],
+  ["partial_bytes", "No", "How many bytes the part file already has."],
+];
+---
+
+<BaseLayout
+  title={`AI integration — ${SITE.name}`}
+  description="Let an AI agent queue downloads in PDM. Use pdm-cli or write a capture file to the local inbox folder. No server and no account."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">AI integration</div>
+      <h1 class="reveal">Let an agent queue the download.</h1>
+      <p class="lede reveal">
+        PDM has a local inbox folder. An agent writes a small JSON file there,
+        and PDM imports it as a normal download with all connections, resume and
+        queue support. The same path works when PDM is closed.
+      </p>
+    </div>
+
+    <section id="ways">
+      <div class="kicker reveal">01 — Two ways</div>
+      <h2 class="reveal">Use the CLI, or write the file</h2>
+      <p class="section-sub reveal">
+        Both use the same local folder. Pick the one your agent can run.
+      </p>
+      <div class="grid">
+        <div class="card reveal">
+          <h3>1. Run pdm-cli</h3>
+          <p>
+            The CLI is in every release. This is the shortest path for an agent
+            with a shell.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>2. Write a capture file</h3>
+          <p>
+            No CLI needed. Write one JSON file to <code>inbox/</code> with a
+            safe name, then rename it into place.
+          </p>
+        </div>
+      </div>
+      <pre class="code reveal"><code>pdm-cli add https://example.com/dataset.zip --wait --json
+pdm-cli status --json
+pdm-cli list --status completed --json</code></pre>
+      <p class="note reveal">
+        <strong>There is no MCP server and no network API.</strong>
+        Integration uses files in the PDM data folder. The app watches the
+        folder; nothing listens on a port.
+      </p>
+    </section>
+
+    <section id="inbox">
+      <div class="kicker reveal">02 — Capture file</div>
+      <h2 class="reveal">The inbox format</h2>
+      <p class="section-sub reveal">
+        Write the file with a <code>.tmp</code> name, then rename it to
+        <code>&lt;id&gt;.json</code>. PDM only reads <code>.json</code> files, so
+        it never sees a half-written file.
+      </p>
+      <pre class="code reveal"><code>&#123;
+  "url": "https://example.com/report.pdf",
+  "filename": "report.pdf",
+  "referer": "https://example.com/"
+&#125;</code></pre>
+      <div class="compare-wrap reveal">
+        <table class="compare" style="min-width:640px">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Required</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              FIELDS.map(([field, required, meaning]) => (
+                <tr>
+                  <td class="feat"><code>{field}</code></td>
+                  <td>{required}</td>
+                  <td>{meaning}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="note reveal">
+        <strong>Data folder:</strong> Windows
+        <code>%APPDATA%\app.pdm.desktop\inbox</code>, macOS
+        <code>~/Library/Application Support/app.pdm.desktop/inbox</code>, Linux
+        <code>~/.local/share/app.pdm.desktop/inbox</code> or
+        <code>$XDG_DATA_HOME/app.pdm.desktop/inbox</code>.
+      </p>
+    </section>
+
+    <section id="windows">
+      <div class="kicker reveal">03 — Windows helper</div>
+      <h2 class="reveal">The PowerShell script</h2>
+      <p class="section-sub reveal">
+        The repository has <code>tools/agent-inbox.ps1</code>. It writes the
+        capture files for you, one file per URL.
+      </p>
+      <pre class="code reveal"><code># One file
+.\tools\agent-inbox.ps1 https://example.com/files/report.pdf
+
+# Save-as name and referer
+.\tools\agent-inbox.ps1 https://cdn.example.com/big.iso -Filename ubuntu.iso -Referer https://example.com/
+
+# A list: one URL per line, or url, filename and referer separated by tabs
+.\tools\agent-inbox.ps1 -File .\urls.txt</code></pre>
+      <p class="section-sub reveal">
+        The script prints the inbox path and says if PDM is running. If PDM is
+        closed, the files wait and import on the next start.
+      </p>
+    </section>
+
+    <section id="wait">
+      <div class="kicker reveal">04 — Confirm</div>
+      <h2 class="reveal">Check that the import worked</h2>
+      <p class="section-sub reveal">
+        PDM removes the capture file when it imports it. A missing file means
+        the download is in the queue.
+      </p>
+      <pre class="code reveal"><code># Queue and wait for the import
+pdm-cli add https://example.com/file.zip --wait
+
+# Check the result from the database
+pdm-cli list --search file.zip
+pdm-cli list --status failed</code></pre>
+      <div class="grid">
+        <div class="card reveal">
+          <h3>If PDM is closed</h3>
+          <p>
+            <code>add</code> still writes the file. It stays in the inbox and
+            imports when PDM starts. Tell the user this.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>If a download fails</h3>
+          <p>
+            Read the error with <code>pdm-cli list --status failed</code>. Do not
+            retry in a loop. Show the error to the user.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>Check the file</h3>
+          <p>
+            Compare the file with the SHA-256 value from the release or the
+            sidecar. Tell the user what you checked.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="rules">
+      <div class="kicker reveal">05 — Rules</div>
+      <h2 class="reveal">Keep it safe and honest</h2>
+      <div class="cmd-list reveal">
+        <div class="cmd"><code>http / https</code><span>Only these two schemes are accepted.</span></div>
+        <div class="cmd"><code>cookies</code><span>Use cookies only when the user gave them. Never read them from a browser profile.</span></div>
+        <div class="cmd"><code>referer</code><span>Send it only when the source page needs it and you know it.</span></div>
+        <div class="cmd"><code>checksum</code><span>Verify the finished file before you tell the user it is correct.</span></div>
+        <div class="cmd"><code>no guessing</code><span>If the queue did not import, say so. Do not claim a download that did not start.</span></div>
+      </div>
+    </section>
+
+    <section id="next">
+      <div class="kicker reveal">Next</div>
+      <h2 class="reveal">Read the CLI reference</h2>
+      <p class="section-sub reveal">
+        Every command, flag and example is on the CLI page.
+      </p>
+      <div class="downloads" style="justify-content:flex-start;margin:0">
+        <a class="dl-btn big primary" href={`${base}cli`}>
+          <span>CLI reference</span>
+        </a>
+        <a class="dl-btn big ghost" href={`${SITE.repoUrl}/blob/main/tools/AGENT-INBOX.md`} target="_blank" rel="noopener">
+          <span>Agent inbox notes</span>
+        </a>
+      </div>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

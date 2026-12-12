@@ -1,0 +1,38 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { POSTS } from "../content/blog";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`Blog — ${SITE.name}`}
+  description="Notes from the PDM project: releases, the download engine and the browser extension."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Blog</div>
+      <h1 class="reveal">Notes from the project.</h1>
+      <p class="lede reveal">
+        Short posts about new releases and about how PDM works.
+      </p>
+    </div>
+    <section id="posts" aria-label="Blog posts">
+      {
+        POSTS.map((post) => (
+          <article class="post reveal" id={post.slug}>
+            <div class="post-meta">{post.date} · Ahaduzzaman Khan</div>
+            <h2>{post.title}</h2>
+            <p><strong>{post.summary}</strong></p>
+            {post.blocks.map((block) =>
+              block.type === "h" ? <h3>{block.text}</h3> : <p>{block.text}</p>
+            )}
+          </article>
+        ))
+      }
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

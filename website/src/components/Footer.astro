@@ -13,12 +13,19 @@ const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
     <span class="mono" id="foot-version"></span>
     <span class="spacer"></span>
     <nav class="foot-links" aria-label="Footer">
-      <a href="#features">Features</a>
-      <a href="#extension">Extension</a>
-      <a href="#faq">FAQ</a>
+      <a href={`${base}features`}>Features</a>
+      <a href={`${base}download`}>Download</a>
+      <a href={`${base}cli`}>CLI</a>
+      <a href={`${base}aiintegration`}>AI</a>
+      <a href={`${base}changelog`}>Changelog</a>
+      <a href={`${base}blogs`}>Blog</a>
+      <a href={`${base}more`}>More</a>
+      <a href={`${base}privacy`}>Privacy</a>
+      <a href={`${base}terms`}>Terms</a>
+      <a href={`${base}security`}>Security</a>
+      <a href={`${base}license`}>License</a>
       <a href={SITE.repoUrl} target="_blank" rel="noopener">Source on GitHub</a>
       <a href={SITE.releasesUrl} target="_blank" rel="noopener">Releases</a>
-      <span>MIT License</span>
     </nav>
   </div>
 </footer>

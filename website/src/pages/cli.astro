@@ -1,0 +1,217 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const COMMANDS = [
+  ["add <url>…", "Queue one or more URLs. Flags: --filename, --referer, --cookies, --dry-run, --wait."],
+  ["list", "List downloads. Flags: --status, --search, --limit."],
+  ["status", "Counts, downloaded bytes, queue sizes, and whether PDM is running."],
+  ["pause <id…|all>", "Pause downloads by id prefix, several ids, or all."],
+  ["resume <id…|all>", "Resume downloads by id prefix, several ids, or all."],
+  ["cancel <id…|all>", "Cancel downloads. “all” cancels every active and queued download."],
+  ["remove <id…>", "Remove downloads. Add --delete-files to delete the files too."],
+  ["open <id>", "Open the finished file."],
+  ["reveal <id>", "Show the file in the file manager."],
+  ["settings", "Show settings. Use settings set key=value to change them."],
+  ["history", "Recent download history. Flag: --limit."],
+  ["quit", "Ask PDM to close cleanly."],
+];
+
+const FLAGS = [
+  ["--json", "Machine-readable JSON for list, status, history and settings."],
+  ["--no-color", "Turn off colors. The NO_COLOR variable does the same."],
+  ["--data-dir <path>", "Use a different PDM data folder."],
+];
+---
+
+<BaseLayout
+  title={`Command line — ${SITE.name}`}
+  description="Use pdm-cli to queue, list, pause, resume and remove downloads from the terminal. JSON output for scripts and agents."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">CLI</div>
+      <h1 class="reveal">Control PDM from the terminal.</h1>
+      <p class="lede reveal">
+        PDM ships with <code>pdm-cli</code>. It uses the same local files as the
+        app, so you can queue a download, check the queue, and pause or resume
+        work without a window. Scripts and agents can read JSON output.
+      </p>
+    </div>
+
+    <section id="get">
+      <div class="kicker reveal">01 — Get the CLI</div>
+      <h2 class="reveal">It comes with the release</h2>
+      <p class="section-sub reveal">
+        The CLI is in the same release as the app. You do not install a second
+        package.
+      </p>
+      <div class="grid">
+        <div class="card reveal">
+          <h3>Windows</h3>
+          <p>
+            Use <code>pdm-cli-&lt;version&gt;-windows-x86_64.exe</code>. The
+            installer also puts <code>pdm-cli.exe</code> in the PDM program
+            folder.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>Linux</h3>
+          <p>
+            The .deb and .rpm packages install <code>pdm-cli</code> to
+            <code>/usr/bin</code>. The portable archive has it next to
+            <code>pdm</code>.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>macOS</h3>
+          <p>
+            The CLI is inside the app:
+            <code>PDM.app/Contents/MacOS/pdm-cli</code>.
+          </p>
+        </div>
+      </div>
+      <div class="downloads" style="justify-content:flex-start;margin-top:22px">
+        <a class="dl-btn primary big" href={SITE.releasesUrl} target="_blank" rel="noopener">
+          <span>
+            <span>Get the latest release</span>
+            <span class="os">GitHub Releases</span>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="kicker reveal">02 — Quick start</div>
+      <h2 class="reveal">Three commands to start</h2>
+      <p class="section-sub reveal">
+        Run PDM once first. The CLI reads the same database that PDM writes.
+      </p>
+      <pre class="code reveal"><code>pdm-cli add https://example.com/big.iso --wait
+pdm-cli list
+pdm-cli status --json</code></pre>
+      <p class="note reveal">
+        <strong>The app does not have to be open to queue a file.</strong>
+        <code>add</code> writes to the inbox folder. PDM imports it within about
+        two seconds, or on the next start if PDM is closed. The other control
+        commands need PDM to be running.
+      </p>
+    </section>
+
+    <section id="commands">
+      <div class="kicker reveal">03 — Commands</div>
+      <h2 class="reveal">What the CLI can do</h2>
+      <p class="section-sub reveal">
+        Most commands take an id prefix. You can copy the short id from
+        <code>pdm-cli list</code>.
+      </p>
+      <div class="cmd-list reveal">
+        {
+          COMMANDS.map(([cmd, text]) => (
+            <div class="cmd">
+              <code>{cmd}</code>
+              <span>{text}</span>
+            </div>
+          ))
+        }
+      </div>
+      <h3 class="subhead reveal">Global flags</h3>
+      <div class="cmd-list reveal">
+        {
+          FLAGS.map(([flag, text]) => (
+            <div class="cmd">
+              <code>{flag}</code>
+              <span>{text}</span>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section id="examples">
+      <div class="kicker reveal">04 — Examples</div>
+      <h2 class="reveal">Common tasks</h2>
+      <p class="section-sub reveal">
+        These lines work in the terminal. Add <code>--json</code> to a read
+        command when another program reads the answer.
+      </p>
+      <pre class="code reveal"><code># Queue a file with a chosen name
+pdm-cli add https://cdn.example.com/file.zip --filename archive.zip --wait
+
+# See what is running now
+pdm-cli list --status downloading
+
+# Pause one download, then resume everything
+pdm-cli pause a1b2c3
+pdm-cli resume all
+
+# Change a setting
+pdm-cli settings set max_concurrent=4
+
+# Read the status as JSON
+pdm-cli status --json</code></pre>
+    </section>
+
+    <section id="how">
+      <div class="kicker reveal">05 — How it works</div>
+      <h2 class="reveal">Local files, no network service</h2>
+      <p class="section-sub reveal">
+        The CLI and the app use the same per-user data folder. There is no
+        server, no account, and no open port.
+      </p>
+      <div class="grid">
+        <div class="card reveal">
+          <h3>Queue</h3>
+          <p>
+            <code>add</code> writes a small JSON file to
+            <code>inbox/</code>. The app imports it like a browser capture.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>Control</h3>
+          <p>
+            Pause, resume, cancel and settings write a command file. The app
+            runs it and writes a result file. The CLI waits up to 8 seconds.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>Read</h3>
+          <p>
+            <code>list</code>, <code>status</code>, <code>history</code> and
+            <code>settings</code> read the database in read-only mode.
+          </p>
+        </div>
+      </div>
+      <p class="note reveal">
+        <strong>Data folder:</strong> Windows
+        <code>%APPDATA%\app.pdm.desktop</code>, macOS
+        <code>~/Library/Application Support/app.pdm.desktop</code>, Linux
+        <code>~/.local/share/app.pdm.desktop</code> or
+        <code>$XDG_DATA_HOME/app.pdm.desktop</code>.
+      </p>
+    </section>
+
+    <section id="next">
+      <div class="kicker reveal">Next</div>
+      <h2 class="reveal">Use PDM from an agent</h2>
+      <p class="section-sub reveal">
+        An agent can queue files with the CLI, or write to the inbox directly.
+        The AI integration page shows both ways.
+      </p>
+      <div class="downloads" style="justify-content:flex-start;margin:0">
+        <a class="dl-btn big primary" href={`${base}aiintegration`}>
+          <span>AI integration</span>
+        </a>
+        <a class="dl-btn big ghost" href={SITE.repoUrl} target="_blank" rel="noopener">
+          <span>CLI source</span>
+        </a>
+      </div>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

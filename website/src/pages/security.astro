@@ -1,0 +1,98 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`Security — ${SITE.name}`}
+  description="How to verify a PDM download, how updates are checked, how to report a problem, and the current code signing status."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Security</div>
+      <h1 class="reveal">Check the file before you run it.</h1>
+      <p class="lede reveal">
+        Every PDM release has a SHA-256 list. This page shows how to use it, how
+        updates are checked, and how to report a security problem.
+      </p>
+    </div>
+
+    <section class="legal">
+      <h2>Verify a download</h2>
+      <p>
+        Each release has a <code>checksums.txt</code> file. It lists the SHA-256
+        hash of every asset. Download both files, then run one command:
+      </p>
+      <pre class="code"><code># Windows
+certutil -hashfile pdm-0.2.5-windows-x86_64-setup.exe SHA256
+
+# Linux
+sha256sum pdm-0.2.5-linux-x86_64.deb
+
+# macOS
+shasum -a 256 pdm-0.2.5-macos-aarch64.dmg</code></pre>
+      <p>
+        Compare the output with the same line in <code>checksums.txt</code>. If
+        the two values differ, delete the file and download it again from the
+        official release.
+      </p>
+
+      <h2>How updates are checked</h2>
+      <ul>
+        <li>PDM reads the release data and the update manifest from GitHub.</li>
+        <li>It compares the update file with its SHA-256 hash before use.</li>
+        <li>When a release is signed, PDM also checks the signature.</li>
+        <li>PDM never installs an update on its own. You confirm it.</li>
+      </ul>
+
+      <h2>Code signing status</h2>
+      <p>
+        PDM builds are <strong>not code-signed yet</strong>. Windows SmartScreen
+        may show “Windows protected your PC”. Click <strong>More info → Run
+        anyway</strong>. On macOS, right-click the app and choose
+        <strong>Open</strong>, or use System Settings → Privacy &amp; Security →
+        Open Anyway.
+      </p>
+      <p>
+        We are applying to the SignPath Foundation for free code signing for
+        open-source projects. When signed builds are available, this page will
+        say so.
+      </p>
+
+      <h2>Report a problem</h2>
+      <p>
+        Use the Security tab of the repository if it offers a private
+        vulnerability report. If it does not, open an issue at
+        <a href={`${SITE.repoUrl}/issues`} target="_blank" rel="noopener">github.com/Ahaduzzamankhan/pdm/issues</a>
+        and leave out secrets, tokens and personal data.
+      </p>
+      <p>
+        Please include the PDM version, your operating system, and the steps to
+        repeat the problem. Do not attach a file that contains private data.
+      </p>
+
+      <h2>Local data and the inbox</h2>
+      <p>
+        PDM trusts files in its own per-user data folder, the same way it trusts
+        the browser extension. This is why the folder is inside your user
+        profile. Do not run PDM as an administrator, and do not share the data
+        folder with other users.
+      </p>
+      <p>
+        The command line tool and the agent inbox use the same folder. Only run
+        <code>pdm-cli</code> and agent scripts that you trust.
+      </p>
+
+      <h2>No telemetry</h2>
+      <p>
+        PDM sends no usage data and no crash reports. See the
+        <a href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/privacy`}>privacy policy</a>
+        for the full list of network requests.
+      </p>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

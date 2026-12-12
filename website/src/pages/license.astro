@@ -1,0 +1,42 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+import licenseText from "../../../LICENSE?raw";
+---
+
+<BaseLayout
+  title={`License — ${SITE.name}`}
+  description="PDM is free and open source under the MIT license. Read the full license text."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">License</div>
+      <h1 class="reveal">MIT license.</h1>
+      <p class="lede reveal">
+        PDM is free to use, change and share, also for commercial work. Keep the
+        copyright notice and this license with any copy you share.
+      </p>
+    </div>
+
+    <section class="legal">
+      <h2>Summary</h2>
+      <ul>
+        <li>You can use PDM for any purpose.</li>
+        <li>You can change the code and share your version.</li>
+        <li>You must keep the copyright notice and the license text.</li>
+        <li>The software comes with no warranty.</li>
+      </ul>
+      <p>
+        This summary is for reading only. The full text below is the legal
+        license.
+      </p>
+
+      <h2>Full text</h2>
+      <pre class="code license-text"><code>{licenseText}</code></pre>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

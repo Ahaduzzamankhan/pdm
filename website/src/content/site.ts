@@ -15,18 +15,16 @@ export const SITE = {
   repoUrl: "https://github.com/Ahaduzzamankhan/pdm",
   releasesUrl: "https://github.com/Ahaduzzamankhan/pdm/releases/latest",
   productHuntUrl: "https://www.producthunt.com/products/pdm?launch=pdm",
-  version: "0.2.3",
+  version: "0.2.5",
   googleVerification: "co4eDeR_xoEHNPvgNxjqI43YikPYq_dEGciWQKcMcYw",
 } as const;
 
 export const NAV_LINKS = [
-  { label: "Downloads", href: "#downloads" },
-  { label: "Features", href: "#features" },
-  { label: "Compare", href: "#compare" },
-  { label: "Shortcuts", href: "#shortcuts" },
-  { label: "Requirements", href: "#requirements" },
-  { label: "FAQ", href: "#faq" },
-  { label: "GitHub", href: SITE.repoUrl, external: true },
+  { label: "Features", href: "/features" },
+  { label: "Download", href: "/download" },
+  { label: "Changelog", href: "/changelog" },
+  { label: "Blog", href: "/blogs" },
+  { label: "More", href: "/more" },
 ] as const;
 
 export interface Feature {

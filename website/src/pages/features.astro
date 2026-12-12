@@ -1,0 +1,29 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Features from "../components/Features.astro";
+import Compare from "../components/Compare.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`Features — ${SITE.name}`}
+  description="What PDM does: 32 connections per file, segment stealing, mirror rotation, exact resume, queues, speed limits and automatic updates."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Features</div>
+      <h1 class="reveal">A download engine, not a list of files.</h1>
+      <p class="lede reveal">
+        PDM runs a native Rust engine on your machine. It splits files, takes
+        work back from slow parts, and keeps your place when the network stops.
+        Here is each part and what it does.
+      </p>
+    </div>
+    <Features />
+    <Compare />
+  </main>
+  <Footer />
+</BaseLayout>

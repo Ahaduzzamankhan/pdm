@@ -1,0 +1,47 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Downloads from "../components/Downloads.astro";
+import Requirements from "../components/Requirements.astro";
+import Extension from "../components/Extension.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`Download — ${SITE.name}`}
+  description="Download PDM for Windows, Linux and macOS. Installers, portable builds and the browser extension, all from the latest GitHub release."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Download</div>
+      <h1 class="reveal">Get PDM for your system.</h1>
+      <p class="lede reveal">
+        PDM is free and open source. Pick the build for your system, or scroll
+        down for every file in the latest release. Each release has a
+        checksums.txt file, so you can verify your download.
+      </p>
+      <div class="downloads" role="group" aria-label="Download PDM">
+        <a class="dl-btn primary big" id="dl-primary" href={SITE.releasesUrl}>
+          <span>
+            <span id="dl-primary-label">Download PDM</span>
+            <span class="os" id="dl-primary-sub">Windows · Linux · macOS</span>
+          </span>
+        </a>
+        <a class="dl-btn big ghost" href={SITE.releasesUrl} target="_blank" rel="noopener">
+          <span>All releases</span>
+        </a>
+      </div>
+      <p class="dl-other-label" id="dl-other-label" hidden>Other platforms</p>
+      <div class="dl-others" id="dl-others"></div>
+      <p class="dl-note">
+        <span class="mono" id="os-hint"> </span>
+      </p>
+    </div>
+    <Downloads />
+    <Requirements />
+    <Extension />
+  </main>
+  <Footer />
+</BaseLayout>

@@ -1,0 +1,99 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+import changelogRaw from "../../../CHANGELOG.md?raw";
+
+interface Section {
+  title: string;
+  items: string[];
+}
+interface Release {
+  version: string;
+  date: string;
+  sections: Section[];
+}
+
+const clean = (s: string): string =>
+  s
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .trim();
+
+const releases: Release[] = [];
+let release: Release | null = null;
+let section: Section | null = null;
+
+for (const line of changelogRaw.split("\n")) {
+  const head = line.match(/^## \[([^\]]+)\](?:\s*-\s*(\S+))?/);
+  if (head) {
+    section = null;
+    if (head[1].toLowerCase() === "unreleased") {
+      release = null;
+      continue;
+    }
+    release = { version: head[1], date: head[2] ?? "", sections: [] };
+    releases.push(release);
+    continue;
+  }
+  if (!release) continue;
+  const sub = line.match(/^### (.+)/);
+  if (sub) {
+    section = { title: sub[1].trim(), items: [] };
+    release.sections.push(section);
+    continue;
+  }
+  const item = line.match(/^- (.+)/);
+  if (item) {
+    section?.items.push(clean(item[1]));
+    continue;
+  }
+  const text = line.trim();
+  if (section && section.items.length && text && !text.startsWith("[")) {
+    section.items[section.items.length - 1] += ` ${clean(text)}`;
+  }
+}
+---
+
+<BaseLayout
+  title={`Changelog — ${SITE.name}`}
+  description="Every PDM release and every fix, newest first."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Changelog</div>
+      <h1 class="reveal">What changed, release by release.</h1>
+      <p class="lede reveal">
+        PDM follows <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>
+        {" "}and <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.
+        The full history is also in the repository.
+      </p>
+    </div>
+    <section id="releases" aria-label="Releases">
+      {
+        releases.map((item) => (
+          <article class="release reveal" id={`v${item.version}`}>
+            <div class="release-head">
+              <h2>v{item.version}</h2>
+              {item.date && <span class="release-date">{item.date}</span>}
+            </div>
+            {item.sections.map((sec) => (
+              <div>
+                <h3>{sec.title}</h3>
+                <ul>
+                  {sec.items.map((entry) => (
+                    <li>{entry}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </article>
+        ))
+      }
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

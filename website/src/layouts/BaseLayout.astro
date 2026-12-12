@@ -1,7 +1,6 @@
 ---
 import "../styles/global.css";
 import { SITE } from "../content/site";
-import AiSnow from "../components/AiSnow.astro";
 
 interface Props {
   title?: string;
@@ -86,7 +85,6 @@ const jsonLd = {
   </head>
   <body>
     <slot />
-    <AiSnow />
     <script>
       import "../scripts/site";
     </script>

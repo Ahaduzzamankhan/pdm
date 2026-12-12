@@ -1,0 +1,93 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`Privacy policy — ${SITE.name}`}
+  description="What PDM stores on your device, what it sends on the network, and how to delete your data."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Privacy</div>
+      <h1 class="reveal">Your files stay on your device.</h1>
+      <p class="lede reveal">
+        PDM has no account, no ads, no analytics and no telemetry. This page
+        lists the data the app keeps, where it is, and what goes on the network.
+      </p>
+      <p class="legal-date mono">Last updated: 12 December 2026</p>
+    </div>
+
+    <section class="legal">
+      <h2>What the app stores</h2>
+      <p>PDM keeps these items in a local SQLite database on your computer:</p>
+      <ul>
+        <li>Download links, file names, save paths, sizes and status.</li>
+        <li>Download history and the settings you change.</li>
+        <li>Checkpoints and segment maps, so a download can resume.</li>
+        <li>Cookies or a referer header, but only when you or your agent gave them for a download.</li>
+      </ul>
+      <p>
+        Part files live in your download folder until the download finishes.
+        PDM does not upload any of this data anywhere.
+      </p>
+
+      <h2>Where the data is</h2>
+      <ul>
+        <li>Windows: <code>%APPDATA%\app.pdm.desktop</code></li>
+        <li>macOS: <code>~/Library/Application Support/app.pdm.desktop</code></li>
+        <li>Linux: <code>~/.local/share/app.pdm.desktop</code> or <code>$XDG_DATA_HOME/app.pdm.desktop</code></li>
+      </ul>
+      <p>Downloads go to your Downloads folder, or to the folder you choose.</p>
+
+      <h2>Network requests</h2>
+      <ul>
+        <li>Requests to the servers you download from. These servers see your IP address, as with any download.</li>
+        <li>A request to the GitHub release API to check for updates. PDM never installs an update without your action.</li>
+        <li>Video downloads may need a helper tool. If a helper is missing, PDM fetches it from its official source on first use.</li>
+        <li>The browser extension talks to PDM on your computer through the browser's native messaging. It does not send your data to a PDM server.</li>
+      </ul>
+      <p>PDM has no server of its own. It sends no usage data and no crash reports.</p>
+
+      <h2>This website</h2>
+      <p>
+        The site has no analytics and no advertising cookies. To show the latest
+        version and the right download button, the page asks the GitHub API for
+        the latest release. Your browser stores three small values in local
+        storage: the theme, the Product Hunt banner state, and the last version
+        it saw. You can clear them in your browser settings.
+      </p>
+      <p>
+        The site loads the Inter Tight and Space Mono fonts from Google Fonts.
+        That request sends your IP address to Google. If you block it, the site
+        uses your system fonts.
+      </p>
+
+      <h2>Delete your data</h2>
+      <p>
+        Close PDM, then delete the data folder above. This removes the download
+        list, history, settings and checkpoints. Files you already downloaded
+        stay where they are. Remove them yourself if you want them gone.
+      </p>
+
+      <h2>Children</h2>
+      <p>PDM is a general tool. It does not collect personal data from anyone, including children.</p>
+
+      <h2>Changes to this policy</h2>
+      <p>
+        If this policy changes, the new text appears on this page with a new
+        date. The source history on GitHub shows every change.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions about privacy? Open an issue at
+        <a href={`${SITE.repoUrl}/issues`} target="_blank" rel="noopener">github.com/Ahaduzzamankhan/pdm/issues</a>.
+      </p>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

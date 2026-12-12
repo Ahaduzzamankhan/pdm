@@ -1,0 +1,85 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`Terms of use — ${SITE.name}`}
+  description="The terms for using PDM: MIT license, no warranty, acceptable use, and unsigned builds."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">Terms</div>
+      <h1 class="reveal">Terms of use.</h1>
+      <p class="lede reveal">
+        PDM is free and open source. These terms explain what you can expect
+        from it, and what it expects from you.
+      </p>
+      <p class="legal-date mono">Last updated: 12 December 2026</p>
+    </div>
+
+    <section class="legal">
+      <h2>1. The license</h2>
+      <p>
+        PDM is released under the MIT license. You can use, copy, change and
+        share it, also for commercial work. Keep the copyright notice and the
+        license text when you share it. The full text is on the
+        <a href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/license`}>license page</a>.
+      </p>
+
+      <h2>2. No warranty</h2>
+      <p>
+        PDM comes as it is. There is no warranty of any kind, express or
+        implied, including fitness for a particular purpose. The author is not
+        liable for lost files, lost time, or other damage that comes from using
+        PDM.
+      </p>
+
+      <h2>3. Use the tool lawfully</h2>
+      <ul>
+        <li>Download only files you have the right to download.</li>
+        <li>Follow the terms of the sites you use, and the law where you live.</li>
+        <li>Do not use PDM to break a paywall, a login, or a technical limit that is not yours to change.</li>
+      </ul>
+
+      <h2>4. Unsigned builds</h2>
+      <p>
+        PDM builds are not code-signed yet. Windows SmartScreen and macOS
+        Gatekeeper may warn you on first launch. Read the
+        <a href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/security`}>security page</a>
+        before you run a build. Get PDM only from this site or the official GitHub
+        releases, and compare the file with the release's checksums.txt.
+      </p>
+
+      <h2>5. Updates</h2>
+      <p>
+        PDM can check GitHub Releases for a new version. It does not install an
+        update without your action. An update is checked against its SHA-256
+        hash before it is used.
+      </p>
+
+      <h2>6. Third-party links and tools</h2>
+      <p>
+        The site links to GitHub, Product Hunt and other sites. Those sites have
+        their own terms and privacy policies. Video downloads can use helper
+        tools that have their own licenses.
+      </p>
+
+      <h2>7. Changes</h2>
+      <p>
+        These terms can change. The new text appears on this page with a new
+        date. If you do not agree with a change, stop using PDM.
+      </p>
+
+      <h2>8. Contact</h2>
+      <p>
+        Open an issue at
+        <a href={`${SITE.repoUrl}/issues`} target="_blank" rel="noopener">github.com/Ahaduzzamankhan/pdm/issues</a>.
+      </p>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

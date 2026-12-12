@@ -1,0 +1,82 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import TopBar from "../components/TopBar.astro";
+import Shortcuts from "../components/Shortcuts.astro";
+import Requirements from "../components/Requirements.astro";
+import Faq from "../components/Faq.astro";
+import Footer from "../components/Footer.astro";
+import { SITE } from "../content/site";
+---
+
+<BaseLayout
+  title={`More — ${SITE.name}`}
+  description="PDM shortcuts, system requirements, common questions and project links."
+>
+  <TopBar />
+  <main class="wrap" id="top">
+    <div class="page-head">
+      <div class="kicker reveal">More</div>
+      <h1 class="reveal">The rest of the details.</h1>
+      <p class="lede reveal">
+        Keyboard shortcuts, system requirements, common questions, and where
+        to find the source.
+      </p>
+    </div>
+    <Shortcuts />
+    <Requirements />
+    <Faq />
+    <section id="project">
+      <div class="kicker reveal">Project</div>
+      <h2 class="reveal">Links</h2>
+      <p class="section-sub reveal">PDM is open source under the MIT license.</p>
+      <div class="grid">
+        <a class="card reveal" href={SITE.repoUrl} target="_blank" rel="noopener">
+          <h3>Source on GitHub</h3>
+          <p>Code, issues and pull requests.</p>
+          <span class="more">Open ↗</span>
+        </a>
+        <a class="card reveal" href={SITE.releasesUrl} target="_blank" rel="noopener">
+          <h3>Releases</h3>
+          <p>Every build and every checksums.txt file.</p>
+          <span class="more">Open ↗</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/privacy`}>
+          <h3>Privacy policy</h3>
+          <p>What PDM stores, and what it never sends.</p>
+          <span class="more">Open →</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/terms`}>
+          <h3>Terms of use</h3>
+          <p>The rules for using PDM and its code.</p>
+          <span class="more">Open →</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/security`}>
+          <h3>Security</h3>
+          <p>Verify a download and report a problem.</p>
+          <span class="more">Open →</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/license`}>
+          <h3>License</h3>
+          <p>MIT license, full text.</p>
+          <span class="more">Open →</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/cli`}>
+          <h3>Command line</h3>
+          <p>Queue and control downloads from the terminal.</p>
+          <span class="more">Open →</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/aiintegration`}>
+          <h3>AI integration</h3>
+          <p>Let an agent queue downloads in PDM.</p>
+          <span class="more">Open →</span>
+        </a>
+        <a class="card reveal" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/changelog`}>
+          <h3>Changelog</h3>
+          <p>Read what changed in each release.</p>
+          <span class="more">Open →</span>
+        </a>
+      </div>
+    </section>
+  </main>
+  <Footer />
+</BaseLayout>

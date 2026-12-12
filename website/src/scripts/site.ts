@@ -469,7 +469,9 @@ if ("IntersectionObserver" in window) {
 const showcase = document.getElementById("feat-showcase");
 if (
   showcase &&
-  !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+  window.matchMedia("(min-width: 761px)").matches &&
+  window.matchMedia("(min-height: 561px)").matches
 ) {
   const track = showcase.querySelector<HTMLElement>(".feat-track");
   const slides = Array.from(
