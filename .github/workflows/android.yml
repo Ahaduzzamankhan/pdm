@@ -81,10 +81,13 @@ jobs:
       - name: Build host library for UniFFI bindings
         run: cargo build -p pdm-android-bridge --release
 
+      - name: Install UniFFI bindgen CLI
+        run: cargo install uniffi-bindgen-cli --version "=0.28.3"
+
       - name: Generate Kotlin bindings from the Rust library
         run: |
           mkdir -p android/app/build/generated/bindings
-          cargo run -p pdm-android-bridge --bin uniffi-bindgen -- generate \
+          uniffi-bindgen generate \
             --library target/release/libpdm_android_bridge.so \
             --language kotlin \
             --out-dir android/app/build/generated/bindings
