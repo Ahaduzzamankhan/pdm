@@ -87,9 +87,15 @@ jobs:
             --library target/release/libpdm_android_bridge.so \
             --language kotlin \
             --out-dir android/app/src/main/java
+          echo "--- pwd: $(pwd) ---"
+          echo "--- UniFFI symbols in host library ---"
+          nm -D target/release/libpdm_android_bridge.so 2>/dev/null | grep -i uniffi | head -n 40 || true
+          strings target/release/libpdm_android_bridge.so | grep -E 'uniffi_|pdm_android_bridge' | sort -u | head -n 40 || true
           echo "--- .kt files under src/main/java ---"
           find android/app/src/main/java -name '*.kt' | sort
-          GEN="$(find android/app/src/main/java -name 'pdm_android_bridge.kt' | head -n 1)"
+          echo "--- bridge file anywhere in repo ---"
+          find . -name 'pdm_android_bridge.kt' -not -path './target/*' | sort
+          GEN="$(find . -name 'pdm_android_bridge.kt' -not -path './target/*' | head -n 1)"
           echo "generated bridge file: $GEN"
           test -n "$GEN"
           grep -m1 '^package' "$GEN" || true
