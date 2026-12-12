@@ -6,6 +6,24 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-12
+
+### Fixed
+
+- "Open folder" now reveals the downloaded file in its own folder, also
+  when the saved path is stale. "Open file" finds the file again in the
+  current download folder and repairs the saved path before opening it.
+- Input boxes accept a click again and focus the field. The value text is
+  centered in the box instead of sitting on its lower edge.
+- YouTube downloads use a bundled Deno runtime, so the full format list is
+  available instead of only low resolutions. The probe shows the best
+  quality and the approximate size, and the quality picker offers 1080p,
+  1440p and 2160p.
+- Removed the invalid merge-output-format value that made yt-dlp fail to
+  merge video and audio.
+- The details panel no longer covers the list columns, the settings number
+  fields keep equal widths, and the Clear button clears the selection.
+
 ## [0.2.3] - 2026-12-11
 
 ### Fixed

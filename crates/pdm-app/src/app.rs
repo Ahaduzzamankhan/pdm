@@ -1888,7 +1888,7 @@ impl Render for PdmApp {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .min_w(px(820.0))
+                                    .min_w(px(if self.show_details { 440.0 } else { 820.0 }))
                                     .h_full()
                                     .min_h_0()
                                     .child(self.render_list_header(&palette, visible.len(), cx))
@@ -2355,42 +2355,47 @@ impl PdmApp {
             .child(name_cell)
             .child(
                 div()
-                    .w(px(118.0))
+                    .w(px(if self.show_details { 24.0 } else { 118.0 }))
                     .flex_shrink_0()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .py(px(2.0))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(status_color.opacity(0.4))
-                            .bg(status_color.opacity(0.14))
-                            .child(
-                                div()
-                                    .size(px(6.0))
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .bg(status_color),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(status_color)
-                                    .child(format::status_label(&item.status)),
-                            ),
-                    ),
+                    .when(!self.show_details, |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .px_2()
+                                .py(px(2.0))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(status_color.opacity(0.4))
+                                .bg(status_color.opacity(0.14))
+                                .child(
+                                    div()
+                                        .size(px(6.0))
+                                        .rounded_full()
+                                        .flex_shrink_0()
+                                        .bg(status_color),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(status_color)
+                                        .child(format::status_label(&item.status)),
+                                ),
+                        )
+                    })
+                    .when(self.show_details, |this| {
+                        this.child(div().size(px(8.0)).rounded_full().bg(status_color))
+                    }),
             )
             .child(
                 div()
-                    .w(px(172.0))
+                    .w(px(if self.show_details { 120.0 } else { 172.0 }))
                     .flex_shrink_0()
                     .flex()
                     .flex_col()
@@ -2429,26 +2434,28 @@ impl PdmApp {
                             )),
                     ),
             )
-            .child(
-                div()
-                    .w(px(92.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(speed_cell),
-            )
-            .child(
-                div()
-                    .w(px(96.0))
-                    .flex_shrink_0()
-                    .text_right()
-                    .truncate()
-                    .font_family("Space Mono")
-                    .text_sm()
-                    .text_color(palette.text)
-                    .child(format::format_bytes(item.total_bytes)),
-            )
+            .when(!self.show_details, |this| {
+                this.child(
+                    div()
+                        .w(px(92.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(speed_cell),
+                )
+                .child(
+                    div()
+                        .w(px(96.0))
+                        .flex_shrink_0()
+                        .text_right()
+                        .truncate()
+                        .font_family("Space Mono")
+                        .text_sm()
+                        .text_color(palette.text)
+                        .child(format::format_bytes(item.total_bytes)),
+                )
+            })
             .when(!self.show_details, |this| {
                 this.child(
                     div()
@@ -3198,6 +3205,7 @@ impl PdmApp {
         let mut col = div()
             .flex()
             .flex_col()
+            .min_w_0()
             .gap_1()
             .child(
                 div()
@@ -3210,6 +3218,7 @@ impl PdmApp {
         if let Some(hint) = hint {
             col = col.child(
                 div()
+                    .min_w_0()
                     .text_xs()
                     .text_color(palette.faint)
                     .child(hint.to_string()),
@@ -3262,7 +3271,7 @@ impl PdmApp {
         let video_box = self.video_probe.as_ref().map(|probe| {
             let chip = |cx: &mut Context<Self>,
                         id: &'static str,
-                        label: &'static str,
+                        label: String,
                         selector: &'static str,
                         selected: bool| {
                 let selector = selector.to_string();
@@ -3277,6 +3286,10 @@ impl PdmApp {
                         this.video_format = selector.clone();
                         cx.notify();
                     }))
+            };
+            let best_label = match probe.max_height {
+                Some(height) => format!("Best ({height}p)"),
+                None => "Best".to_string(),
             };
             div()
                 .flex()
@@ -3308,28 +3321,49 @@ impl PdmApp {
                         .child(chip(
                             cx,
                             "fmt-best",
-                            "Best",
+                            best_label,
                             "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best",
                             self.video_format == "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best",
                         ))
                         .child(chip(
                             cx,
+                            "fmt-2160",
+                            "2160p".to_string(),
+                            "bv*[ext=mp4][height<=2160]+ba[ext=m4a]/bv*[height<=2160]+ba/b[height<=2160]",
+                            self.video_format == "bv*[ext=mp4][height<=2160]+ba[ext=m4a]/bv*[height<=2160]+ba/b[height<=2160]",
+                        ))
+                        .child(chip(
+                            cx,
+                            "fmt-1440",
+                            "1440p".to_string(),
+                            "bv*[ext=mp4][height<=1440]+ba[ext=m4a]/bv*[height<=1440]+ba/b[height<=1440]",
+                            self.video_format == "bv*[ext=mp4][height<=1440]+ba[ext=m4a]/bv*[height<=1440]+ba/b[height<=1440]",
+                        ))
+                        .child(chip(
+                            cx,
+                            "fmt-1080",
+                            "1080p".to_string(),
+                            "bv*[ext=mp4][height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]",
+                            self.video_format == "bv*[ext=mp4][height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]",
+                        ))
+                        .child(chip(
+                            cx,
                             "fmt-720",
-                            "720p",
+                            "720p".to_string(),
                             "bv*[ext=mp4][height<=720]+ba[ext=m4a]/bv*[height<=720]+ba/best[height<=720]",
                             self.video_format == "bv*[ext=mp4][height<=720]+ba[ext=m4a]/bv*[height<=720]+ba/best[height<=720]",
                         ))
                         .child(chip(
                             cx,
                             "fmt-360",
-                            "360p",
+                            "360p".to_string(),
                             "bv*[ext=mp4][height<=360]+ba[ext=m4a]/bv*[height<=360]+ba/best[height<=360]",
                             self.video_format == "bv*[ext=mp4][height<=360]+ba[ext=m4a]/bv*[height<=360]+ba/best[height<=360]",
                         ))
                         .child(chip(
                             cx,
                             "fmt-audio",
-                            "Audio MP3",
+                            "Audio MP3".to_string(),
                             "ba/bestaudio/best",
                             self.video_format == "ba/bestaudio/best",
                         )),
@@ -3338,6 +3372,22 @@ impl PdmApp {
                     palette,
                     "Duration",
                     &format::format_eta(probe.duration),
+                ))
+                .child(field_row(
+                    palette,
+                    "Best quality",
+                    &probe
+                        .max_height
+                        .map(|height| format!("{height}p"))
+                        .unwrap_or_else(|| "—".to_string()),
+                ))
+                .child(field_row(
+                    palette,
+                    "Size (approx.)",
+                    &probe
+                        .size_bytes
+                        .map(|bytes| format::format_bytes(Some(bytes as i64)))
+                        .unwrap_or_else(|| "—".to_string()),
                 ))
                 .into_any_element()
         });
@@ -3373,6 +3423,8 @@ impl PdmApp {
             .id("add-dialog-body")
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h_0()
             .gap_3()
             .px_4()
             .py_3()
@@ -3777,7 +3829,7 @@ impl PdmApp {
                             .flex_row()
                             .gap_3()
                             .child(
-                                div().flex_1().child(
+                                div().flex_1().min_w_0().child(
                                     self.form_field(
                                         palette,
                                         "Max concurrent downloads",
@@ -3789,7 +3841,7 @@ impl PdmApp {
                                 ),
                             )
                             .child(
-                                div().flex_1().child(
+                                div().flex_1().min_w_0().child(
                                     self.form_field(
                                         palette,
                                         "Connections per file",
@@ -3801,7 +3853,7 @@ impl PdmApp {
                                 ),
                             )
                             .child(
-                                div().flex_1().child(
+                                div().flex_1().min_w_0().child(
                                     self.form_field(
                                         palette,
                                         "Total connection budget",

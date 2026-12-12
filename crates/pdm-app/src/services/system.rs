@@ -21,8 +21,12 @@ pub fn reveal(path: &Path) -> Result<(), AppError> {
     let path = path.as_path();
     #[cfg(windows)]
     {
+        // Pass the switch and the path as separate arguments. Embedding
+        // quotes in one argument makes Explorer ignore /select on some
+        // systems and open its default folder (often Desktop) instead.
         std::process::Command::new("explorer.exe")
-            .arg(format!("/select,\"{}\"", path.display()))
+            .arg("/select,")
+            .arg(path)
             .spawn()
             .map(|_| ())
             .map_err(AppError::from)
@@ -85,9 +89,13 @@ pub fn reveal_download(destination: &Path) -> Result<(), AppError> {
     let destination = absolute(destination);
     if destination.exists() {
         reveal(&destination)
-    } else {
-        let directory = destination.parent().unwrap_or(Path::new("."));
+    } else if let Some(directory) = destination.parent().filter(|dir| dir.is_dir()) {
         reveal(directory)
+    } else {
+        Err(AppError::Invalid(format!(
+            "The file is not on disk: {}",
+            destination.display()
+        )))
     }
 }
 

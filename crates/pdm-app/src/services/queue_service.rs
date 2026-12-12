@@ -664,11 +664,25 @@ async fn run_video_download(
     let mut args: Vec<String> = vec![
         "--no-playlist".to_string(),
         "--newline".to_string(),
-        "--js-runtimes".to_string(),
-        "deno".to_string(),
-        "--js-runtimes".to_string(),
-        "node".to_string(),
+        "--socket-timeout".to_string(),
+        "20".to_string(),
+        "--retries".to_string(),
+        "5".to_string(),
     ];
+    // Full YouTube support needs a JavaScript runtime. Passing a runtime
+    // that is not installed makes yt-dlp fall back to a reduced format list
+    // (usually nothing above 720p), so only add the flag when one exists.
+    if let Some(runtime) = tokio::time::timeout(
+        Duration::from_secs(90),
+        crate::services::ytdlp::ensure_js_runtime(),
+    )
+    .await
+    .ok()
+    .flatten()
+    {
+        args.push("--js-runtimes".to_string());
+        args.push(runtime);
+    }
     if let Some(dir) = &ffmpeg_dir {
         args.push("--ffmpeg-location".to_string());
         args.push(dir.display().to_string());
@@ -694,13 +708,11 @@ async fn run_video_download(
             args.push("--audio-format".to_string());
             args.push("mp3".to_string());
         }
-    } else if has_ffmpeg {
-        // Let yt-dlp pick the first container the codecs actually fit:
-        // forcing mp4 remuxes VP9/AV1+Opus into containers many players
-        // reject as corrupt.
-        args.push("--merge-output-format".to_string());
-        args.push("mp4/mkv/webm".to_string());
     }
+    // Do not force a merge container: yt-dlp already picks mp4 for
+    // H.264/M4A and mkv/webm for VP9/AV1+Opus. `--merge-output-format`
+    // takes one container, and the old "mp4/mkv/webm" value made yt-dlp
+    // fail the merge and leave fragments behind.
     args.push("-o".to_string());
     args.push(template);
     args.push(url.to_string());
@@ -949,6 +961,78 @@ async fn remove_fragments(dir: &Path, title: &str) {
             let _ = tokio::fs::remove_file(&path).await;
         }
     }
+}
+
+/// Find the file for a download row. The stored destination can be stale:
+/// the user may move or rename files, or change the download folder after
+/// adding a download. When the stored path is gone this looks in the
+/// current download folder, also matching a changed extension after a
+/// merge, and repairs the row so later clicks keep working.
+pub async fn resolve_file(session: &AppSession, id: &str) -> Result<PathBuf, AppError> {
+    let row = repo::get(&session.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let stored = PathBuf::from(&row.destination);
+    if stored.is_file() {
+        return Ok(stored);
+    }
+    let settings = session.settings_snapshot().await;
+    let download_dir = PathBuf::from(&settings.download_directory);
+    let mut directories: Vec<PathBuf> = Vec::new();
+    if let Some(parent) = stored.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        directories.push(parent.to_path_buf());
+    }
+    if !directories.contains(&download_dir) {
+        directories.push(download_dir.clone());
+    }
+
+    // Exact file name first.
+    for directory in &directories {
+        let candidate = directory.join(&row.file_name);
+        if candidate.is_file() {
+            let _ = repo::set_destination(&session.db, id, &candidate.display().to_string()).await;
+            session.emit_queue().await;
+            return Ok(candidate);
+        }
+    }
+
+    // A merge can change the extension (e.g. .mp4 to .mkv), so match the
+    // stem when the exact name is not there.
+    if let Some(stem) = Path::new(&row.file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(|stem| stem.to_string())
+    {
+        for directory in &directories {
+            let Ok(mut entries) = tokio::fs::read_dir(directory).await else {
+                continue;
+            };
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let path = entry.path();
+                if !path.is_file()
+                    || path.file_stem().and_then(|value| value.to_str()) != Some(stem.as_str())
+                {
+                    continue;
+                }
+                let actual = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(&row.file_name)
+                    .to_string();
+                let _ = repo::set_destination(&session.db, id, &path.display().to_string()).await;
+                let _ = repo::set_file_name(&session.db, id, &actual).await;
+                session.emit_queue().await;
+                return Ok(path);
+            }
+        }
+    }
+
+    Err(AppError::Invalid(format!(
+        "The file is not on disk. It may have been moved or deleted. Looked in {} as well.",
+        download_dir.display()
+    )))
 }
 
 pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {

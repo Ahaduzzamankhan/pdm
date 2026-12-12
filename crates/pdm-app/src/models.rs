@@ -420,6 +420,10 @@ pub fn valid_hhmm(value: &str) -> Option<String> {
 pub struct VideoProbeDto {
     pub title: String,
     pub duration: Option<i64>,
+    /// Highest resolution yt-dlp found for this video (e.g. 1080).
+    pub max_height: Option<u32>,
+    /// Approximate size of the best video + audio streams, in bytes.
+    pub size_bytes: Option<u64>,
 }
 
 #[cfg(test)]

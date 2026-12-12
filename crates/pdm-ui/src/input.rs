@@ -186,9 +186,13 @@ impl InputState {
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // `track_focus` only registers the handle; it does not focus on a
+        // click. Without this, the box could not be clicked into at all.
+        window.focus(&self.focus_handle);
+        cx.notify();
         self.is_selecting = true;
 
         if event.modifiers.shift {
@@ -546,7 +550,11 @@ impl Element for TextElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
-        style.size.height = window.line_height().into();
+        // The text is 13px. Using the window's (larger) line height here
+        // pushed the baseline to the bottom of a 32px input box and clipped
+        // the glyphs. A fixed 18px line box keeps the text vertically
+        // centered.
+        style.size.height = px(18.0).into();
         (window.request_layout(style, [], cx), ())
     }
 
@@ -691,7 +699,7 @@ impl Element for TextElement {
         let scroll_offset = prepaint.scroll_offset;
         line.paint(
             bounds.origin - point(scroll_offset, px(0.0)),
-            window.line_height(),
+            px(18.0),
             window,
             cx,
         )
@@ -798,6 +806,13 @@ impl RenderOnce for Input {
                 .border_1()
                 .border_color(if focused { theme.primary } else { theme.border });
         }
+        let focus_entity = self.entity.clone();
+        el = el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            focus_entity.update(cx, |state, cx| {
+                window.focus(&state.focus_handle);
+                cx.notify();
+            });
+        });
         if self.cleanable && has_text {
             let entity = self.entity.clone();
             el = el.child(

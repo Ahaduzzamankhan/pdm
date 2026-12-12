@@ -2072,7 +2072,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "download-engine"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "futures-util",
@@ -3818,7 +3818,7 @@ dependencies = [
 
 [[package]]
 name = "installer-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -3829,14 +3829,14 @@ dependencies = [
 
 [[package]]
 name = "installer-packager"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "installer-core",
 ]
 
 [[package]]
 name = "installer-platform"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -3844,7 +3844,7 @@ dependencies = [
 
 [[package]]
 name = "installer-runtime"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "flate2",
  "installer-core",
@@ -3859,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "installer-ui"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "flate2",
  "gpui",
@@ -5664,7 +5664,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-app"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "download-engine",
@@ -5697,7 +5697,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-cli"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -5709,7 +5709,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "serde",
  "tokio",
@@ -5718,7 +5718,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-network"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "reqwest 0.12.28",
  "thiserror 2.0.21",
@@ -5728,7 +5728,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-protocol"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5740,7 +5740,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-scheduler"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "pdm-core",
  "thiserror 2.0.21",
@@ -5749,7 +5749,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-storage"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "pdm-core",
  "serde",
@@ -5762,7 +5762,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-transport-bittorrent"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5777,7 +5777,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-transport-ftp"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5793,7 +5793,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-transport-ftps"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5811,7 +5811,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-transport-http"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5835,7 +5835,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-transport-sftp"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5852,7 +5852,7 @@ dependencies = [
 
 [[package]]
 name = "pdm-ui"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "gpui",
  "unicode-segmentation",

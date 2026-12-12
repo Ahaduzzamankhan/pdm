@@ -1038,10 +1038,8 @@ async fn handle(
         }
         Command::OpenFile(id) => {
             let result = async {
-                let row = repo::get(&session.db, &id)
-                    .await?
-                    .ok_or(AppError::NotFound)?;
-                system::open_download_file(std::path::Path::new(&row.destination))
+                let path = queue_service::resolve_file(session, &id).await?;
+                system::open_download_file(&path)
             }
             .await;
             if let Err(err) = result {
@@ -1050,10 +1048,8 @@ async fn handle(
         }
         Command::Reveal(id) => {
             let result = async {
-                let row = repo::get(&session.db, &id)
-                    .await?
-                    .ok_or(AppError::NotFound)?;
-                system::reveal_download(std::path::Path::new(&row.destination))
+                let path = queue_service::resolve_file(session, &id).await?;
+                system::reveal_download(&path)
             }
             .await;
             if let Err(err) = result {

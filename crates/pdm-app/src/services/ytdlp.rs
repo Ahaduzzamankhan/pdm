@@ -346,6 +346,213 @@ pub async fn ensure_ffmpeg_location() -> Option<PathBuf> {
 struct RawProbe {
     title: String,
     duration: Option<f64>,
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    filesize: Option<u64>,
+    #[serde(default)]
+    filesize_approx: Option<u64>,
+    #[serde(default)]
+    formats: Vec<RawFormat>,
+}
+
+#[derive(Deserialize)]
+struct RawFormat {
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    vcodec: Option<String>,
+    #[serde(default)]
+    acodec: Option<String>,
+    #[serde(default)]
+    filesize: Option<u64>,
+    #[serde(default)]
+    filesize_approx: Option<u64>,
+}
+
+impl RawFormat {
+    fn size(&self) -> Option<u64> {
+        self.filesize.or(self.filesize_approx)
+    }
+
+    fn has_video(&self) -> bool {
+        self.vcodec
+            .as_deref()
+            .is_some_and(|codec| !codec.is_empty() && codec != "none")
+    }
+
+    fn has_audio(&self) -> bool {
+        self.acodec
+            .as_deref()
+            .is_some_and(|codec| !codec.is_empty() && codec != "none")
+    }
+}
+
+/// Highest video height and best-effort total size for the default
+/// `bv*+ba/b` selection. YouTube reports sizes per stream, so a merged
+/// video needs both the best video-only stream and the best audio-only
+/// stream to get close to the real file size.
+fn probe_quality(raw: &RawProbe) -> (Option<u32>, Option<u64>) {
+    let mut max_height = raw.height;
+    let mut best_video: Option<(u32, u64)> = None;
+    let mut best_audio: Option<u64> = None;
+    let mut best_combined: Option<(u32, u64)> = None;
+    for format in &raw.formats {
+        if let Some(height) = format.height {
+            max_height = Some(max_height.map_or(height, |current| current.max(height)));
+        }
+        let Some(size) = format.size() else {
+            continue;
+        };
+        if format.has_video() && format.has_audio() {
+            let height = format.height.unwrap_or(0);
+            if best_combined.is_none_or(|(current, _)| height >= current) {
+                best_combined = Some((height, size));
+            }
+        } else if format.has_video() {
+            let height = format.height.unwrap_or(0);
+            if best_video.is_none_or(|(current, _)| height >= current) {
+                best_video = Some((height, size));
+            }
+        } else if format.has_audio() {
+            best_audio = Some(best_audio.map_or(size, |current| current.max(size)));
+        }
+    }
+    let size = match (best_video, best_audio) {
+        (Some((_, video)), Some(audio)) => Some(video.saturating_add(audio)),
+        (Some((_, video)), None) => Some(video),
+        _ => raw
+            .filesize
+            .or(raw.filesize_approx)
+            .or(best_combined.map(|(_, size)| size)),
+    };
+    (max_height.filter(|height| *height > 0), size)
+}
+
+fn deno_binary_name() -> &'static str {
+    if cfg!(windows) { "deno.exe" } else { "deno" }
+}
+
+fn deno_archive_url() -> &'static str {
+    if cfg!(windows) {
+        if cfg!(target_arch = "aarch64") {
+            "https://github.com/denoland/deno/releases/latest/download/deno-aarch64-pc-windows-msvc.zip"
+        } else {
+            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+        }
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip"
+        } else {
+            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-apple-darwin.zip"
+        }
+    } else if cfg!(target_arch = "aarch64") {
+        "https://github.com/denoland/deno/releases/latest/download/deno-aarch64-unknown-linux-gnu.zip"
+    } else {
+        "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip"
+    }
+}
+
+fn find_on_path(name: &str) -> Option<PathBuf> {
+    let paths = std::env::var_os("PATH")?;
+    std::env::split_paths(&paths)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The `--js-runtimes` value yt-dlp should use. YouTube needs a JavaScript
+/// runtime to solve the player challenges; without one yt-dlp only sees a
+/// reduced format list (often nothing above 720p) and downloads can fail.
+/// The bundled Deno wins, then a PATH Deno, then a PATH Node.
+pub fn js_runtime_arg() -> Option<String> {
+    if let Some(dir) = tools_dir() {
+        let deno = dir.join(deno_binary_name());
+        if deno.is_file() {
+            return Some(format!("deno:{}", deno.display()));
+        }
+    }
+    if find_on_path(deno_binary_name()).is_some() {
+        return Some("deno".to_string());
+    }
+    let node = if cfg!(windows) { "node.exe" } else { "node" };
+    find_on_path(node).map(|_| "node".to_string())
+}
+
+static DENO_LAST_FAILURE: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+
+fn deno_failure_cell() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
+    DENO_LAST_FAILURE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Return a usable JS runtime for yt-dlp, provisioning a standalone Deno
+/// build into the tools dir when neither Deno nor Node is available.
+/// Best effort: callers keep working without a runtime, just with fewer
+/// formats available.
+pub async fn ensure_js_runtime() -> Option<String> {
+    if let Some(runtime) = js_runtime_arg() {
+        return Some(runtime);
+    }
+    if let Ok(slot) = deno_failure_cell().lock()
+        && let Some(failed_at) = *slot
+        && failed_at.elapsed() < Duration::from_secs(300)
+    {
+        return None;
+    }
+    let dir = tools_dir()?;
+    tokio::fs::create_dir_all(&dir).await.ok()?;
+    let archive = dir.join(".deno-archive.zip");
+    let extract_dir = dir.join(".deno-extract");
+    let downloaded = download_to_file(deno_archive_url(), &archive).await.is_ok();
+    let installed = if downloaded {
+        let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+        tokio::fs::create_dir_all(&extract_dir).await.ok()?;
+        let found = if extract_zip_archive(&archive, &extract_dir) {
+            find_file(&extract_dir, deno_binary_name())
+        } else {
+            None
+        };
+        let _ = tokio::fs::remove_file(&archive).await;
+        let result = match found {
+            Some(binary) => {
+                let target = dir.join(deno_binary_name());
+                let copied = tokio::fs::copy(&binary, &target).await.is_ok();
+                if copied {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = tokio::fs::set_permissions(
+                            &target,
+                            std::fs::Permissions::from_mode(0o755),
+                        )
+                        .await;
+                    }
+                    let status = quiet_std_command(&target.display().to_string())
+                        .arg("--version")
+                        .status();
+                    matches!(status, Ok(status) if status.success())
+                } else {
+                    false
+                }
+            }
+            None => false,
+        };
+        let _ = tokio::fs::remove_dir_all(&extract_dir).await;
+        result
+    } else {
+        false
+    };
+    if installed {
+        if let Ok(mut slot) = deno_failure_cell().lock() {
+            *slot = None;
+        }
+        return js_runtime_arg();
+    }
+    if let Ok(mut slot) = deno_failure_cell().lock() {
+        *slot = Some(std::time::Instant::now());
+    }
+    let _ = tokio::fs::remove_file(dir.join(deno_binary_name())).await;
+    None
 }
 
 pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
@@ -361,31 +568,36 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
             ));
         }
     };
-    let output = tokio::time::timeout(
-        Duration::from_secs(60),
-        quiet_command(&exe)
-            .args([
-                "--dump-json",
-                "--no-playlist",
-                "--socket-timeout",
-                "15",
-                "--retries",
-                "2",
-                "--extractor-retries",
-                "2",
-                "--js-runtimes",
-                "deno",
-                "--js-runtimes",
-                "node",
-                url,
-            ])
-            .output(),
-    )
-    .await
-    .map_err(|_| {
-        AppError::Message("yt-dlp probe timed out (YouTube took too long — try again)".to_string())
-    })?
-    .map_err(|err| AppError::Message(format!("failed to run yt-dlp: {err}")))?;
+    // Up to two minutes on the first probe: Deno may be provisioned here
+    // too, which is what unlocks the full YouTube format list.
+    let runtime = tokio::time::timeout(Duration::from_secs(90), ensure_js_runtime())
+        .await
+        .ok()
+        .flatten();
+    let mut command = quiet_command(&exe);
+    command.args([
+        "--dump-json",
+        "--no-playlist",
+        "--socket-timeout",
+        "15",
+        "--retries",
+        "2",
+        "--extractor-retries",
+        "2",
+        "-f",
+        "bv*+ba/b",
+    ]);
+    if let Some(runtime) = &runtime {
+        command.args(["--js-runtimes", runtime]);
+    }
+    let output = tokio::time::timeout(Duration::from_secs(90), command.arg(url).output())
+        .await
+        .map_err(|_| {
+            AppError::Message(
+                "yt-dlp probe timed out (YouTube took too long — try again)".to_string(),
+            )
+        })?
+        .map_err(|err| AppError::Message(format!("failed to run yt-dlp: {err}")))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         let last = detail
@@ -399,8 +611,11 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
     }
     let raw: RawProbe = serde_json::from_slice(&output.stdout)
         .map_err(|err| AppError::Message(format!("bad yt-dlp output: {err}")))?;
+    let (max_height, size_bytes) = probe_quality(&raw);
     Ok(VideoProbeDto {
         title: raw.title,
         duration: raw.duration.map(|value| value as i64),
+        max_height,
+        size_bytes,
     })
 }

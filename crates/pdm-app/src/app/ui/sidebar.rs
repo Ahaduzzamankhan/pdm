@@ -438,15 +438,23 @@ impl PdmApp {
                                         .child(format!("{count} selected")),
                                 )
                                 .child(
-                                    Button::new("clear-selection")
+                                    div()
+                                        .id("clear-selection")
+                                        .flex_shrink_0()
+                                        .px_2()
+                                        .py(px(1.0))
                                         .rounded(px(4.0))
-                                        .ghost()
-                                        .xsmall()
-                                        .compact()
-                                        .label("Clear")
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(palette.accent_fg)
+                                        .hover(|style| style.bg(palette.primary.opacity(0.18)))
+                                        .child("Clear")
                                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.selection.clear();
                                             this.focused_id = None;
+                                            this.show_details = false;
                                             cx.notify();
                                         })),
                                 ),
@@ -509,42 +517,44 @@ impl PdmApp {
                 .child(name_caption)
                 .child(
                     div()
-                        .w(px(118.0))
+                        .w(px(if self.show_details { 24.0 } else { 118.0 }))
                         .flex_shrink_0()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.faint)
-                        .child("Status"),
+                        .child(if self.show_details { "" } else { "Status" }),
                 )
                 .child(
                     div()
-                        .w(px(172.0))
+                        .w(px(if self.show_details { 120.0 } else { 172.0 }))
                         .flex_shrink_0()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.faint)
                         .child("Progress"),
                 )
-                .child(
-                    div()
-                        .w(px(92.0))
-                        .flex_shrink_0()
-                        .text_right()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint)
-                        .child("Speed"),
-                )
-                .child(
-                    div()
-                        .w(px(96.0))
-                        .flex_shrink_0()
-                        .text_right()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint)
-                        .child("Size"),
-                )
+                .when(!self.show_details, |this| {
+                    this.child(
+                        div()
+                            .w(px(92.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.faint)
+                            .child("Speed"),
+                    )
+                    .child(
+                        div()
+                            .w(px(96.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.faint)
+                            .child("Size"),
+                    )
+                })
                 .when(!self.show_details, |this| {
                     this.child(
                         div()
