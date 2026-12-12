@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use futures_core::Stream;
 use pdm_core::{ByteRange, CancelToken, Capabilities, Protocol, ResourceInfo};
 use pdm_network::NetworkConfig;
@@ -265,14 +265,24 @@ impl ProtocolAdapter for HttpAdapter {
             inner,
             cancel,
             done: false,
+            buf: BytesMut::new(),
+            pending_err: None,
         }))
     }
 }
+
+/// Deliver response bytes in ~256 KiB slices instead of hyper's small
+/// reads: far fewer poll/wakeup cycles and writes in the manager for the
+/// same throughput. Buffered data flushes immediately whenever the inner
+/// stream would block, so progress latency never suffers.
+const COALESCE_BYTES: usize = 256 * 1024;
 
 struct ResponseStream {
     inner: Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>,
     cancel: CancelToken,
     done: bool,
+    buf: BytesMut,
+    pending_err: Option<ProtocolError>,
 }
 
 impl Stream for ResponseStream {
@@ -281,23 +291,47 @@ impl Stream for ResponseStream {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         if this.done {
+            if let Some(err) = this.pending_err.take() {
+                return Poll::Ready(Some(Err(err)));
+            }
             return Poll::Ready(None);
         }
         if this.cancel.is_cancelled() {
             this.done = true;
+            this.buf.clear();
+            this.pending_err = None;
             return Poll::Ready(Some(Err(ProtocolError::Canceled)));
         }
-        match this.inner.as_mut().poll_next(cx) {
-            Poll::Ready(Some(Ok(bytes))) => Poll::Ready(Some(Ok(bytes))),
-            Poll::Ready(Some(Err(err))) => {
-                this.done = true;
-                Poll::Ready(Some(Err(map_reqwest(err))))
+        loop {
+            if this.buf.len() >= COALESCE_BYTES {
+                return Poll::Ready(Some(Ok(this.buf.split().freeze())));
             }
-            Poll::Ready(None) => {
-                this.done = true;
-                Poll::Ready(None)
+            match this.inner.as_mut().poll_next(cx) {
+                Poll::Ready(Some(Ok(bytes))) => {
+                    this.buf.extend_from_slice(&bytes);
+                }
+                Poll::Ready(Some(Err(err))) => {
+                    this.done = true;
+                    if this.buf.is_empty() {
+                        return Poll::Ready(Some(Err(map_reqwest(err))));
+                    }
+                    this.pending_err = Some(map_reqwest(err));
+                    return Poll::Ready(Some(Ok(this.buf.split().freeze())));
+                }
+                Poll::Ready(None) => {
+                    this.done = true;
+                    if this.buf.is_empty() {
+                        return Poll::Ready(None);
+                    }
+                    return Poll::Ready(Some(Ok(this.buf.split().freeze())));
+                }
+                Poll::Pending => {
+                    if this.buf.is_empty() {
+                        return Poll::Pending;
+                    }
+                    return Poll::Ready(Some(Ok(this.buf.split().freeze())));
+                }
             }
-            Poll::Pending => Poll::Pending,
         }
     }
 }

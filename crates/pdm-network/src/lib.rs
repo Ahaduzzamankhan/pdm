@@ -46,8 +46,8 @@ impl Default for NetworkConfig {
             user_agent: "PDM/0.2 (Universal Protocol Engine)".to_string(),
             connect_timeout: Duration::from_secs(15),
             read_timeout: Duration::from_secs(30),
-            pool_max_idle_per_host: 32,
-            pool_idle_timeout: Duration::from_secs(60),
+            pool_max_idle_per_host: 64,
+            pool_idle_timeout: Duration::from_secs(90),
             tcp_keepalive: Duration::from_secs(30),
             proxy: None,
             max_redirects: 10,
@@ -140,6 +140,8 @@ pub fn build_http_client(config: &NetworkConfig) -> Result<reqwest::Client, Netw
         .pool_idle_timeout(config.pool_idle_timeout)
         .tcp_keepalive(Some(config.tcp_keepalive))
         .tcp_nodelay(true)
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_keep_alive_while_idle(true)
         .redirect(Policy::custom(move |attempt| {
             if attempt.previous().len() >= redirects {
                 return attempt.error("too many redirects");

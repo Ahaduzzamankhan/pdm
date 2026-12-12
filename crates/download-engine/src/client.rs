@@ -40,8 +40,8 @@ impl Default for HttpClientConfig {
             user_agent: "PDM/0.1 (Windows 10.0; Win64; x64)".to_string(),
             connect_timeout: Duration::from_secs(15),
             read_timeout: Duration::from_secs(30),
-            pool_max_idle_per_host: 32,
-            pool_idle_timeout: Duration::from_secs(60),
+            pool_max_idle_per_host: 64,
+            pool_idle_timeout: Duration::from_secs(90),
             tcp_keepalive: Duration::from_secs(30),
             proxy: None,
         }
