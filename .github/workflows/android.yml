@@ -104,7 +104,7 @@ jobs:
           grep -m1 '^package' "$GEN" || true
           TARGET="android/app/src/main/java/uniffi/pdm_android_bridge/pdm_android_bridge.kt"
           mkdir -p "$(dirname "$TARGET")"
-          if [ "$GEN" != "$TARGET" ]; then cp "$GEN" "$TARGET"; fi
+          if [ ! "$GEN" -ef "$TARGET" ]; then cp "$GEN" "$TARGET"; fi
           python3 - <<'PY'
           import pathlib, re
           p = pathlib.Path("android/app/src/main/java/uniffi/pdm_android_bridge/pdm_android_bridge.kt")
