@@ -29,6 +29,13 @@ or directly from
 > Only download PDM from the links above, and verify files against the
 > `checksums.txt` in each release if you like.
 
+## Support the project
+
+PDM is free and open source. If it saves you time, consider supporting
+development (certificates, hosting, tools) on
+[SupportKori](https://www.supportkori.com/ahaduzzaman) — bKash, Nagad,
+Rocket and cards accepted.
+
 ## What PDM does
 
 - **Fast downloads** — files are split across up to 32 parallel connections.
