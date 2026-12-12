@@ -83,11 +83,11 @@ jobs:
 
       - name: Generate Kotlin bindings from the Rust library
         run: |
-          mkdir -p android/app/build/generated/bindings
           cargo run -p pdm-android-bridge --features uniffi/cli --bin uniffi-bindgen -- generate \
             --library target/release/libpdm_android_bridge.so \
             --language kotlin \
-            --out-dir android/app/build/generated/bindings
+            --out-dir android/app/src/main/java
+          find android/app/src/main/java/uniffi -name '*.kt' | head -n 20
 
       - name: Build Rust engine libraries for Android ABIs
         run: >-

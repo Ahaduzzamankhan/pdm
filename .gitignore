@@ -30,6 +30,7 @@ android/.gradle/
 android/**/build/
 android/local.properties
 android/app/src/main/jniLibs/
+android/app/src/main/java/uniffi/
 **/node_modules/
 website/dist/
 website/.astro/
