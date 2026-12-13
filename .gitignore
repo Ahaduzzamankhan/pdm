@@ -22,16 +22,16 @@
 !tools/
 !docs/
 !vendor/
-!android/
+!apps/
 
 # Nested build artifacts (override the allowlist above)
 target/
-android/.gradle/
-android/**/build/
-android/local.properties
-android/app/src/main/jniLibs/
-android/app/src/main/java/uniffi/
 **/node_modules/
+apps/android/android/.gradle/
+apps/android/android/**/build/
+apps/android/android/local.properties
+apps/android/android/app/src/main/jniLibs/
+apps/android/android/app/src/main/java/uniffi/
 website/dist/
 website/.astro/
 **/.DS_Store

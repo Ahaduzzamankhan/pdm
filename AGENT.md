@@ -56,6 +56,10 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
 - Protocols: **HTTP/HTTPS/HTTP3** (Alt-Svc upgrade with TCP fallback),
   **FTP**, **FTPS**, **SFTP**, **BitTorrent**, and **YouTube/video**
   downloads via a provisioned yt-dlp subprocess.
+- **Android frontend** (`apps/android`): React Native + TypeScript over
+  the same Rust engine through `pdm-android-bridge` (UniFFI). Kotlin is
+  only the platform layer: foreground service, notifications, storage
+  and the native module. See §2.11 and Appendix D.5/D.6.
 - Browsing integration: a Manifest V3 browser extension captures
   downloads (with cookies/referer scoped to the primary host) and sends
   them to PDM through a native-messaging host.
@@ -210,11 +214,11 @@ A flashing console window is treated as a bug.
 - **GPUI UI crates:** never compile, check, test, clippy, or run
   `pdm-app`, `pdm-ui`, or `installer-ui` on the development machine
   (no `cargo build/check/test/clippy/run` for them, in any profile).
-- **Android:** never build or test `android/` locally — no Gradle
-  (`gradlew`/`gradle assemble*`), no `cargo-ndk`, no Android-target
-  `cargo build`, no emulator/device builds, and no local UniFFI
-  binding generation. Android is built **only** by
-  `.github/workflows/android.yml` in CI.
+- **Android:** never build or test `apps/android/` locally — no Gradle
+  (`gradlew`/`gradle assemble*`), no `npm install`/Metro/`tsc`, no
+  `cargo-ndk`, no Android-target `cargo build`, no emulator/device
+  builds, and no local UniFFI binding generation. Android is built
+  **only** by `.github/workflows/android.yml` in CI.
 - In general: **do not build or test locally at all.** Verification is
   a push plus polling the relevant CI workflow (`ci.yml`,
   `installer-ci.yml`, `android.yml`, `pages.yml`) to a conclusion on
@@ -1140,7 +1144,7 @@ quickly on this machine" exception.
 | `ci.yml` | push/PR to main | Format check (`cargo fmt --check`); Linux: check + test + clippy (`-D warnings`); macOS/Windows: tests + full-workspace release-mode builds |
 | `installer-ci.yml` | installer paths | installer crates check/test incl. `installer-ui` GPUI check per target |
 | `pages.yml` | main pushes touching website/extension | Astro build, extension zip generation, GitHub Pages deploy |
-| `android.yml` | android/engine-path pushes | Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
+| `android.yml` | apps/android + engine-path pushes | `npm install` → TypeScript typecheck → Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
 | `release.yml` | tag `v*` (or manual) | 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), publish job (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
 
 Notes: `release.yml` pins `RUST_TOOLCHAIN` and requires
@@ -1223,8 +1227,8 @@ overridable per-download in the Add dialog and globally in Settings
    format check is authoritative.
 4. **Verify in CI only — never locally (§2.11).** No local builds or
    tests, especially GPUI UI (`pdm-app`, `pdm-ui`, `installer-ui`) and
-   Android (`android/`, cargo-ndk, Gradle): forbidden without
-   exception. Push and poll the relevant workflow (`ci.yml`,
+   Android (`apps/android/`, Gradle, Metro/tsc, cargo-ndk): forbidden
+   without exception. Push and poll the relevant workflow (`ci.yml`,
    `installer-ci.yml`, `android.yml`, `pages.yml`) to a conclusion on
    the current HEAD, and say in reports what CI verified vs what
    remains unverified. Website: verify on the deployed Pages site.
@@ -1814,7 +1818,7 @@ first), and DMG preference over raw macOS binaries.
 | CLI | none yet (smoke-tested manually: version/status/list/settings/add --dry-run) | CI build; manual smoke against a real data dir by the owner |
 | Extension | no automated tests (plain JS) | manual: owner loads unpacked, capture + picker flows |
 | Website | no test suite | Pages build (CI) + browser check of the deployed site |
-| Android | `android/` Compose app + `pdm-android-bridge` | CI only (`android.yml` APK build) — local builds forbidden |
+| Android | `apps/android/` React Native app + `pdm-android-bridge` | CI only (`android.yml`: `tsc --noEmit` + APK build) — local builds forbidden |
 
 Change-type checklists:
 
@@ -2007,24 +2011,47 @@ rerun once before debugging.
 
 ### D.5 `android.yml` (Android, CI-only builds — §2.11)
 
-- **SDK/NDK** — sdkmanager installs `platforms;android-36`,
-  `build-tools;36.0.0`, `ndk;27.0.12077973` directly (the
-  `setup-android@v3` action is broken on current repos)
+- **JavaScript** — Node 20, `npm install` in `apps/android`, then
+  `npx tsc --noEmit` with `strict` on. A type error fails the job before
+  any native work starts.
+- **SDK/NDK** — sdkmanager installs `platforms;android-35`,
+  `build-tools;35.0.0`, `ndk;27.0.12077973`, `cmake;3.22.1` directly
+  (the `setup-android@v3` action is broken on current repos). The
+  Android UI is React Native 0.75 with the legacy bridge; the new
+  architecture is off in `gradle.properties`.
 - **Host library for bindings** — `cargo build -p pdm-android-bridge`
   in the **dev profile on purpose**: the workspace release profile has
   `strip = true`, which removes the ELF symbol table UniFFI
   library-mode discovery reads, silently generating zero bindings
 - **Bindings** — `cargo run -p pdm-android-bridge --features uniffi/cli
   --bin uniffi-bindgen -- generate --library target/debug/libpdm_android_bridge.so
-  --language kotlin --out-dir android/app/src/main/java` (package pinned
-  by `crates/pdm-android-bridge/uniffi.toml` → `uniffi.pdm_android_bridge`;
-  generated dir is gitignored)
+  --language kotlin --out-dir apps/android/android/app/src/main/java`
+  (package pinned by `crates/pdm-android-bridge/uniffi.toml` →
+  `uniffi.pdm_android_bridge`; generated dir is gitignored)
 - **Native libs** — `cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o
-  android/app/src/main/jniLibs build -p pdm-android-bridge --release`
+  apps/android/android/app/src/main/jniLibs build -p pdm-android-bridge --release`
 - **APK** — Gradle wrapper generated in CI, `:app:assembleDebug`
-  (minSdk 28 / Android 9, targetSdk 36, per-ABI splits + universal APK);
+  (minSdk 28 / Android 9, targetSdk 35, per-ABI splits + universal APK);
   JNA `@aar` dependency is required by the generated bindings.
   Artifact: `pdm-android-debug-apk`
+
+### D.6 Android app layout (`apps/android`)
+
+- **TypeScript UI** — `src/screens` (Downloads, Add, Details, Categories,
+  eight settings screens), `src/components` (hand-drawn icon set,
+  animated progress, bottom sheet, rows), `src/navigation`,
+  `src/theme` (obsidian/daylight tokens), `src/store` (task and setting
+  caches), `src/services/engine.ts` (the typed bridge).
+- **Kotlin platform glue** — `android/app/src/main/java/com/pdm/android/`
+  `MainActivity`/`MainApplication` (React Native host),
+  `engine/PdmEngineHolder` (owns the one engine, task persistence, Wi-Fi
+  policy), `engine/PdmDownloadService` (foreground service and
+  notification), `engine/PdmEngineModule` (NativeModule, JSON +
+  promises), `bridge/RustBridge` (UniFFI wrapper).
+- **No download logic in Kotlin or TypeScript.** Probe, segments,
+  retries, resume, protocols and integrity all come from the Rust crates.
+- **Events** — the bridge registers an `EngineObserver`; the holder
+  coalesces events for 250 ms and emits one `PDM_DOWNLOADS_CHANGED` list.
 
 ---
 

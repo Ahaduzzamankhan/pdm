@@ -1,15 +1,15 @@
 name: Android
 
-# Builds the Android app entirely in CI: the shared Rust engine
-# (pdm-android-bridge) is cross-compiled with cargo-ndk, UniFFI Kotlin
-# bindings are generated from it, and the Jetpack Compose app is assembled
-# into a debug APK artifact. Nothing is built on a developer machine.
+# Builds the Android app entirely in CI. The React Native UI is typechecked,
+# the shared Rust engine (pdm-android-bridge) is cross-compiled with cargo-ndk,
+# UniFFI Kotlin bindings are generated from it, and Gradle assembles the APK.
+# Nothing is built on a developer machine.
 
 on:
   push:
     branches: [main]
     paths:
-      - "android/**"
+      - "apps/android/**"
       - "crates/pdm-android-bridge/**"
       - "crates/download-engine/**"
       - "crates/pdm-core/**"
@@ -23,7 +23,7 @@ on:
       - ".github/workflows/android.yml"
   pull_request:
     paths:
-      - "android/**"
+      - "apps/android/**"
       - "crates/pdm-android-bridge/**"
       - "crates/download-engine/**"
       - "Cargo.toml"
@@ -40,11 +40,24 @@ concurrency:
 
 jobs:
   build:
-    name: APK (Rust engine + Compose)
+    name: APK (Rust engine + React Native)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install JavaScript dependencies
+        working-directory: apps/android
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck the TypeScript UI
+        working-directory: apps/android
+        run: npx tsc --noEmit
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -62,7 +75,7 @@ jobs:
           SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKM" ] || SDKM="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
-          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.0.12077973"
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;27.0.12077973" "cmake;3.22.1"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
@@ -89,36 +102,16 @@ jobs:
           cargo run -p pdm-android-bridge --features uniffi/cli --bin uniffi-bindgen -- generate \
             --library target/debug/libpdm_android_bridge.so \
             --language kotlin \
-            --out-dir android/app/src/main/java
-          echo "--- pwd: $(pwd) ---"
-          echo "--- UniFFI symbols in host library ---"
-          nm -D target/debug/libpdm_android_bridge.so 2>/dev/null | grep -i uniffi | head -n 40 || true
-          strings target/debug/libpdm_android_bridge.so | grep -E 'uniffi_|pdm_android_bridge' | sort -u | head -n 40 || true
-          echo "--- .kt files under src/main/java ---"
-          find android/app/src/main/java -name '*.kt' | sort
-          echo "--- bridge file anywhere in repo ---"
-          find . -name 'pdm_android_bridge.kt' -not -path './target/*' | sort
-          GEN="$(find . -name 'pdm_android_bridge.kt' -not -path './target/*' | head -n 1)"
+            --out-dir apps/android/android/app/src/main/java
+          GEN="$(find apps/android/android/app/src/main/java -name 'pdm_android_bridge.kt' | head -n 1)"
           echo "generated bridge file: $GEN"
           test -n "$GEN"
           grep -m1 '^package' "$GEN" || true
-          TARGET="android/app/src/main/java/uniffi/pdm_android_bridge/pdm_android_bridge.kt"
-          mkdir -p "$(dirname "$TARGET")"
-          if [ ! "$GEN" -ef "$TARGET" ]; then cp "$GEN" "$TARGET"; fi
-          python3 - <<'PY'
-          import pathlib, re
-          p = pathlib.Path("android/app/src/main/java/uniffi/pdm_android_bridge/pdm_android_bridge.kt")
-          s = p.read_text()
-          s = re.sub(r'^package\s+[\w.]+', 'package uniffi.pdm_android_bridge', s, count=1, flags=re.M)
-          p.write_text(s)
-          print("normalized generated package -> uniffi.pdm_android_bridge")
-          PY
-          grep -m1 '^package' "$TARGET"
 
       - name: Build Rust engine libraries for Android ABIs
         run: >-
           cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64
-          -o android/app/src/main/jniLibs
+          -o apps/android/android/app/src/main/jniLibs
           build -p pdm-android-bridge --release
 
       - name: Set up Gradle
@@ -127,7 +120,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Generate wrapper and assemble debug APK
-        working-directory: android
+        working-directory: apps/android/android
         run: |
           gradle wrapper --gradle-version 8.9 --distribution-type bin
           ./gradlew :app:assembleDebug --stacktrace --no-daemon
@@ -136,5 +129,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pdm-android-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: apps/android/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
