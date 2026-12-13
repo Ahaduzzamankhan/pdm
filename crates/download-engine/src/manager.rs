@@ -684,6 +684,14 @@ impl Engine {
             Arc::new(SegmentTable::from_states(&resume_segments, total))
         };
 
+        // A torrent can lose every peer (mobile handover, Wi-Fi cut, sleeping
+        // laptop) and find them again a minute later. Give it many more
+        // reconnect attempts than a plain HTTP transfer needs.
+        let max_retries = match adapter.protocol() {
+            Protocol::BitTorrent => spec.max_retries.max(20),
+            _ => spec.max_retries.max(1),
+        };
+
         let (finished_tx, finished_rx) = watch::channel(false);
         let runtime = Arc::new(Runtime {
             id: spec.id.clone(),
@@ -701,7 +709,7 @@ impl Engine {
             etag: info.etag.clone(),
             last_modified: info.last_modified.clone(),
             requested_connections: 1,
-            max_retries: spec.max_retries.max(1),
+            max_retries,
             min_connections: 1,
             max_connections: 1,
             adaptive: false,
@@ -1165,6 +1173,13 @@ impl Engine {
         runtime.table.set_downloaded(0, offset);
         let mut writer = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
         let mut attempt = 0u32;
+        // A BitTorrent stream waits for peers, not for a socket read. A 30 s
+        // idle cut would kill a healthy torrent during peer discovery, so the
+        // watchdog is protocol-aware.
+        let idle_timeout = match runtime.adapter.as_ref().map(|adapter| adapter.protocol()) {
+            Some(Protocol::BitTorrent) => Duration::from_secs(180),
+            _ => Duration::from_secs(30),
+        };
 
         loop {
             if runtime.is_stopped() {
@@ -1220,8 +1235,7 @@ impl Engine {
                     writer.flush().await?;
                     return Ok(());
                 }
-                let chunk = match tokio::time::timeout(Duration::from_secs(30), stream.next()).await
-                {
+                let chunk = match tokio::time::timeout(idle_timeout, stream.next()).await {
                     Ok(Some(Ok(chunk))) => chunk,
                     Ok(Some(Err(err))) => {
                         broken = Some(map_protocol_error(err));
@@ -1229,9 +1243,10 @@ impl Engine {
                     }
                     Ok(None) => break,
                     Err(_) => {
-                        broken = Some(EngineError::Stalled(
-                            "adapter stream made no progress for 30s".to_string(),
-                        ));
+                        broken = Some(EngineError::Stalled(format!(
+                            "adapter stream made no progress for {}s",
+                            idle_timeout.as_secs()
+                        )));
                         break;
                     }
                 };

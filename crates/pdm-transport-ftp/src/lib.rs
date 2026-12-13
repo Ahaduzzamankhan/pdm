@@ -22,6 +22,9 @@ use tokio_util::io::ReaderStream;
 use url::Url;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// A dead control socket must not hang the transfer forever. Every reply is
+/// bounded, so a dropped link surfaces as a retryable timeout.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct FtpAdapter {
     connect_timeout: Duration,
@@ -59,6 +62,9 @@ impl FtpAdapter {
             .await
             .map_err(|_| ProtocolError::Timeout)?
             .map_err(|err| ProtocolError::Network(err.to_string()))?;
+        // Small control commands must not sit in a retransmit queue behind
+        // a stalled read buffer.
+        let _ = stream.set_nodelay(true);
         let peer = stream
             .peer_addr()
             .map_err(|err| ProtocolError::Network(err.to_string()))?;
@@ -213,6 +219,7 @@ impl ProtocolAdapter for FtpAdapter {
             .await
             .map_err(|_| ProtocolError::Timeout)?
             .map_err(|err| ProtocolError::Network(err.to_string()))?;
+        let _ = socket.set_nodelay(true);
 
         let reply = control.command(&format!("RETR {path}")).await?;
         if reply.0 != 150 && reply.0 != 125 {
@@ -301,10 +308,9 @@ struct Control {
 impl Control {
     async fn read_reply(&mut self) -> Result<(u16, String), ProtocolError> {
         let mut line = String::new();
-        let read = self
-            .reader
-            .read_line(&mut line)
+        let read = tokio::time::timeout(CONTROL_TIMEOUT, self.reader.read_line(&mut line))
             .await
+            .map_err(|_| ProtocolError::Timeout)?
             .map_err(|err| ProtocolError::Network(err.to_string()))?;
         if read == 0 {
             return Err(ProtocolError::Network(
@@ -319,10 +325,9 @@ impl Control {
             // Multiline reply: read until "NNN " with the same code.
             loop {
                 line.clear();
-                let read = self
-                    .reader
-                    .read_line(&mut line)
+                let read = tokio::time::timeout(CONTROL_TIMEOUT, self.reader.read_line(&mut line))
                     .await
+                    .map_err(|_| ProtocolError::Timeout)?
                     .map_err(|err| ProtocolError::Network(err.to_string()))?;
                 if read == 0 {
                     break;

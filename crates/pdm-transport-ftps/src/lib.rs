@@ -172,8 +172,14 @@ impl ProtocolAdapter for FtpsAdapter {
                 return Err(ProtocolError::RangeUnsupported);
             }
             if range.start > 0 {
+                // suppaftp takes the resume point as `usize`. On a 32-bit
+                // build (armeabi-v7a) a silent cast would truncate any file
+                // offset above 4 GiB, so refuse instead of writing at the
+                // wrong position.
+                let offset =
+                    usize::try_from(range.start).map_err(|_| ProtocolError::RangeUnsupported)?;
                 control
-                    .resume_transfer(range.start as usize)
+                    .resume_transfer(offset)
                     .await
                     .map_err(|_| ProtocolError::RangeUnsupported)?;
             }
