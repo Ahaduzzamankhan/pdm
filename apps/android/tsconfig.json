@@ -7,7 +7,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "allowUnreachableCode": false
+    "allowUnreachableCode": false,
+    "types": []
   },
   "include": ["src"],
   "exclude": ["node_modules", "android"]
