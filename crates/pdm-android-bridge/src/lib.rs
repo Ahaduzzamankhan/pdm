@@ -254,7 +254,7 @@ impl PdmEngine {
             .build()
             .map_err(|error| BridgeError::Engine(format!("runtime: {error}")))?;
         let events = Arc::new(EventBridge::default());
-        let sink: Arc<dyn EventSink> = Arc::clone(&events);
+        let sink: Arc<dyn EventSink> = events.clone();
         let engine = Engine::new(EngineConfig::default(), sink)
             .map_err(|error| BridgeError::Engine(format!("engine: {error}")))?;
         Ok(Self {
