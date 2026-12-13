@@ -200,7 +200,32 @@ A flashing console window is treated as a bug.
   re-apply curated notes (`gh release edit … --notes-file`) afterwards.
 - Bump checklist (see §14.4): root `Cargo.toml` workspace version,
   `crates/pdm-ui/Cargo.toml` (pinned separately), `website/package.json`,
-  `Cargo.lock` (refreshed by any build), tag `vX.Y.Z`.
+  `Cargo.lock` (refreshed by dependency resolution only, never by a
+  local build — see §2.11), tag `vX.Y.Z`.
+
+### 2.11 No local builds or tests — CI only (GPUI UI and Android especially)
+
+**Forbidden locally, no exceptions — not even a "quick check":**
+
+- **GPUI UI crates:** never compile, check, test, clippy, or run
+  `pdm-app`, `pdm-ui`, or `installer-ui` on the development machine
+  (no `cargo build/check/test/clippy/run` for them, in any profile).
+- **Android:** never build or test `android/` locally — no Gradle
+  (`gradlew`/`gradle assemble*`), no `cargo-ndk`, no Android-target
+  `cargo build`, no emulator/device builds, and no local UniFFI
+  binding generation. Android is built **only** by
+  `.github/workflows/android.yml` in CI.
+- In general: **do not build or test locally at all.** Verification is
+  a push plus polling the relevant CI workflow (`ci.yml`,
+  `installer-ci.yml`, `android.yml`, `pages.yml`) to a conclusion on
+  the current HEAD (§16 rule 5). If CI is red, read `--log-failed`,
+  fix, and re-push — never fall back to a local compile.
+- The only local commands allowed are non-compiling ones: reading
+  files, `git`, `cargo fmt` (formatting only, §14.1), and
+  dependency-resolution-only lockfile updates (`cargo metadata` /
+  `cargo tree`) when a new crate must enter `Cargo.lock` for `--locked`
+  CI. Resolution is not a build; never refresh the lockfile by
+  compiling GPUI or Android targets.
 
 ---
 
@@ -1095,17 +1120,18 @@ before anything is queued.
 ### 14.1 Everyday commands
 
 ```bash
-cargo fmt --all                                   # always before committing
-cargo check --locked -p download-engine           # engine-only fast check
-cargo test -p download-engine                     # engine unit tests (local OK)
-cargo build -p pdm-cli                            # CLI builds locally OK
-cargo clippy -p pdm-cli --all-targets             # keep clippy clean locally
-cargo build --locked --release -p pdm-app -p pdm-cli   # release binaries (CI does this per target)
+cargo fmt --all    # formatting only (not a build) — allowed locally, before committing
+# FORBIDDEN locally (§2.11): cargo build/check/test/clippy/run for GPUI
+# crates (pdm-app, pdm-ui, installer-ui) and everything Android
+# (Gradle, cargo-ndk, Android-target cargo). Push and poll CI instead:
+#   ci.yml · installer-ci.yml · android.yml · pages.yml
 ```
 
-**Owner rule:** do not compile-check `pdm-app` locally — CI validates
-the GPUI app on Windows/macOS/Linux runners. Engine, installer-core/
-platform/packager and `pdm-cli` (non-GPUI) may be built/tested locally.
+**Owner rule (§2.11):** no local builds or tests at all — GPUI UI and
+Android especially. CI validates the GPUI app on Windows/macOS/Linux
+runners and builds the Android APKs (arm64-v8a / armeabi-v7a / x86_64
+splits + universal) in `android.yml`. There is no "compile-check it
+quickly on this machine" exception.
 
 ### 14.2 Workflows
 
@@ -1114,6 +1140,7 @@ platform/packager and `pdm-cli` (non-GPUI) may be built/tested locally.
 | `ci.yml` | push/PR to main | Format check (`cargo fmt --check`); Linux: check + test + clippy (`-D warnings`); macOS/Windows: tests + full-workspace release-mode builds |
 | `installer-ci.yml` | installer paths | installer crates check/test incl. `installer-ui` GPUI check per target |
 | `pages.yml` | main pushes touching website/extension | Astro build, extension zip generation, GitHub Pages deploy |
+| `android.yml` | android/engine-path pushes | Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
 | `release.yml` | tag `v*` (or manual) | 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), publish job (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
 
 Notes: `release.yml` pins `RUST_TOOLCHAIN` and requires
@@ -1135,7 +1162,7 @@ gh run view <id> --log-failed                       # failing step logs
 1. Root `Cargo.toml` `[workspace.package] version` → `X.Y.Z`
 2. `crates/pdm-ui/Cargo.toml` `version` → same (pinned separately)
 3. `website/package.json` `version` → same
-4. `Cargo.lock` refreshes on the next cargo build (commit it)
+4. `Cargo.lock` updated by dependency resolution only (`cargo metadata`/`cargo tree`) and committed — never refreshed by compiling locally (§2.11)
 5. Extension manifest version is independent (packaging rewrites it
    from the tag for the release zip; website zip uses the repo value)
 6. Tag `vX.Y.Z` (must equal workspace version), push branch + tag
@@ -1194,11 +1221,14 @@ overridable per-download in the Add dialog and globally in Settings
    diffs small and compilable per commit.
 3. **Format first.** `cargo fmt --all` before every commit; CI's
    format check is authoritative.
-4. **Verify what you can locally.** Non-GPUI crates: build + clippy +
-   tests locally. `pdm-app`: CI only (owner rule) — say so in reports.
-   Website: check the dev server in the browser; extension JS: syntax
-   sanity (deno lint parses — `var` style warnings are expected in
-   `collectMedia`).
+4. **Verify in CI only — never locally (§2.11).** No local builds or
+   tests, especially GPUI UI (`pdm-app`, `pdm-ui`, `installer-ui`) and
+   Android (`android/`, cargo-ndk, Gradle): forbidden without
+   exception. Push and poll the relevant workflow (`ci.yml`,
+   `installer-ci.yml`, `android.yml`, `pages.yml`) to a conclusion on
+   the current HEAD, and say in reports what CI verified vs what
+   remains unverified. Website: verify on the deployed Pages site.
+   Extension JS: no local tooling needed — owner loads it unpacked.
 5. **Poll CI to a conclusion** on the current HEAD after every push;
    diagnose failures from `--log-failed`, fix, re-push. Never report
    success from a queued/superseded run.
@@ -1776,14 +1806,15 @@ first), and DMG preference over raw macOS binaries.
 
 ## 31. Testing map
 
-| Area | Where tests live | Run locally? |
+| Area | Where tests live | Where verified (§2.11: never locally) |
 |---|---|---|
-| Engine adapters & segment math | `download-engine` (`adapter_tests.rs`, module tests) | Yes — `cargo test -p download-engine` |
-| Settings round-trip / normalization | `pdm-app` `models.rs` tests, `database/settings.rs` (`settings_round_trip`) | CI (app crate rule) |
-| Formatting (bytes/speed/ETA) | `pdm-app` `format.rs` tests | CI |
-| CLI | none yet (smoke-tested manually: version/status/list/settings/add --dry-run) | `cargo build -p pdm-cli` + run against a real data dir |
-| Extension | no automated tests (plain JS) | manual: load unpacked, capture + picker flows |
-| Website | no test suite | dev-server visual check (127.0.0.1:4321) + Pages build |
+| Engine adapters & segment math | `download-engine` (`adapter_tests.rs`, module tests) | CI only (`ci.yml`: `cargo test -p download-engine`) |
+| Settings round-trip / normalization | `pdm-app` `models.rs` tests, `database/settings.rs` (`settings_round_trip`) | CI only (GPUI app crate — forbidden locally) |
+| Formatting (bytes/speed/ETA) | `pdm-app` `format.rs` tests | CI only |
+| CLI | none yet (smoke-tested manually: version/status/list/settings/add --dry-run) | CI build; manual smoke against a real data dir by the owner |
+| Extension | no automated tests (plain JS) | manual: owner loads unpacked, capture + picker flows |
+| Website | no test suite | Pages build (CI) + browser check of the deployed site |
+| Android | `android/` Compose app + `pdm-android-bridge` | CI only (`android.yml` APK build) — local builds forbidden |
 
 Change-type checklists:
 
@@ -1794,14 +1825,16 @@ Change-type checklists:
 - **Video pipeline changes** → one real yt-dlp download per preset
   (Best/720p/360p/Audio) + magic validation; never mark unverified
   successes as Completed.
-- **UI changes** → CI compile on all platforms is the gate (no local
-  app compile per owner rule); keep changes build-safe by construction
+- **UI changes** → CI compile on all platforms is the gate. Local
+  GPUI/Android builds are forbidden (§2.11) — never "just check it
+  compiles" on this machine; keep changes build-safe by construction
   (check GPUI API signatures in the vendored 0.2.2 sources when
-  unsure).
-- **Extension changes** → syntax sanity (deno lint parses), then
-  manual capture + picker test in Chrome and Firefox.
-- **Website changes** → dev-server visual pass (hero, downloads grid,
-  mobile widths) + Pages build green.
+  unsure) and let CI prove it.
+- **Extension changes** → syntax sanity, then manual capture + picker
+  test in Chrome and Firefox (owner loads it unpacked).
+- **Website changes** → Pages build green (CI) + visual pass on the
+  deployed site (hero, downloads grid, mobile widths). No local dev
+  server needed (§2.11).
 
 ---
 
@@ -1971,6 +2004,27 @@ rerun once before debugging.
   Universal DMG + PKG
 - **appimage** (post-publish): linuxdeploy AppImage using the Linux
   artifacts
+
+### D.5 `android.yml` (Android, CI-only builds — §2.11)
+
+- **SDK/NDK** — sdkmanager installs `platforms;android-36`,
+  `build-tools;36.0.0`, `ndk;27.0.12077973` directly (the
+  `setup-android@v3` action is broken on current repos)
+- **Host library for bindings** — `cargo build -p pdm-android-bridge`
+  in the **dev profile on purpose**: the workspace release profile has
+  `strip = true`, which removes the ELF symbol table UniFFI
+  library-mode discovery reads, silently generating zero bindings
+- **Bindings** — `cargo run -p pdm-android-bridge --features uniffi/cli
+  --bin uniffi-bindgen -- generate --library target/debug/libpdm_android_bridge.so
+  --language kotlin --out-dir android/app/src/main/java` (package pinned
+  by `crates/pdm-android-bridge/uniffi.toml` → `uniffi.pdm_android_bridge`;
+  generated dir is gitignored)
+- **Native libs** — `cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o
+  android/app/src/main/jniLibs build -p pdm-android-bridge --release`
+- **APK** — Gradle wrapper generated in CI, `:app:assembleDebug`
+  (minSdk 28 / Android 9, targetSdk 36, per-ABI splits + universal APK);
+  JNA `@aar` dependency is required by the generated bindings.
+  Artifact: `pdm-android-debug-apk`
 
 ---
 
