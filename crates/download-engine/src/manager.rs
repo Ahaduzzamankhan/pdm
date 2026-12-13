@@ -39,7 +39,7 @@ use crate::client::{
 };
 use crate::error::{EngineError, Result};
 use crate::resume::{file_name_of, part_path, verify_resume_with, ResumeRecord, ResumeVerdict};
-use crate::segments::{plan_for, SegmentTable, StealClaim, MAX_CONNECTIONS};
+use crate::segments::{plan_for, HedgeClaim, SegmentTable, StealClaim, MAX_CONNECTIONS};
 use crate::{
     DownloadId, DownloadSnapshot, DownloadStatus, EngineEvent, EnginePhase, EventSink,
     DEFAULT_CHECKPOINT_INTERVAL, DEFAULT_PROGRESS_INTERVAL,
@@ -164,14 +164,17 @@ impl SpeedLimiter {
     }
 }
 
-/// One HTTP range transfer: either a full segment (owner) or the stolen
-/// tail of a segment (stolen). `start`/`end` are inclusive file offsets.
+/// One HTTP range transfer: a full segment (owner), the stolen tail of a
+/// segment (stolen), or a hedged duplicate of an owner's whole range
+/// (hedged; races the owner and writes identical bytes at identical
+/// offsets). `start`/`end` are inclusive file offsets.
 #[derive(Debug, Clone, Copy)]
 struct SegmentRequest {
     index: usize,
     start: u64,
     end: u64,
     stolen: bool,
+    hedged: bool,
 }
 
 /// RAII slot on one mirror; dropping it releases the in-flight count.
@@ -1430,19 +1433,37 @@ impl Engine {
             } else if runtime.supports_ranges {
                 // No unclaimed work left: steal the tail of the slowest
                 // owned segment instead of idling until it crawls home.
-                let Some(claim) = runtime.table.try_steal() else {
+                if let Some(claim) = runtime.table.try_steal() {
+                    let result = self.transfer_stolen(runtime, claim, retire).await;
+                    // Only abandon when the stolen tail itself is incomplete
+                    // (stealer retired/stopped mid-tail). A completed tail must
+                    // stay claimed until the owner finishes its half — resetting
+                    // then would churn steal/abandon cycles forever.
+                    let tail_len = claim.end - claim.start + 1;
+                    if result.is_ok() && runtime.table.stolen_downloaded(claim.index) < tail_len {
+                        runtime.table.abandon_steal(claim.index);
+                    }
+                    result?;
+                } else if let Some(claim) = runtime.table.try_hedge() {
+                    // Hedged duplicate: race a second request against the
+                    // slowest in-flight segment's remaining range instead
+                    // of idling. Both writers fetch identical bytes at
+                    // identical offsets and progress merges monotonically,
+                    // so whichever finishes first completes the slot and
+                    // the other stops. A hedge failure is never fatal —
+                    // the owner is unaffected — and each slot is hedged
+                    // at most once, so this cannot loop.
+                    if let Err(err) = self.transfer_hedged(runtime, claim, retire).await {
+                        warn!(
+                            download = %runtime.id,
+                            segment = claim.index,
+                            error = %err,
+                            "hedged request failed; segment owner continues"
+                        );
+                    }
+                } else {
                     return Ok(());
-                };
-                let result = self.transfer_stolen(runtime, claim, retire).await;
-                // Only abandon when the stolen tail itself is incomplete
-                // (stealer retired/stopped mid-tail). A completed tail must
-                // stay claimed until the owner finishes its half — resetting
-                // then would churn steal/abandon cycles forever.
-                let tail_len = claim.end - claim.start + 1;
-                if result.is_ok() && runtime.table.stolen_downloaded(claim.index) < tail_len {
-                    runtime.table.abandon_steal(claim.index);
                 }
-                result?;
             } else {
                 return Ok(());
             }
@@ -1463,6 +1484,7 @@ impl Engine {
                 start: slot.start,
                 end: slot.end,
                 stolen: false,
+                hedged: false,
             },
             retire,
         )
@@ -1482,6 +1504,27 @@ impl Engine {
                 start: claim.start,
                 end: claim.end,
                 stolen: true,
+                hedged: false,
+            },
+            retire,
+        )
+        .await
+    }
+
+    async fn transfer_hedged(
+        self: &Arc<Self>,
+        runtime: &Arc<Runtime>,
+        claim: HedgeClaim,
+        retire: &AtomicBool,
+    ) -> Result<()> {
+        self.transfer_request(
+            runtime,
+            SegmentRequest {
+                index: claim.index,
+                start: claim.start,
+                end: claim.end,
+                stolen: false,
+                hedged: true,
             },
             retire,
         )
@@ -1688,6 +1731,9 @@ impl Engine {
                     offset = 0;
                     if seg.stolen {
                         runtime.table.set_stolen_downloaded(index, 0);
+                    } else if seg.hedged {
+                        // Never regress the owner's accounted progress.
+                        runtime.table.advance_downloaded(index, 0);
                     } else {
                         runtime.table.set_downloaded(index, 0);
                     }
@@ -1788,6 +1834,10 @@ impl Engine {
             remaining -= take as u64;
             if seg.stolen {
                 runtime.table.set_stolen_downloaded(index, offset);
+            } else if seg.hedged {
+                // Racing the owner: merge progress monotonically so the
+                // slower writer can never move the slot backwards.
+                runtime.table.advance_downloaded(index, offset);
             } else {
                 runtime.table.set_downloaded(index, offset);
             }

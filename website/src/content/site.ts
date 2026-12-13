@@ -90,7 +90,7 @@ export const FEATURES: Feature[] = [
     title: "Stall watchdog & adaptive workers",
     icon: ZAP_ICON,
     visual: `<div class="fv-row"><span class="fv-dot ok"></span><span class="grow">segment 12 · flowing</span></div><div class="fv-row"><span class="fv-dot warn"></span><span class="grow">segment 7 · silent 10s — dropped, retrying via mirror 2</span></div>`,
-    body: "Any connection silent for 10 seconds is dropped and its remainder retried — possibly from another mirror. The worker pool also hill-climbs: it adds workers while throughput improves and backs off when the server pushes back.",
+    body: "Any connection silent for 10 seconds is dropped and its remainder retried — possibly from another mirror. When a segment becomes the long tail, PDM races a hedged duplicate request against it — identical bytes, first finisher wins — so one slow range never parks the whole download. Files are split into finer segments (about 8× the connection count) with idle workers stealing stalled tails, pooled connections are reused across segments without new handshakes, and the worker pool hill-climbs: it adds workers while throughput improves and backs off when the server pushes back.",
   },
   {
     title: "Speed limit & retries",
