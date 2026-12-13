@@ -61,7 +61,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }): 
       }
     })();
 
-    let unsubscribe = () => undefined;
+    let unsubscribe: () => void = () => undefined;
     try {
       unsubscribe = pdmEngine.subscribeToTasks(next => setTasks(next));
     } catch {

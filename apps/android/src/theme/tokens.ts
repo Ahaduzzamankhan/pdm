@@ -1,3 +1,5 @@
+import type { TextStyle } from 'react-native';
+
 /**
  * PDM mobile tokens — the same obsidian/daylight family as the desktop app.
  * Flat by design: hairline separators, small radii, no gradients, no glow.
@@ -72,14 +74,28 @@ export const radius = {
   lg: 10,
 } as const;
 
+// Numeric styles are typed so the tabular-figure array stays mutable, as
+// React Native's TextStyle requires.
+const metricText: TextStyle = {
+  fontSize: 15,
+  fontWeight: '500',
+  fontVariant: ['tabular-nums'],
+};
+
+const monoText: TextStyle = {
+  fontSize: 12,
+  fontWeight: '400',
+  fontVariant: ['tabular-nums'],
+};
+
 export const typography = {
   title: { fontSize: 24, fontWeight: '600' as const, letterSpacing: -0.4 },
   heading: { fontSize: 17, fontWeight: '600' as const },
   body: { fontSize: 15, fontWeight: '400' as const },
   label: { fontSize: 13, fontWeight: '500' as const },
   caption: { fontSize: 12, fontWeight: '400' as const },
-  metric: { fontSize: 15, fontWeight: '500' as const, fontVariant: ['tabular-nums' as const] },
-  mono: { fontSize: 12, fontWeight: '400' as const, fontVariant: ['tabular-nums' as const] },
+  metric: metricText,
+  mono: monoText,
 } as const;
 
 export const hit = 44;
