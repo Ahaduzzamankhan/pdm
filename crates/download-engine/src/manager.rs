@@ -1082,9 +1082,7 @@ impl Engine {
             if runtime.adaptive && !single && rate > 0.0 {
                 let cap = max_workers.min(runtime.server_limit.load(Ordering::Relaxed).max(1));
                 let running = pool.running();
-                if grace > 0 {
-                    grace -= 1;
-                }
+                grace = grace.saturating_sub(1);
                 if cooldown > 0 {
                     // Let a new or retired worker settle before judging it.
                     cooldown -= 1;
