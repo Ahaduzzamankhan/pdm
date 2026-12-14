@@ -223,13 +223,21 @@ pub fn render_template(template: &str, file_name: &str, host: &str) -> Option<St
         return None;
     }
     // A name, not a path: separators can never widen the destination.
-    let rendered = rendered.replace(['/', '\\'], "-");
+    let mut rendered = rendered.replace(['/', '\\'], "-");
+    // No traversal and no hidden name: collapse dot runs and drop leading dots.
+    while rendered.contains("..") {
+        rendered = rendered.replace("..", ".");
+    }
+    let rendered = rendered.trim_start_matches('.').trim();
+    if rendered.is_empty() {
+        return None;
+    }
     if extension.is_empty()
         || rendered
             .to_ascii_lowercase()
             .ends_with(&format!(".{extension}"))
     {
-        Some(rendered)
+        Some(rendered.to_string())
     } else {
         Some(format!("{rendered}.{extension}"))
     }

@@ -78,6 +78,9 @@ pub fn classify(url: &str) -> MediaKind {
         _ => {}
     }
     let path = parsed.path().to_ascii_lowercase();
+    if path.ends_with(".torrent") {
+        return MediaKind::Torrent;
+    }
     if path.ends_with(".m3u8") {
         return MediaKind::Hls;
     }
