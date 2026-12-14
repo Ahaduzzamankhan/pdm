@@ -3475,7 +3475,7 @@ impl PdmApp {
                 "details-panel-enter",
                 Animation::new(motion::duration(motion::SLOW_MS, self.reduce_motion))
                     .with_easing(motion::ease_out_cubic),
-                |this: Div, delta| {
+                |this, delta| {
                     this.opacity(delta)
                         .relative()
                         .left(px((1.0 - delta) * 12.0))

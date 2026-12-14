@@ -189,7 +189,7 @@ fn map_snapshot(snapshot: &DownloadSnapshot) -> SnapshotInfo {
             .segments
             .iter()
             .map(|segment| SegmentInfo {
-                index: segment.index as u32,
+                index: segment.index,
                 start: segment.start,
                 end: segment.end,
                 downloaded: segment.downloaded,
