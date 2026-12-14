@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use download_engine::{EngineEvent, EnginePhase};
 use gpui::prelude::*;
 use gpui::*;
-use pdm_ui::{Button, IconName as AssetIcon, Input, InputEvent, InputState};
+use pdm_ui::{Button, IconName as AssetIcon, Input, InputEvent, InputState, motion};
 
 use crate::format;
 use crate::models::{
@@ -26,8 +26,8 @@ mod ui;
 
 use self::ui::palette::{Palette, overlay_color};
 use self::ui::widgets::{
-    domain_of, field_row, file_icon, icon_element, input_value, make_input, mono_element,
-    progress_bar, set_input, status_rank, text_element,
+    domain_of, field_row, file_icon, icon_element, indeterminate_bar, input_value, make_input,
+    mono_element, progress_bar, pulse_dot, set_input, status_rank, text_element,
 };
 
 gpui::actions!(
@@ -174,6 +174,8 @@ pub struct PdmApp {
     loaded_once: bool,
     applied_theme: Option<String>,
     theme_dark: bool,
+    /// Mirrors `settings.reduce_motion` for the current frame.
+    reduce_motion: bool,
 
     filter: Filter,
     category_filter: Option<i64>,
@@ -203,11 +205,21 @@ pub struct PdmApp {
     add_speed: Entity<InputState>,
     video_probe: Option<crate::models::VideoProbeDto>,
     video_format: String,
+    /// Profile picked for the next add; `None` = match by host.
+    add_profile: Option<String>,
     probing: bool,
     probe_seq: u64,
     probe: Option<ProbeDto>,
     add_error: Option<String>,
     adding: bool,
+
+    // Batch add dialog
+    show_batch: bool,
+    batch_entries: Vec<crate::batch::BatchEntry>,
+    batch_selected: Vec<usize>,
+    batch_dir: Entity<InputState>,
+    batch_busy: bool,
+    batch_progress: Option<(usize, usize)>,
 
     // Settings dialog
     show_settings: bool,
@@ -218,10 +230,14 @@ pub struct PdmApp {
     set_speed: Entity<InputState>,
     set_proxy: Entity<InputState>,
     set_pause_time: Entity<InputState>,
+    set_bandwidth: Entity<InputState>,
     set_resume_time: Entity<InputState>,
+    set_clipboard_hosts: Entity<InputState>,
+    set_clipboard_ext: Entity<InputState>,
     settings_theme: String,
+    settings_reduce_motion: bool,
     settings_section: String,
-    browser_host_registered: bool,
+    browser_statuses: Vec<crate::services::browsers::BrowserStatus>,
     settings_auto_start: bool,
     settings_notifications: bool,
     settings_auto_check: bool,
@@ -234,6 +250,27 @@ pub struct PdmApp {
     settings_tray_notifications: bool,
     settings_tray_progress: bool,
     settings_start_with_windows: bool,
+    // Profiles settings draft (saved only on Save)
+    profile_draft: Vec<crate::profiles::Profile>,
+    profile_error: Option<String>,
+    profile_name: Entity<InputState>,
+    profile_hosts: Entity<InputState>,
+    profile_connections: Entity<InputState>,
+    profile_speed: Entity<InputState>,
+    profile_dir: Entity<InputState>,
+    profile_category: Entity<InputState>,
+    // Reliability settings
+    settings_auto_retry: bool,
+    set_retry_attempts: Entity<InputState>,
+    set_stall_secs: Entity<InputState>,
+    // Rules settings draft (saved only on Save)
+    rule_draft: Vec<crate::rules::Rule>,
+    rule_error: Option<String>,
+    rule_field: crate::rules::RuleField,
+    rule_pattern: Entity<InputState>,
+    rule_folder: Entity<InputState>,
+    rule_rename: Entity<InputState>,
+    rule_category: Entity<InputState>,
     start_hidden_pending: bool,
     exit_sent: bool,
     update_state: UpdateUiState,
@@ -263,6 +300,9 @@ pub struct PdmApp {
     deferred_events: Vec<UiEvent>,
     last_clipboard: String,
     pending_clipboard_url: Option<String>,
+    /// Comparison keys of links already offered from the clipboard. Bounded
+    /// and in-memory only: it exists to avoid repeated suggestions.
+    suggested_urls: HashSet<String>,
     last_completion_action_id: Option<String>,
     speed_history: VecDeque<u64>,
     speed_history_id: Option<String>,
@@ -293,36 +333,8 @@ fn shutdown_pc() {
 }
 
 fn is_video_site(url: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(url.trim()) else {
-        return false;
-    };
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    let host = host.to_ascii_lowercase();
-    const VIDEO_HOSTS: &[&str] = &[
-        "youtube.com",
-        "www.youtube.com",
-        "m.youtube.com",
-        "music.youtube.com",
-        "youtu.be",
-        "youtube-nocookie.com",
-        "www.youtube-nocookie.com",
-        "vimeo.com",
-        "tiktok.com",
-        "www.tiktok.com",
-        "instagram.com",
-        "www.instagram.com",
-        "twitter.com",
-        "x.com",
-        "twitch.tv",
-        "www.twitch.tv",
-        "dailymotion.com",
-        "reddit.com",
-        "www.reddit.com",
-        "soundcloud.com",
-    ];
-    VIDEO_HOSTS.contains(&host.as_str())
+    // Streams (HLS/DASH) and known video pages use the yt-dlp pipeline.
+    crate::media::classify(url).uses_media_pipeline()
 }
 
 impl PdmApp {
@@ -354,7 +366,28 @@ impl PdmApp {
             "",
         );
         let set_pause_time = make_input(window, cx, "07:00", "");
+        let set_bandwidth = make_input(window, cx, "22:00-06:00=2048", "");
         let set_resume_time = make_input(window, cx, "23:00", "");
+        let batch_dir = make_input(window, cx, "Folder for these downloads", "");
+        let set_clipboard_hosts = make_input(
+            window,
+            cx,
+            "example.com, cdn.example.org (empty = any host)",
+            "",
+        );
+        let set_clipboard_ext = make_input(window, cx, "zip, mkv, iso (empty = any)", "");
+        let profile_name = make_input(window, cx, "Profile name", "");
+        let profile_hosts = make_input(window, cx, "Hosts (empty = every host)", "");
+        let profile_connections = make_input(window, cx, "Connections", "");
+        let profile_speed = make_input(window, cx, "Limit in KB/s (empty = none)", "");
+        let profile_dir = make_input(window, cx, "Folder (optional)", "");
+        let profile_category = make_input(window, cx, "Category (optional)", "");
+        let set_retry_attempts = make_input(window, cx, "3", "");
+        let set_stall_secs = make_input(window, cx, "45", "");
+        let rule_pattern = make_input(window, cx, "Pattern (example.com, zip, /release/)", "");
+        let rule_folder = make_input(window, cx, "Folder or subfolder (optional)", "");
+        let rule_rename = make_input(window, cx, "Name template, e.g. {name}-{date}", "");
+        let rule_category = make_input(window, cx, "Category name (optional)", "");
 
         let mut app = Self {
             cmd_tx,
@@ -378,6 +411,7 @@ impl PdmApp {
             loaded_once: false,
             applied_theme: None,
             theme_dark: false,
+            reduce_motion: false,
             filter: Filter::All,
             category_filter: None,
             search_input: search_input.clone(),
@@ -401,12 +435,19 @@ impl PdmApp {
             add_start_now: true,
             add_speed: add_speed.clone(),
             video_probe: None,
-            video_format: "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best".to_string(),
+            video_format: crate::media::DEFAULT_FORMAT.to_string(),
+            add_profile: None,
             probing: false,
             probe_seq: 0,
             probe: None,
             add_error: None,
             adding: false,
+            show_batch: false,
+            batch_entries: Vec::new(),
+            batch_selected: Vec::new(),
+            batch_dir: batch_dir.clone(),
+            batch_busy: false,
+            batch_progress: None,
             show_settings: false,
             set_dir: set_dir.clone(),
             set_max_concurrent: set_max_concurrent.clone(),
@@ -415,10 +456,14 @@ impl PdmApp {
             set_speed: set_speed.clone(),
             set_proxy: set_proxy.clone(),
             set_pause_time: set_pause_time.clone(),
+            set_bandwidth: set_bandwidth.clone(),
             set_resume_time: set_resume_time.clone(),
+            set_clipboard_hosts: set_clipboard_hosts.clone(),
+            set_clipboard_ext: set_clipboard_ext.clone(),
             settings_theme: "system".to_string(),
+            settings_reduce_motion: false,
             settings_section: "general".to_string(),
-            browser_host_registered: false,
+            browser_statuses: Vec::new(),
             settings_auto_start: true,
             settings_notifications: true,
             settings_auto_check: true,
@@ -431,6 +476,24 @@ impl PdmApp {
             settings_tray_notifications: true,
             settings_tray_progress: false,
             settings_start_with_windows: false,
+            profile_draft: Vec::new(),
+            profile_error: None,
+            profile_name: profile_name.clone(),
+            profile_hosts: profile_hosts.clone(),
+            profile_connections: profile_connections.clone(),
+            profile_speed: profile_speed.clone(),
+            profile_dir: profile_dir.clone(),
+            profile_category: profile_category.clone(),
+            settings_auto_retry: true,
+            set_retry_attempts: set_retry_attempts.clone(),
+            set_stall_secs: set_stall_secs.clone(),
+            rule_draft: Vec::new(),
+            rule_error: None,
+            rule_field: crate::rules::RuleField::Domain,
+            rule_pattern: rule_pattern.clone(),
+            rule_folder: rule_folder.clone(),
+            rule_rename: rule_rename.clone(),
+            rule_category: rule_category.clone(),
             start_hidden_pending: false,
             exit_sent: false,
             update_state: UpdateUiState::Idle,
@@ -457,6 +520,7 @@ impl PdmApp {
             deferred_events: Vec::new(),
             last_clipboard: String::new(),
             pending_clipboard_url: None,
+            suggested_urls: HashSet::new(),
             last_completion_action_id: None,
             speed_history: VecDeque::new(),
             speed_history_id: None,
@@ -583,17 +647,30 @@ impl PdmApp {
             return;
         }
         self.last_clipboard = trimmed.to_string();
-        let is_url = (trimmed.starts_with("http://")
-            || trimmed.starts_with("https://")
-            || trimmed.starts_with("ftp://")
-            || trimmed.starts_with("ftps://")
-            || trimmed.starts_with("sftp://")
-            || trimmed.starts_with("magnet:")
-            || trimmed.starts_with("torrent:"))
-            && trimmed.len() > 10
-            && !trimmed.contains(char::is_whitespace);
-        if is_url && !self.show_add && self.pending_clipboard_url.is_none() {
-            self.pending_clipboard_url = Some(trimmed.to_string());
+        if self.show_add || self.pending_clipboard_url.is_some() {
+            // A suggestion is already waiting, or the user is adding one.
+            return;
+        }
+        let rules = crate::detect::ClipboardRules::new(
+            &self.settings.clipboard_capture_hosts,
+            &self.settings.clipboard_capture_extensions,
+        );
+        if let crate::detect::ClipboardHit::Offer { url, key } =
+            crate::detect::classify(trimmed, &rules, &self.suggested_urls)
+        {
+            // Never offer a link the list already holds.
+            let listed = self
+                .downloads
+                .iter()
+                .any(|item| crate::detect::key_for(&item.url).as_deref() == Some(key.as_str()));
+            if listed {
+                return;
+            }
+            if self.suggested_urls.len() > 500 {
+                self.suggested_urls.clear();
+            }
+            self.suggested_urls.insert(key);
+            self.pending_clipboard_url = Some(url);
         }
     }
 
@@ -739,6 +816,45 @@ impl PdmApp {
                     }
                 }
             }
+            UiEvent::BatchFileText(result) => match result {
+                Ok(text) => self.load_batch_text(&text),
+                Err(message) => self.push_notice(NoticeKind::Error, message),
+            },
+            UiEvent::BatchProgress { done, total } => {
+                self.batch_progress = Some((done, total));
+            }
+            UiEvent::BatchFinished {
+                added,
+                failed,
+                first_error,
+            } => {
+                self.batch_busy = false;
+                self.batch_progress = None;
+                self.show_batch = false;
+                self.batch_entries.clear();
+                self.batch_selected.clear();
+                if added > 0 {
+                    self.push_notice(
+                        NoticeKind::Success,
+                        format!(
+                            "Added {added} download{}",
+                            if added == 1 { "" } else { "s" }
+                        ),
+                    );
+                }
+                if failed > 0 {
+                    let detail = first_error
+                        .map(|message| format!(". First error: {message}"))
+                        .unwrap_or_default();
+                    self.push_notice(
+                        NoticeKind::Error,
+                        format!(
+                            "{failed} link{} could not be added{detail}",
+                            if failed == 1 { "" } else { "s" }
+                        ),
+                    );
+                }
+            }
             UiEvent::History(rows) => {
                 self.history = rows;
             }
@@ -750,6 +866,9 @@ impl PdmApp {
                         }
                         PickTarget::SettingsDirectory => {
                             set_input(&self.set_dir.clone(), &path, window, cx)
+                        }
+                        PickTarget::BatchDirectory => {
+                            set_input(&self.batch_dir.clone(), &path, window, cx)
                         }
                     }
                 }
@@ -839,7 +958,9 @@ impl PdmApp {
             },
             UiEvent::NativeHostResult(result) => match result {
                 Ok(message) => {
-                    self.browser_host_registered = true;
+                    // Registration was just rewritten; show the new state
+                    // without asking the user to reopen Settings.
+                    self.browser_statuses = crate::services::browsers::statuses();
                     self.push_notice(NoticeKind::Success, message);
                 }
                 Err(message) => self.push_notice(NoticeKind::Error, message),
@@ -1260,6 +1381,7 @@ impl PdmApp {
         self.show_add = true;
         self.add_error = None;
         self.add_start_now = true;
+        self.add_profile = None;
         let dir = self.settings.download_directory.clone();
         set_input(&self.add_dir.clone(), &dir, window, cx);
         let conns = self.settings.max_connections.to_string();
@@ -1269,11 +1391,63 @@ impl PdmApp {
         cx.notify();
     }
 
+    fn open_batch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_batch = true;
+        self.batch_busy = false;
+        self.batch_progress = None;
+        self.batch_entries.clear();
+        self.batch_selected.clear();
+        let dir = self.settings.download_directory.clone();
+        set_input(&self.batch_dir.clone(), &dir, window, cx);
+        // Copying a list and then opening Batch is the common path, so start
+        // with the clipboard when it holds text. The user still reviews every
+        // entry and picks what to add.
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.load_batch_text(&text);
+        }
+        cx.notify();
+    }
+
+    /// Parse imported text into the preview list. Pure and local: parsing a
+    /// 10,000-line file never blocks the service or the engine.
+    fn load_batch_text(&mut self, text: &str) {
+        self.batch_entries = crate::batch::parse(text);
+        self.batch_selected = self
+            .batch_entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.is_selectable())
+            .map(|(index, _)| index)
+            .collect();
+        self.batch_progress = None;
+    }
+
+    fn submit_batch(&mut self, cx: &mut Context<Self>) {
+        let urls = crate::batch::selected_urls(&self.batch_entries, &self.batch_selected);
+        if urls.is_empty() || self.batch_busy {
+            return;
+        }
+        let directory = input_value(&self.batch_dir, cx).trim().to_string();
+        self.batch_busy = true;
+        self.batch_progress = Some((0, urls.len()));
+        self.send(Command::AddBatch {
+            urls,
+            directory: if directory.is_empty() {
+                None
+            } else {
+                Some(directory)
+            },
+        });
+        cx.notify();
+    }
+
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_theme = self.settings.theme.clone();
         self.settings_auto_start = self.settings.start_queued_automatically;
         self.settings_section = "general".to_string();
-        self.browser_host_registered = crate::services::native_host::native_host_registered();
+        // Rescan on every open: the user may have installed or removed a
+        // browser since the last visit.
+        self.browser_statuses = crate::services::browsers::statuses();
         self.settings_error = None;
         self.sync_settings_inputs(window, cx);
         self.show_settings = true;
@@ -1322,7 +1496,77 @@ impl PdmApp {
             window,
             cx,
         );
+        set_input(
+            &self.set_bandwidth.clone(),
+            &s.bandwidth_schedule,
+            window,
+            cx,
+        );
+        set_input(
+            &self.set_clipboard_hosts.clone(),
+            &s.clipboard_capture_hosts,
+            window,
+            cx,
+        );
+        set_input(
+            &self.set_clipboard_ext.clone(),
+            &s.clipboard_capture_extensions,
+            window,
+            cx,
+        );
+        self.settings_auto_retry = s.auto_retry;
+        set_input(
+            &self.set_retry_attempts.clone(),
+            &s.retry_max_attempts.to_string(),
+            window,
+            cx,
+        );
+        set_input(
+            &self.set_stall_secs.clone(),
+            &s.stall_timeout_secs.to_string(),
+            window,
+            cx,
+        );
+        match crate::profiles::ProfileBook::parse(&s.download_profiles) {
+            Ok(book) => {
+                self.profile_draft = book.profiles;
+                self.profile_error = None;
+            }
+            Err(err) => {
+                self.profile_draft.clear();
+                self.profile_error = Some(err);
+            }
+        }
+        for input in [
+            &self.profile_name,
+            &self.profile_hosts,
+            &self.profile_connections,
+            &self.profile_speed,
+            &self.profile_dir,
+            &self.profile_category,
+        ] {
+            set_input(input, "", window, cx);
+        }
+        match crate::rules::RuleSet::parse(&s.download_rules) {
+            Ok(set) => {
+                self.rule_draft = set.rules;
+                self.rule_error = None;
+            }
+            Err(err) => {
+                self.rule_draft.clear();
+                self.rule_error = Some(err);
+            }
+        }
+        for input in [
+            &self.rule_pattern,
+            &self.rule_folder,
+            &self.rule_rename,
+            &self.rule_category,
+        ] {
+            set_input(input, "", window, cx);
+        }
         self.settings_theme = s.theme.clone();
+        self.settings_reduce_motion = s.reduce_motion;
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
         self.settings_auto_check = s.auto_check_updates;
@@ -1340,6 +1584,8 @@ impl PdmApp {
     fn close_top(&mut self, cx: &mut Context<Self>) {
         if self.context_menu.is_some() {
             self.context_menu = None;
+        } else if self.show_batch {
+            self.show_batch = false;
         } else if self.show_confirm_delete {
             self.show_confirm_delete = false;
         } else if self.show_history {
@@ -1460,6 +1706,7 @@ impl PdmApp {
             mirrors: (!mirrors.is_empty()).then_some(mirrors),
             headers: None,
             speed_limit,
+            profile: self.add_profile.clone(),
         }));
         cx.notify();
     }
@@ -1500,11 +1747,17 @@ impl PdmApp {
         let speed = input_value(&self.set_speed, cx);
         next.global_speed_limit = speed.trim().parse::<u64>().ok().filter(|v| *v > 0);
         next.theme = self.settings_theme.clone();
+        next.reduce_motion = self.settings_reduce_motion;
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
         next.auto_check_updates = self.settings_auto_check;
         next.completion_action = self.settings_completion_action.clone();
         next.clipboard_capture = self.settings_clipboard;
+        next.clipboard_capture_hosts = input_value(&self.set_clipboard_hosts, cx)
+            .trim()
+            .to_string();
+        next.clipboard_capture_extensions =
+            input_value(&self.set_clipboard_ext, cx).trim().to_string();
         next.auto_extract = self.settings_auto_extract;
         next.scan_after_download = self.settings_scan;
         next.minimize_to_tray = self.settings_minimize_to_tray;
@@ -1526,6 +1779,21 @@ impl PdmApp {
             cx.notify();
             return;
         }
+        next.download_rules = crate::rules::RuleSet {
+            rules: self.rule_draft.clone(),
+        }
+        .to_json();
+        next.download_profiles = crate::profiles::ProfileBook {
+            profiles: self.profile_draft.clone(),
+        }
+        .to_json();
+        next.auto_retry = self.settings_auto_retry;
+        if let Ok(value) = input_value(&self.set_retry_attempts, cx).trim().parse() {
+            next.retry_max_attempts = value;
+        }
+        if let Ok(value) = input_value(&self.set_stall_secs, cx).trim().parse() {
+            next.stall_timeout_secs = value;
+        }
         next.proxy = proxy;
         for (input, target) in [
             (&self.set_pause_time, &mut next.schedule_pause_time),
@@ -1541,6 +1809,14 @@ impl PdmApp {
                 cx.notify();
                 return;
             }
+        }
+        next.bandwidth_schedule = input_value(&self.set_bandwidth, cx).trim().to_string();
+        if !next.bandwidth_schedule.is_empty()
+            && let Err(err) = crate::schedule::BandwidthSchedule::parse(&next.bandwidth_schedule)
+        {
+            self.settings_error = Some(err);
+            cx.notify();
+            return;
         }
         if next.download_directory.is_empty() {
             self.settings_error = Some("Choose a download folder".to_string());
@@ -1792,10 +2068,19 @@ impl Render for PdmApp {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         if let Some(url) = self.pending_clipboard_url.take() {
-            self.open_add(window, cx);
+            // Non-intrusive: fill the Add form but do not open it or steal
+            // focus. Ctrl+N then shows the link, ready to review.
             set_input(&self.add_url.clone(), &url, window, cx);
-            self.push_notice(NoticeKind::Info, "Link copied — review the download");
+            if !self.show_add {
+                self.push_notice(
+                    NoticeKind::Info,
+                    "Copied link ready — press Ctrl+N to review it",
+                );
+            }
         }
+        // Read the motion preference once per frame so the setting applies on
+        // the next repaint after Save, without extra event plumbing.
+        self.reduce_motion = self.settings.reduce_motion;
         let palette = Palette::from_theme(cx);
         let visible = self.visible_indices();
         let (all, downloading, queued, paused, completed, failed) = self.counts();
@@ -1925,6 +2210,9 @@ impl Render for PdmApp {
         root.when(self.show_add, |this| {
             this.child(self.render_add_dialog(&palette, cx))
         })
+        .when(self.show_batch, |this| {
+            this.child(self.render_batch_dialog(&palette, cx))
+        })
         .when(self.show_settings, |this| {
             this.child(self.render_settings_dialog(&palette, cx))
         })
@@ -1952,26 +2240,7 @@ impl PdmApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.loading && !self.loaded_once {
-            return div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(icon_element(
-                    AssetIcon::LoaderCircle,
-                    palette.faint,
-                    px(28.0),
-                ))
-                .child(text_element(
-                    "Loading downloads…",
-                    palette.faint,
-                    px(13.0),
-                    FontWeight::NORMAL,
-                ))
-                .into_any_element();
+            return self.render_skeletons(palette).into_any_element();
         }
         if visible.is_empty() {
             let (title, body) = if self.downloads.is_empty() {
@@ -2079,6 +2348,66 @@ impl PdmApp {
             .track_scroll(&self.scroll);
         for &index in visible {
             list = list.child(self.render_row(palette, &self.downloads[index], cx));
+        }
+        list.into_any_element()
+    }
+
+    /// First-load skeleton: row shapes at the real row metrics, so the list
+    /// does not jump when data arrives. The shimmer is one cheap looping
+    /// opacity animation; reduced motion keeps the static shapes.
+    fn render_skeletons(&self, palette: &Palette) -> AnyElement {
+        let mut list = div()
+            .id("download-skeletons")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(div().px_3().py_2().child(text_element(
+                "Loading downloads…",
+                palette.faint,
+                px(12.0),
+                FontWeight::NORMAL,
+            )));
+        let bar = |width: f32| {
+            div()
+                .h(px(10.0))
+                .w(relative(width))
+                .rounded_full()
+                .bg(palette.border)
+        };
+        for index in 0..6 {
+            let row = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .h(px(62.0))
+                .border_b_1()
+                .border_color(palette.border)
+                .child(div().size(px(36.0)).rounded_md().bg(palette.border))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(bar(0.45))
+                        .child(bar(0.25)),
+                )
+                .child(div().w(px(96.0)).child(bar(0.8)));
+            list = list.child(if self.reduce_motion {
+                row.into_any_element()
+            } else {
+                row.with_animation(
+                    SharedString::from(format!("skeleton-row-{index}")),
+                    Animation::new(Duration::from_millis(motion::LOOP_MS)).repeat(),
+                    |this: Div, delta| this.opacity(0.55 + 0.35 * motion::pulse(delta)),
+                )
+                .into_any_element()
+            });
         }
         list.into_any_element()
     }
@@ -2398,13 +2727,12 @@ impl PdmApp {
                                 .border_1()
                                 .border_color(status_color.opacity(0.4))
                                 .bg(status_color.opacity(0.14))
-                                .child(
-                                    div()
-                                        .size(px(6.0))
-                                        .rounded_full()
-                                        .flex_shrink_0()
-                                        .bg(status_color),
-                                )
+                                .child(pulse_dot(
+                                    status_color,
+                                    px(6.0),
+                                    format::is_active(&item.status) && !self.reduce_motion,
+                                    SharedString::from(format!("row-dot-pill-{}", item.id)),
+                                ))
                                 .child(
                                     div()
                                         .text_xs()
@@ -2415,7 +2743,12 @@ impl PdmApp {
                         )
                     })
                     .when(self.show_details, |this| {
-                        this.child(div().size(px(8.0)).rounded_full().bg(status_color))
+                        this.child(pulse_dot(
+                            status_color,
+                            px(8.0),
+                            format::is_active(&item.status) && !self.reduce_motion,
+                            SharedString::from(format!("row-dot-{}", item.id)),
+                        ))
                     }),
             )
             .child(
@@ -2425,7 +2758,21 @@ impl PdmApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(progress_bar(palette, fraction, bar_color, px(6.0)))
+                    .child(
+                        // No byte total yet (connecting): sweep instead of
+                        // showing a dead 0% bar.
+                        if format::is_active(&item.status) && item.total_bytes.unwrap_or(0) <= 0 {
+                            indeterminate_bar(
+                                palette,
+                                bar_color,
+                                px(6.0),
+                                !self.reduce_motion,
+                                SharedString::from(format!("row-indeterminate-{}", item.id)),
+                            )
+                        } else {
+                            progress_bar(palette, fraction, bar_color, px(6.0))
+                        },
+                    )
                     .child(
                         div()
                             .flex()
@@ -2515,13 +2862,22 @@ impl PdmApp {
             .map(format::format_speed)
             .unwrap_or_else(|| "unlimited".to_string());
         let selected = self.checked_count();
+        // Upcoming scheduled downloads: queued rows that carry a start time.
+        // The scheduler already gates admission on that time, so this is the
+        // at-a-glance view of what will start later.
+        let scheduled = self
+            .downloads
+            .iter()
+            .filter(|item| item.scheduled_at.is_some() && (item.queued || item.status == "queued"))
+            .count();
         let left = format!(
-            "{} active · {} · queue {} pending / {} running (max {}) · limit {}",
+            "{} active · {} · queue {} pending / {} running (max {}) · {} scheduled · limit {}",
             active,
             format::format_speed(total_speed),
             self.queue.pending,
             self.queue.active,
             self.queue.max_concurrent,
+            scheduled,
             limit
         );
         div()
@@ -3113,7 +3469,19 @@ impl PdmApp {
                     this.request_remove(cx);
                 })),
         );
-        panel.child(actions).into_any_element()
+        panel
+            .child(actions)
+            .with_animation(
+                "details-panel-enter",
+                Animation::new(motion::duration(motion::SLOW_MS, self.reduce_motion))
+                    .with_easing(motion::ease_out_cubic),
+                |this: Div, delta| {
+                    this.opacity(delta)
+                        .relative()
+                        .left(px((1.0 - delta) * 12.0))
+                },
+            )
+            .into_any_element()
     }
 
     fn dialog_shell(
@@ -3199,8 +3567,8 @@ impl PdmApp {
                     .child(content)
                     .with_animation(
                         "dialog-card-enter",
-                        Animation::new(Duration::from_millis(160))
-                            .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                        Animation::new(motion::duration(motion::SLOW_MS, self.reduce_motion))
+                            .with_easing(motion::ease_out_cubic),
                         |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * -8.0)),
                     ),
             )
@@ -3511,6 +3879,58 @@ impl PdmApp {
                 ),
             )
             .child({
+                // Profile picker: an explicit choice wins over host matching.
+                let book = crate::profiles::ProfileBook::parse(&self.settings.download_profiles)
+                    .unwrap_or_default();
+                let mut row = div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child("Profile:"),
+                    );
+                let auto_active = self.add_profile.is_none();
+                row = row.child(
+                    Button::new("profile-auto")
+                        .rounded(px(6.0))
+                        .xsmall()
+                        .compact()
+                        .when(auto_active, |b| b.secondary())
+                        .when(!auto_active, |b| b.ghost())
+                        .label("Auto")
+                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                            this.add_profile = None;
+                            cx.notify();
+                        })),
+                );
+                for (index, profile) in book.profiles.iter().enumerate() {
+                    if profile.name.trim().is_empty() {
+                        continue;
+                    }
+                    let name = profile.name.clone();
+                    let active = self.add_profile.as_deref() == Some(name.as_str());
+                    row = row.child(
+                        Button::new(SharedString::from(format!("profile-pick-{index}")))
+                            .rounded(px(6.0))
+                            .xsmall()
+                            .compact()
+                            .when(active, |b| b.secondary())
+                            .when(!active, |b| b.ghost())
+                            .label(name.clone())
+                            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                this.add_profile = Some(name.clone());
+                                cx.notify();
+                            })),
+                    );
+                }
+                row
+            })
+            .child({
                 let mut presets_row = div()
                     .flex()
                     .flex_row()
@@ -3720,6 +4140,273 @@ impl PdmApp {
         )
     }
 
+    fn render_batch_dialog(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let summary = crate::batch::summarize(&self.batch_entries);
+        let selected_count =
+            crate::batch::selected_urls(&self.batch_entries, &self.batch_selected).len();
+        let busy = self.batch_busy;
+        let add_label = match self.batch_progress {
+            Some((done, total)) => format!("Adding {done} of {total}"),
+            None => format!(
+                "Add {selected_count} download{}",
+                if selected_count == 1 { "" } else { "s" }
+            ),
+        };
+
+        let toolbar = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("batch-paste")
+                    .rounded(px(6.0))
+                    .secondary()
+                    .small()
+                    .icon(AssetIcon::Copy)
+                    .label("Paste links")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        match cx.read_from_clipboard().and_then(|item| item.text()) {
+                            Some(text) => this.load_batch_text(&text),
+                            None => this.push_notice(NoticeKind::Info, "The clipboard is empty"),
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("batch-file")
+                    .rounded(px(6.0))
+                    .secondary()
+                    .small()
+                    .icon(AssetIcon::FileText)
+                    .label("Import TXT/CSV")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.send(Command::PickBatchFile);
+                        cx.notify();
+                    })),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::new("batch-clear")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .small()
+                    .label("Clear list")
+                    .disabled(self.batch_entries.is_empty() || busy)
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.batch_entries.clear();
+                        this.batch_selected.clear();
+                        this.batch_progress = None;
+                        cx.notify();
+                    })),
+            );
+
+        let mut list = div()
+            .id("batch-list")
+            .flex()
+            .flex_col()
+            .max_h(px(260.0))
+            .overflow_y_scroll()
+            .rounded_md()
+            .border_1()
+            .border_color(palette.border)
+            .bg(palette.surface);
+        if self.batch_entries.is_empty() {
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .p_6()
+                    .child(text_element(
+                        "No links yet",
+                        palette.text,
+                        px(13.0),
+                        FontWeight::SEMIBOLD,
+                    ))
+                    .child(text_element(
+                        "Paste a list, or import a .txt/.csv file. Each line can be a URL or a CSV row with a url column.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    )),
+            );
+        } else {
+            for (index, entry) in self.batch_entries.iter().enumerate() {
+                let selectable = entry.is_selectable();
+                let checked = self.batch_selected.contains(&index);
+                let (note, note_color) = match (entry.issue, entry.duplicate) {
+                    (Some(issue), _) => (issue.label().to_string(), palette.danger),
+                    (None, true) => ("Duplicate".to_string(), palette.warning),
+                    (None, false) => (String::new(), palette.faint),
+                };
+                let shown = if entry.issue.is_some() {
+                    entry.source.clone()
+                } else {
+                    entry.url.clone()
+                };
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("batch-row-{index}")))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py(px(3.0))
+                        .when(selectable, |this| {
+                            this.cursor_pointer().hover(|style| style.bg(palette.hover))
+                        })
+                        .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                            if !selectable {
+                                return;
+                            }
+                            if let Some(position) =
+                                this.batch_selected.iter().position(|value| *value == index)
+                            {
+                                this.batch_selected.remove(position);
+                            } else {
+                                this.batch_selected.push(index);
+                            }
+                            cx.notify();
+                        }))
+                        .child(checkbox_visual(palette, checked))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_family("Space Mono")
+                                .text_xs()
+                                .text_color(if selectable {
+                                    palette.text
+                                } else {
+                                    palette.faint
+                                })
+                                .child(shown),
+                        )
+                        .when(!note.is_empty(), |this| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(note_color)
+                                    .child(note),
+                            )
+                        }),
+                );
+            }
+        }
+
+        let dir_row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.batch_dir.clone()).h(px(32.0))),
+            )
+            .child(
+                Button::new("batch-browse")
+                    .rounded(px(6.0))
+                    .secondary()
+                    .small()
+                    .icon(AssetIcon::FolderOpen)
+                    .label("Browse…")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.send(Command::PickDirectory {
+                            target: PickTarget::BatchDirectory,
+                            default: Some(input_value(&this.batch_dir, cx)),
+                        });
+                    })),
+            );
+
+        let footer = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .px_5()
+            .py_3()
+            .border_t_1()
+            .border_color(palette.border)
+            .child(text_element(
+                if self.batch_entries.is_empty() {
+                    "Nothing to add yet".to_string()
+                } else {
+                    format!("{} · {selected_count} selected", summary.describe())
+                },
+                palette.faint,
+                px(12.0),
+                FontWeight::NORMAL,
+            ))
+            .child(div().flex_1())
+            .child(
+                Button::new("batch-cancel")
+                    .rounded(px(6.0))
+                    .secondary()
+                    .small()
+                    .label("Cancel")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.show_batch = false;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("batch-add")
+                    .rounded(px(6.0))
+                    .primary()
+                    .small()
+                    .icon(AssetIcon::Download)
+                    .loading(busy)
+                    .disabled(busy || selected_count == 0)
+                    .label(add_label)
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.submit_batch(cx);
+                    })),
+            );
+
+        let body = div()
+            .flex()
+            .flex_col()
+            .max_h_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .px_5()
+                    .py_4()
+                    .child(toolbar)
+                    .child(self.form_field(
+                        palette,
+                        "Destination folder",
+                        Some("Leave empty to use the default folder from Settings"),
+                        dir_row.into_any_element(),
+                    ))
+                    .child(list),
+            )
+            .child(footer);
+
+        self.dialog_shell(
+            palette,
+            "Batch download",
+            "Paste or import many links, review them, then add the selected ones.",
+            px(760.0),
+            body.into_any_element(),
+            cx,
+        )
+    }
+
     fn render_settings_dialog(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let theme_choice = self.settings_theme.clone();
         // Segmented control with an unmistakable selected state: filled
@@ -3788,13 +4475,15 @@ impl PdmApp {
         let info = self.info.clone();
 
         // Left navigation: one entry per settings section.
-        let sections: [(&str, &str); 8] = [
+        let sections: [(&str, &str); 10] = [
             ("general", "General"),
             ("downloads", "Downloads"),
             ("window", "Window & Tray"),
             ("appearance", "Appearance"),
             ("browser", "Browser"),
             ("notifications", "Notifications"),
+            ("profiles", "Profiles"),
+            ("rules", "Rules"),
             ("advanced", "Advanced"),
             ("about", "About"),
         ];
@@ -3951,6 +4640,14 @@ impl PdmApp {
                         palette.faint,
                         px(12.0),
                         FontWeight::NORMAL,
+                    ))
+                    .child(self.form_field(
+                        palette,
+                        "Bandwidth by time",
+                        Some("Comma separated HH:MM-HH:MM=KB/s. 0 = unlimited. Example: 22:00-06:00=2048, 09:00-18:00=512"),
+                        Input::new(&self.set_bandwidth.clone())
+                            .h(px(32.0))
+                            .into_any_element(),
                     ))
                     .child(
                         div()
@@ -4135,6 +4832,40 @@ impl PdmApp {
                                 .child(theme_segment("Light", "light", cx, self))
                                 .child(theme_segment("Dark", "dark", cx, self)),
                         ),
+                    )
+                    .child(Self::section_label(palette, "MOTION"))
+                    .child(
+                        div()
+                            .id("set-motion-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_reduce_motion = !this.settings_reduce_motion;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Reduce motion",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "Turns off panel, dialog, notice and loading animations. Download progress is unaffected.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_reduce_motion)),
                     );
             }
             "browser" => {
@@ -4151,34 +4882,92 @@ impl PdmApp {
                         px(12.0),
                         FontWeight::NORMAL,
                     ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
+                    .child(Self::section_label(palette, "DETECTED BROWSERS"))
+                    .child(if self.browser_statuses.is_empty() {
+                        text_element(
+                            "Open Settings again to scan for installed browsers.",
+                            palette.faint,
+                            px(12.0),
+                            FontWeight::NORMAL,
+                        )
+                    } else {
+                        let mut rows = div().flex().flex_col();
+                        for status in &self.browser_statuses {
+                            let color = if !status.installed {
+                                palette.faint
+                            } else if status.registered {
+                                palette.success
+                            } else {
+                                palette.warning
+                            };
+                            rows = rows.child(
                                 div()
-                                    .size(px(8.0))
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .bg(if self.browser_host_registered {
-                                        palette.success
-                                    } else {
-                                        palette.danger
-                                    }),
-                            )
-                            .child(mono_element(
-                                if self.browser_host_registered {
-                                    "Native host registered"
-                                } else {
-                                    "Native host not registered"
-                                },
-                                palette.text,
+                                    .id(SharedString::from(format!("browser-row-{}", status.label)))
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .h(px(26.0))
+                                    .child(
+                                        div()
+                                            .size(px(8.0))
+                                            .rounded_full()
+                                            .flex_shrink_0()
+                                            .bg(color),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(132.0))
+                                            .flex_shrink_0()
+                                            .truncate()
+                                            .text_sm()
+                                            .text_color(if status.installed {
+                                                palette.text
+                                            } else {
+                                                palette.faint
+                                            })
+                                            .child(status.label),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(104.0))
+                                            .flex_shrink_0()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(color)
+                                            .child(status.state_label()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_family("Space Mono")
+                                            .text_xs()
+                                            .text_color(palette.faint)
+                                            .child(status.location.clone()),
+                                    ),
+                            );
+                        }
+                        rows.into_any_element()
+                    })
+                    .when(
+                        self.browser_statuses.iter().any(|status| status.needs_repair()),
+                        |this| {
+                            this.child(text_element(
+                                "A browser is installed but its host registration is missing or points at an older PDM build. Click Repair integration, then reload the extension in that browser.",
+                                palette.warning,
                                 px(12.0),
                                 FontWeight::MEDIUM,
-                            )),
+                            ))
+                        },
                     )
+                    .child(text_element(
+                        "PDM scans for Chrome, Edge, Firefox, Brave and Chromium at startup and repairs an outdated host registration automatically. It only writes per-user configuration: registry values for the Chromium browsers and Firefox, or a manifest in each browser's native-messaging folder on Linux and macOS. It never edits browser files or security settings. Flatpak and Snap browsers keep separate profile sandboxes; install the extension inside that sandbox instead.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ))
                     .child(
                         div().child(
                             Button::new("set-native-host")
@@ -4186,7 +4975,7 @@ impl PdmApp {
                                 .secondary()
                                 .small()
                                 .icon(AssetIcon::Puzzle)
-                                .label("Install extension + host")
+                                .label("Install / repair integration")
                                 .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                                     if let Some(dir) =
                                         crate::services::native_host::extension_dir()
@@ -4325,6 +5114,548 @@ impl PdmApp {
                             ),
                     );
             }
+            "rules" => {
+                content = content
+                    .child(Self::section_label(palette, "DOWNLOAD RULES"))
+                    .child(text_element(
+                        "Rules run when a download is added. The first matching rule sets the folder, file name or category. A rule never overwrites a file and never leaves the download folder unless it gives an absolute path.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ));
+                if let Some(error) = &self.rule_error {
+                    content = content.child(text_element(
+                        error.clone(),
+                        palette.danger,
+                        px(12.0),
+                        FontWeight::MEDIUM,
+                    ));
+                }
+
+                // Preview against the selected download, before saving.
+                if let Some(item) = self.focused_download() {
+                    let set = crate::rules::RuleSet {
+                        rules: self.rule_draft.clone(),
+                    };
+                    let url = item.final_url.as_deref().unwrap_or(&item.url);
+                    let line = match set.first_match(url, &item.file_name) {
+                        Some(outcome) if !outcome.description.is_empty() => format!(
+                            "Preview for {}: rule {} → {}",
+                            item.file_name,
+                            outcome.index + 1,
+                            outcome.description
+                        ),
+                        Some(outcome) => format!(
+                            "Preview for {}: rule {} matches but changes nothing",
+                            item.file_name,
+                            outcome.index + 1
+                        ),
+                        None => format!("Preview for {}: no rule matches", item.file_name),
+                    };
+                    content = content.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(palette.border)
+                            .bg(palette.surface)
+                            .font_family("Space Mono")
+                            .text_xs()
+                            .text_color(palette.faint)
+                            .child(line),
+                    );
+                }
+
+                // Existing rules, in priority order.
+                let mut rows = div().flex().flex_col().gap_1();
+                if self.rule_draft.is_empty() {
+                    rows = rows.child(text_element(
+                        "No rules yet.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ));
+                }
+                for (index, rule) in self.rule_draft.iter().enumerate() {
+                    let enabled = rule.enabled;
+                    let summary = rule.action_summary();
+                    let action = if summary.is_empty() {
+                        "no action".to_string()
+                    } else {
+                        summary
+                    };
+                    rows = rows.child(
+                        div()
+                            .id(SharedString::from(format!("rule-{index}")))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .py(px(3.0))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("rule-toggle-{index}")))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                        if let Some(rule) = this.rule_draft.get_mut(index) {
+                                            rule.enabled = !rule.enabled;
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(checkbox_visual(palette, enabled)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(24.0))
+                                    .flex_shrink_0()
+                                    .font_family("Space Mono")
+                                    .text_xs()
+                                    .text_color(palette.faint)
+                                    .child(format!("#{}", index + 1)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(86.0))
+                                    .flex_shrink_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(palette.text)
+                                    .child(rule.field.label()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(150.0))
+                                    .flex_shrink_0()
+                                    .truncate()
+                                    .font_family("Space Mono")
+                                    .text_xs()
+                                    .text_color(palette.text)
+                                    .child(rule.pattern.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(palette.faint)
+                                    .child(action),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("rule-up-{index}")))
+                                    .rounded(px(4.0))
+                                    .ghost()
+                                    .xsmall()
+                                    .compact()
+                                    .label("↑")
+                                    .disabled(index == 0)
+                                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                        if index > 0 && index < this.rule_draft.len() {
+                                            this.rule_draft.swap(index, index - 1);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("rule-down-{index}")))
+                                    .rounded(px(4.0))
+                                    .ghost()
+                                    .xsmall()
+                                    .compact()
+                                    .label("↓")
+                                    .disabled(index + 1 >= self.rule_draft.len())
+                                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                        if index + 1 < this.rule_draft.len() {
+                                            this.rule_draft.swap(index, index + 1);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("rule-del-{index}")))
+                                    .rounded(px(4.0))
+                                    .ghost()
+                                    .xsmall()
+                                    .compact()
+                                    .icon(AssetIcon::Trash)
+                                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                        if index < this.rule_draft.len() {
+                                            this.rule_draft.remove(index);
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                }
+                content = content
+                    .child(rows)
+                    .child(Self::section_label(palette, "ADD A RULE"));
+
+                let mut fields_row = div().flex().flex_row().gap_1();
+                for field in crate::rules::RuleField::ALL {
+                    let active = self.rule_field == field;
+                    fields_row = fields_row.child(
+                        Button::new(SharedString::from(format!("rule-field-{}", field.key())))
+                            .rounded(px(6.0))
+                            .xsmall()
+                            .when(active, |button| button.secondary())
+                            .when(!active, |button| button.ghost())
+                            .label(field.label())
+                            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                this.rule_field = field;
+                                cx.notify();
+                            })),
+                    );
+                }
+                content = content
+                    .child(fields_row)
+                    .child(
+                        self.form_field(
+                            palette,
+                            "Pattern",
+                            Some("Domain, extension without the dot, URL text, or file-name text"),
+                            Input::new(&self.rule_pattern.clone())
+                                .h(px(32.0))
+                                .into_any_element(),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Folder (optional)",
+                                        Some(
+                                            "Absolute path, or a subfolder of the download folder",
+                                        ),
+                                        Input::new(&self.rule_folder.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Rename (optional)",
+                                        Some("{name}, {ext}, {domain}, {date}"),
+                                        Input::new(&self.rule_rename.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .items_end()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Category (optional)",
+                                        Some("Must match an existing category name"),
+                                        Input::new(&self.rule_category.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                Button::new("rule-add")
+                                    .rounded(px(6.0))
+                                    .primary()
+                                    .small()
+                                    .icon(AssetIcon::Plus)
+                                    .label("Add rule")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        let pattern =
+                                            input_value(&this.rule_pattern, cx).trim().to_string();
+                                        if pattern.is_empty() {
+                                            this.rule_error =
+                                                Some("A rule needs a pattern".to_string());
+                                            cx.notify();
+                                            return;
+                                        }
+                                        let folder =
+                                            input_value(&this.rule_folder, cx).trim().to_string();
+                                        if folder.contains("..") {
+                                            this.rule_error =
+                                                Some("A folder cannot contain '..'".to_string());
+                                            cx.notify();
+                                            return;
+                                        }
+                                        this.rule_draft.push(crate::rules::Rule {
+                                            enabled: true,
+                                            field: this.rule_field,
+                                            pattern,
+                                            folder,
+                                            rename: input_value(&this.rule_rename, cx)
+                                                .trim()
+                                                .to_string(),
+                                            category: input_value(&this.rule_category, cx)
+                                                .trim()
+                                                .to_string(),
+                                        });
+                                        this.rule_error = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+
+                // Recent automatic actions, newest first.
+                let activity = crate::services::paths::AppPaths::resolve()
+                    .ok()
+                    .and_then(|paths| {
+                        paths
+                            .database
+                            .parent()
+                            .map(|dir| crate::rules::recent_activity(dir, 8))
+                    })
+                    .unwrap_or_default();
+                if !activity.is_empty() {
+                    content =
+                        content.child(Self::section_label(palette, "RECENT AUTOMATIC ACTIONS"));
+                    for entry in activity {
+                        let when = entry.at.get(..16).unwrap_or(&entry.at).to_string();
+                        content = content.child(
+                            div()
+                                .font_family("Space Mono")
+                                .text_xs()
+                                .text_color(palette.faint)
+                                .child(format!(
+                                    "{} · rule {} · {} · {}",
+                                    when, entry.rule, entry.file_name, entry.action
+                                )),
+                        );
+                    }
+                }
+            }
+            "profiles" => {
+                content = content
+                    .child(Self::section_label(palette, "DOWNLOAD PROFILES"))
+                    .child(text_element(
+                        "A profile supplies connections, a speed limit, a folder and a category. The first profile whose hosts match a link wins. Values you type in the add dialog still override it.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ));
+                if let Some(error) = &self.profile_error {
+                    content = content.child(text_element(
+                        error.clone(),
+                        palette.danger,
+                        px(12.0),
+                        FontWeight::MEDIUM,
+                    ));
+                }
+                let mut rows = div().flex().flex_col().gap_1();
+                if self.profile_draft.is_empty() {
+                    rows = rows.child(text_element(
+                        "No profiles yet.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ));
+                }
+                for (index, profile) in self.profile_draft.iter().enumerate() {
+                    rows = rows.child(
+                        div()
+                            .id(SharedString::from(format!("profile-{index}")))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .py(px(3.0))
+                            .child(
+                                div()
+                                    .w(px(150.0))
+                                    .flex_shrink_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(palette.text)
+                                    .child(profile.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(palette.faint)
+                                    .child(profile.summary()),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("profile-del-{index}")))
+                                    .rounded(px(4.0))
+                                    .ghost()
+                                    .xsmall()
+                                    .compact()
+                                    .icon(AssetIcon::Trash)
+                                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                        if index < this.profile_draft.len() {
+                                            this.profile_draft.remove(index);
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                }
+                content = content
+                    .child(rows)
+                    .child(Self::section_label(palette, "ADD A PROFILE"));
+                content = content
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Name",
+                                        None,
+                                        Input::new(&self.profile_name.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Hosts",
+                                        Some("Comma separated. Empty matches every host."),
+                                        Input::new(&self.profile_hosts.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Connections",
+                                        None,
+                                        Input::new(&self.profile_connections.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Speed limit",
+                                        Some("KB/s. Empty = none."),
+                                        Input::new(&self.profile_speed.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Folder",
+                                        Some("Absolute path. Empty = default."),
+                                        Input::new(&self.profile_dir.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .items_end()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    self.form_field(
+                                        palette,
+                                        "Category",
+                                        Some("Must match an existing category name"),
+                                        Input::new(&self.profile_category.clone())
+                                            .h(px(32.0))
+                                            .into_any_element(),
+                                    ),
+                                ),
+                            )
+                            .child(
+                                Button::new("profile-add")
+                                    .rounded(px(6.0))
+                                    .primary()
+                                    .small()
+                                    .icon(AssetIcon::Plus)
+                                    .label("Add profile")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        let name =
+                                            input_value(&this.profile_name, cx).trim().to_string();
+                                        if name.is_empty() {
+                                            this.profile_error =
+                                                Some("A profile needs a name".to_string());
+                                            cx.notify();
+                                            return;
+                                        }
+                                        let directory =
+                                            input_value(&this.profile_dir, cx).trim().to_string();
+                                        if !directory.is_empty()
+                                            && !std::path::Path::new(&directory).is_absolute()
+                                        {
+                                            this.profile_error = Some(
+                                                "The folder must be an absolute path".to_string(),
+                                            );
+                                            cx.notify();
+                                            return;
+                                        }
+                                        this.profile_draft.push(crate::profiles::Profile {
+                                            name,
+                                            hosts: input_value(&this.profile_hosts, cx)
+                                                .trim()
+                                                .to_string(),
+                                            connections: input_value(&this.profile_connections, cx)
+                                                .trim()
+                                                .parse::<u32>()
+                                                .ok()
+                                                .map(|value| value.clamp(1, 64)),
+                                            speed_limit: input_value(&this.profile_speed, cx)
+                                                .trim()
+                                                .parse::<u64>()
+                                                .ok()
+                                                .filter(|value| *value > 0)
+                                                .map(|kb| kb.saturating_mul(1024)),
+                                            directory,
+                                            category: input_value(&this.profile_category, cx)
+                                                .trim()
+                                                .to_string(),
+                                        });
+                                        this.profile_error = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+            }
             "advanced" => {
                 content = content
                     .child(Self::section_label(palette, "NETWORK"))
@@ -4346,6 +5677,50 @@ impl PdmApp {
                                 px(12.0),
                                 FontWeight::NORMAL,
                             )),
+                    );
+                content = content
+                    .child(Self::section_label(palette, "RELIABILITY"))
+                    .child(
+                        div()
+                            .id("auto-retry-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_auto_retry = !this.settings_auto_retry;
+                                cx.notify();
+                            }))
+                            .child(checkbox_visual(palette, self.settings_auto_retry))
+                            .child(text_element(
+                                "Retry failed downloads automatically",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::MEDIUM,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .child(div().flex_1().min_w_0().child(self.form_field(
+                                palette,
+                                "Tries per download",
+                                Some("1 to 10. The wait grows after each try."),
+                                Input::new(&self.set_retry_attempts.clone())
+                                    .h(px(32.0))
+                                    .into_any_element(),
+                            )))
+                            .child(div().flex_1().min_w_0().child(self.form_field(
+                                palette,
+                                "Stall timeout (seconds)",
+                                Some("Restart a transfer that moves no bytes. 0 turns this off."),
+                                Input::new(&self.set_stall_secs.clone())
+                                    .h(px(32.0))
+                                    .into_any_element(),
+                            ))),
                     );
                 if let Some(info) = &info {
                     content = content
@@ -4728,13 +6103,35 @@ impl PdmApp {
                                         FontWeight::MEDIUM,
                                     ))
                                     .child(text_element(
-                                        "When you copy a download link, the add dialog opens prefilled.",
+                                        "When you copy a download link, PDM shows a quiet notice. Ctrl+N opens it prefilled. Nothing leaves your machine.",
                                         palette.faint,
                                         px(12.0),
                                         FontWeight::NORMAL,
                                     )),
                             )
                             .child(checkbox_visual(palette, self.settings_clipboard)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .child(div().flex_1().min_w_0().child(self.form_field(
+                                palette,
+                                "Offer links only from these hosts",
+                                Some("Comma separated. Empty offers any host."),
+                                Input::new(&self.set_clipboard_hosts.clone())
+                                    .h(px(32.0))
+                                    .into_any_element(),
+                            )))
+                            .child(div().flex_1().min_w_0().child(self.form_field(
+                                palette,
+                                "Offer only these file extensions",
+                                Some("Comma separated, e.g. zip, mkv, iso. Empty accepts any."),
+                                Input::new(&self.set_clipboard_ext.clone())
+                                    .h(px(32.0))
+                                    .into_any_element(),
+                            ))),
                     );
             }
         }
@@ -5181,8 +6578,8 @@ impl PdmApp {
                     // positioned, so no offset animation here.
                     .with_animation(
                         "context-menu-enter",
-                        Animation::new(Duration::from_millis(120))
-                            .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                        Animation::new(motion::duration(motion::FAST_MS, self.reduce_motion))
+                            .with_easing(motion::ease_out_cubic),
                         |this, delta| this.opacity(delta),
                     ),
             )
@@ -5246,8 +6643,8 @@ impl PdmApp {
                     )
                     .with_animation(
                         SharedString::from(format!("notice-enter-{index}")),
-                        Animation::new(Duration::from_millis(180))
-                            .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                        Animation::new(motion::duration(motion::BASE_MS, self.reduce_motion))
+                            .with_easing(motion::ease_out_cubic),
                         |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * 10.0)),
                     ),
             );

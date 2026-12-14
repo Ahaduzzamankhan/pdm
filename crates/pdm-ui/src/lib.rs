@@ -5,6 +5,7 @@ pub mod assets;
 pub mod button;
 pub mod icon;
 pub mod input;
+pub mod motion;
 pub mod theme;
 
 pub use assets::EmbeddedAssets;

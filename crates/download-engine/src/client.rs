@@ -39,7 +39,10 @@ impl Default for HttpClientConfig {
         Self {
             user_agent: "PDM/0.1 (Windows 10.0; Win64; x64)".to_string(),
             connect_timeout: Duration::from_secs(15),
-            read_timeout: Duration::from_secs(30),
+            // A server may legitimately pause between body chunks (large
+            // ranges, overloaded CDN edge). 30 s cut healthy transfers; a
+            // truly dead socket is still caught by the 30 s TCP keep-alive.
+            read_timeout: Duration::from_secs(120),
             pool_max_idle_per_host: 64,
             pool_idle_timeout: Duration::from_secs(90),
             tcp_keepalive: Duration::from_secs(30),

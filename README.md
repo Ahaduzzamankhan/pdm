@@ -22,12 +22,14 @@ or directly from
 - **Linux:** `pdm-*-linux-x86_64.deb` package (or the bare binary)
 - **macOS:** `pdm-*-macos-aarch64.dmg` (Apple silicon) / `pdm-*-macos-x86_64.dmg` (Intel)
 
-> ⚠️ **First-launch warning:** PDM builds are currently unsigned, so Windows
-> SmartScreen may say *"Windows protected your PC"* — click
-> **More info → Run anyway**. On macOS, **right-click the app → Open**
-> (or use *System Settings → Privacy & Security → Open Anyway*).
-> Only download PDM from the links above, and verify files against the
-> `checksums.txt` in each release if you like.
+> ⚠️ **First-launch notes:** Windows release files from the official
+> workflow are Authenticode signed and verified when the release signing
+> certificate is configured; each release carries `signing-status.json` and
+> `checksums.txt` so you can check. A signature proves the publisher and
+> that the file was not changed after signing — it does not remove every
+> SmartScreen warning. Development builds are marked `-unsigned`.
+> On macOS the app is not notarized yet: **right-click the app → Open**
+> (or *System Settings → Privacy & Security → Open Anyway*).
 
 ## Support the project
 
@@ -54,6 +56,9 @@ Rocket and cards accepted.
 - **Resume & recovery** — quit or restart mid-download and your place is
   kept: partial files stay on disk and interrupted downloads resume where
   they left off.
+- **Batch downloads** — paste a list, import a `.txt`/`.csv` file, review the
+  parsed links with duplicates and invalid entries marked, then add the ones
+  you pick. Probes run three at a time, so a large list never floods a server.
 - **Browser extension** — capture downloads from Chrome/Edge/Firefox straight
   into PDM (see below).
 - **Automatic updates** — PDM checks for new releases on startup and only
@@ -140,6 +145,7 @@ release API to check for updates.
 
 ---
 
-*For building from source and contributing, see [CONTRIBUTING.md](CONTRIBUTING.md).*
+*For contributing, see [CONTRIBUTING.md](CONTRIBUTING.md). All builds, tests
+and releases run in CI — see [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md).*
 
 MIT License.

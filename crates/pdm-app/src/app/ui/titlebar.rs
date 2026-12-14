@@ -412,6 +412,18 @@ impl PdmApp {
                 ),
             )
             .child(
+                Button::new("tb-batch")
+                    .rounded(px(6.0))
+                    .secondary()
+                    .small()
+                    .icon(AssetIcon::ListChecks)
+                    .label("Batch")
+                    .tooltip("Add many links")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_batch(window, cx);
+                    })),
+            )
+            .child(
                 Button::new("act-refresh")
                     .rounded(px(6.0))
                     .ghost()

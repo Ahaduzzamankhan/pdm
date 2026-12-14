@@ -73,9 +73,11 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
 ### 1.2 Current status
 
 - Release line: **0.2.x** (workspace version in root `Cargo.toml`).
-- Builds are **unsigned** (no code-signing/notarization certificates
-  configured) — SmartScreen/Gatekeeper first-launch warnings are
-  expected and documented on the website.
+- Windows artifacts are **Authenticode signed** by `release.yml` when the
+  signing certificate secrets are configured (§11.4); the CI script signs
+  and verifies with SHA-256 file and timestamp digests. macOS is still
+  unsigned/notarized-less. Development builds are explicitly `-unsigned`.
+  The website documents first-launch warnings honestly.
 - Windows ships with an **Inno Setup** installer; a custom GPUI
   installer exists in-tree but is **not shipped**.
 - Windows has a native system-tray implementation; macOS/Linux tray is
@@ -175,8 +177,9 @@ without explicit owner direction.
   `PDM_UPDATE_PUBKEY_HEX`). Never weaken this.
 - Updates never auto-install; the user confirms, then the verified
   setup asset (name ends in `-setup.exe` on Windows) is staged and run.
-- Builds are **unsigned** until the owner configures real certificates.
-  Never claim signing/notarization capabilities that aren't configured.
+- Windows signing is part of `release.yml` (§11.4). Never claim a build is
+  signed unless `signing-status.json` in its assets says `"signed": true`,
+  and never claim signing removes SmartScreen warnings.
 
 ### 2.8 Subprocess hygiene
 
@@ -329,8 +332,16 @@ report `DownloadSnapshot`s.
   `pdm-native-host` binary (stdio length-prefixed JSON, Chrome native
   messaging format) writing atomic JSON into the inbox folder.
 - The app **auto-extracts the bundled extension** and auto-registers
-  the native host on first run (Windows registry keys; JSON manifests
-  on Linux/macOS), repairing stale origins left by older installs.
+  the native host on first run (Windows registry keys for
+  Chrome/Edge/Brave/Chromium plus Firefox; JSON manifests on
+  Linux/macOS), repairing stale origins left by older installs.
+- `services/browsers.rs` detects installed Chrome, Edge, Firefox, Brave
+  and Chromium from program paths, reports per-browser state in
+  Settings → Browser, and repairs a registration whose manifest points
+  at a previous install path (e.g. after an update). It writes only
+  per-user configuration and never touches browser files or settings.
+  Flatpak/Snap browsers keep separate profile sandboxes; install the
+  extension inside the sandbox instead (documented in Settings).
 
 ### 3.9 Distribution
 
@@ -400,11 +411,17 @@ Module map (`src/`):
 | `app/ui/sidebar.rs` | Library/category sidebar, list header (title, selection pill, sort chips on the title row, column captions, select-all) |
 | `models.rs` | DTOs + `AppSettings` (see §9): `DownloadDto`, `SegmentDto`, `ProbeDto`, `VideoProbeDto`, `CategoryDto`, `QueueInfo`, `HistoryDto`, `AppInfo`; settings `entries()`/`apply()`/`normalize()` |
 | `format.rs` | Byte/speed/ETA/date formatting, `progress_of`, `progress_label`, `is_active`/`can_resume`, `status_label` |
+| `media.rs` | URL media classification: plain file, HLS (`.m3u8`), DASH (`.mpd`), known video-site page, or torrent. Decides whether a link uses the yt-dlp pipeline. Pure logic with unit tests |
+| `profiles.rs` | Download profiles: named connection/speed/folder/category presets matched by host (JSON in one settings key). Pure logic with unit tests |
+| `rules.rs` | Download rules: ordered matchers (domain, extension, URL text, file name) that set folder, name template and category at add time, plus a bounded JSONL activity log. Pure logic with unit tests |
+| `batch.rs` | Batch URL intake: parses pasted text, `.txt` lists and CSV rows into candidate URLs, flags invalid entries and duplicates, summarizes, and returns the selected URLs. Pure logic with unit tests; no network, no UI, no DB |
 | `error.rs` | `AppError` (thiserror) shared by app crates |
 | `services/mod.rs` | Service thread: `Command`/`UiEvent` enums, run loop, command dispatcher, browser-inbox watcher, CLI command watcher, scheduled pause/resume, update-check scheduling |
 | `services/session.rs` | `AppSession`: owns engine + DB pool; `list_dtos`, `settings_snapshot`, `save_settings`, `queue_info`, `apply_engine_event`, `emit_queue`, backup export/import, `live_forget`, `now_iso` |
 | `services/queue_service.rs` | Queue operations on the session: `create`, `pump`, `pause`, `resume`, `cancel`, `remove`, `move_to_top`, `suggested_mirrors`, `resolve_file`, `download_video`/`run_video_download` (yt-dlp subprocess management), fragment cleanup |
 | `services/native_host.rs` | Native-host registration (registry/JSON manifests per OS), extension extraction, origin repair, pid file + `gui_running`, inbox dir, capture-failure records |
+| `services/reliability.rs` | Automatic recovery watchdog: retries failed downloads with exponential backoff (`RetryPolicy`, unit-tested) and restarts transfers that move no bytes for `stall_timeout_secs`. Uses only the normal pause/resume paths; deletes nothing |
+| `services/browsers.rs` | Zero-configuration browser integration: detects Chrome/Edge/Firefox/Brave/Chromium from program paths, reports per-browser registration state to Settings, and repairs stale registrations at startup (e.g. after an update moved the binaries). Writes only per-user config; never browser files |
 | `services/ytdlp.rs` | yt-dlp + ffmpeg provisioning (download, extract, verify), `probe_video`, `quiet_command` (CREATE_NO_WINDOW) |
 | `services/tray.rs` | Windows-native tray controller (hidden message window, tooltip, balloons, menu) + non-Windows stub; close/hide/exit state atomics |
 | `services/system.rs` | Open/reveal files and folders per OS |
@@ -652,6 +669,11 @@ size+etag match before trusting `.part` bytes.
 `CAPTURE_SOURCE_HEADER` marker (stripped before requests are sent by
 the queue service, so mirrors never see capture cookies).
 
+**Media routing:** `media::classify` marks HLS (`.m3u8`), DASH (`.mpd`) and
+known video-site pages. `queue_service::create_or_video` sends those to
+youtube-dl for every add path (dialog, browser capture, batch, clipboard);
+plain files stay on the HTTP engine. Torrents keep their own adapter.
+
 **Video download:** UI probe (`ProbeVideo`) → yt-dlp `--dump-json` →
 chosen preset format → `run_video_download` spawns yt-dlp with piped
 stdout/stderr, parses `[download] x% of …` lines into progress
@@ -711,6 +733,8 @@ Sent view → service over std mpsc. Highlights:
 | `Load` | `send_loaded` (downloads + settings + categories + queue + info) |
 | `Probe(url, seq)` / `ProbeVideo(url, seq)` | spawn + timeout (45s / bounded yt-dlp); result carries `seq` |
 | `Add(AddRequest)` | probe + insert + queue (see `queue_service::create`) |
+| `PickBatchFile` | native file picker for a `.txt`/`.csv` link list (≤8 MB); replies with `BatchFileText` |
+| `AddBatch { urls, directory }` | adds many URLs through the same `create` path, at most 3 probes in flight, then `BatchProgress`/`BatchFinished` and a `Loaded` refresh |
 | `Start/Pause/Cancel(ids)` | per-id engine ops via queue service |
 | `PauseAll` / `ResumeAll` | bulk ops used by tray + CLI |
 | `ShowStatus` | queue summary notice (tray) |
@@ -729,6 +753,8 @@ Sent view → service over std mpsc. Highlights:
 ### 6.3 UI events (`services::UiEvent`)
 
 `Loaded { downloads, settings, categories, queue, info }`, `Engine(_)`,
+`BatchFileText(Result<String, String>)`, `BatchProgress { done, total }`,
+`BatchFinished { added, failed, first_error }`,
 `Queue(QueueInfo)`, `ProbeResult(seq, Result<ProbeDto, String>)`,
 `VideoProbe(seq, Result<VideoProbeDto, String>)`,
 `AddResult(Result<DownloadDto, String>)`,
@@ -932,12 +958,21 @@ Persisted as plain-text key/values (`entries()`); booleans are `"1"`/`"0"`,
 | `max_total_connections` | u32 | `64` | socket budget across all downloads; clamped ≥ `max_connections` (≥2), ≤ workspace total cap |
 | `global_speed_limit` | u64 opt | `None` (empty) | bytes/sec; `0`/empty ⇒ unlimited |
 | `theme` | string | `"system"` | `system` \| `light` \| `dark` (anything else → system) |
+| `reduce_motion` | bool | `false` | collapse every non-essential transition to one frame; download progress is unaffected |
 | `start_queued_automatically` | bool | `true` | admit next queued download when a slot frees |
 | `notifications_enabled` | bool | `true` | in-app toasts (errors always shown) |
 | `auto_check_updates` | bool | `true` | daily-gated check shortly after startup |
 | `last_update_check` | RFC3339 opt | `None` | written by the checker |
 | `proxy` | string | `""` | `http://`/`https://`/`socks5://`/`socks5h://`; empty = direct. Changing needs an app restart to apply everywhere |
-| `clipboard_capture` | bool | `false` | copying a link opens Add prefilled |
+| `clipboard_capture` | bool | `false` | offer a copied link with a quiet notice; Ctrl+N opens it prefilled. The text never leaves the machine |
+| `clipboard_capture_hosts` | string | `""` | comma-separated hosts/suffixes a clipboard link may come from; empty = any. Matched by `detect::ClipboardRules` |
+| `clipboard_capture_extensions` | string | `""` | comma-separated extensions a clipboard link must end in; empty = any. Links without an extension are rejected while set |
+| `download_rules` | string | `""` | ordered download rules as JSON (`rules::RuleSet`). First enabled match sets folder, name and category at add time. Activity goes to `rules-activity.jsonl` in the data folder |
+| `download_profiles` | string | `""` | profiles as JSON (`profiles::ProfileBook`). First host match supplies connections, speed limit, folder and category; empty text gives one catch-all `Default` |
+| `auto_retry` | bool | `true` | retry failed downloads automatically through `services/reliability.rs` |
+| `retry_max_attempts` | u32 | `3` | tries per download, first try included (1–10). Waits double from 10 s, capped at 5 min |
+| `stall_timeout_secs` | u32 | `45` | restart a transfer that moves no bytes for this long. 0 disables stall recovery |
+| `bandwidth_schedule` | string | `""` | bandwidth windows `HH:MM-HH:MM=KB/s`, comma separated (`0` = unlimited). The service ticker applies the active window with `Engine::set_global_speed_limit` and restores `global_speed_limit` outside it. Parsed by `schedule::BandwidthSchedule` |
 | `completion_action` | string | `"none"` | `none` \| `open_folder` \| `open_file` \| `shutdown` |
 | `auto_extract` | bool | `false` | unzip archives after completion |
 | `scan_after_download` | bool | `false` | Windows Defender scan hook (Windows only) |
@@ -1043,12 +1078,27 @@ files, never delete history/settings/partials on upgrade or uninstall
 without explicit consent, refuse unsafe relative paths
 (`is_safe_relative_path`).
 
-### 11.4 Signing status
+### 11.4 Windows Authenticode signing
 
-Releases are **unsigned** (no certificates configured anywhere).
-Ed25519 update signing is code-complete but dormant until
-`PDM_UPDATE_SIGNING_KEY`/`PDM_UPDATE_PUBKEY_HEX` are set as repo
-variables. Adding real signing is a roadmap item (§17), not a drive-by.
+`.github/scripts/sign-windows.ps1`, called from the Windows legs of
+`release.yml`, imports the PFX from `WINDOWS_SIGNING_CERTIFICATE`
+(base64), signs `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe` and the
+Inno `-setup.exe` with `signtool sign /fd SHA256 /tr <ts> /td SHA256
+/sha1 <thumbprint>`, then verifies each file with `signtool verify /pa
+/v` and fails the job on any nonzero exit. The PFX lives only in
+`$RUNNER_TEMP` and is deleted in a `finally` block; the certificate is
+removed from the store afterwards. `signing-status.json` (asset) records
+the outcome and is what the release body and docs quote.
+
+Without a certificate: a tag release fails (signing is required unless
+`vars.REQUIRE_WINDOWS_SIGNING=false`); a manual dispatch renames the
+artifacts `…-unsigned` and publishes nothing. The publish job only runs
+when signing is available or the owner explicitly opted out, and it
+marks the release body UNSIGNED in that case.
+
+Ed25519 update-manifest signing is separate and still dormant until
+`PDM_UPDATE_SIGNING_KEY`/`PDM_UPDATE_PUBKEY_HEX` are configured.
+Full setup, secrets and release steps: `docs/BUILD_AND_RELEASE.md`.
 
 ---
 
@@ -1124,11 +1174,15 @@ before anything is queued.
 ### 14.1 Everyday commands
 
 ```bash
-cargo fmt --all    # formatting only (not a build) — allowed locally, before committing
+cargo fmt --all              # formatting only (not a build) — allowed locally
+bash tools/check-versions.sh  # reads manifests only — allowed locally
 # FORBIDDEN locally (§2.11): cargo build/check/test/clippy/run for GPUI
 # crates (pdm-app, pdm-ui, installer-ui) and everything Android
 # (Gradle, cargo-ndk, Android-target cargo). Push and poll CI instead:
-#   ci.yml · installer-ci.yml · android.yml · pages.yml
+#   ci.yml · installer-ci.yml · android.yml · pages.yml · release.yml
+#
+# Signing, packaging and publishing are release.yml only. Setup, secrets
+# and the trigger/retrieve steps: docs/BUILD_AND_RELEASE.md
 ```
 
 **Owner rule (§2.11):** no local builds or tests at all — GPUI UI and
@@ -1145,7 +1199,7 @@ quickly on this machine" exception.
 | `installer-ci.yml` | installer paths | installer crates check/test incl. `installer-ui` GPUI check per target |
 | `pages.yml` | main pushes touching website/extension | Astro build, extension zip generation, GitHub Pages deploy |
 | `android.yml` | apps/android + engine-path pushes | `npm install` → TypeScript typecheck → Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
-| `release.yml` | tag `v*` (or manual) | 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), publish job (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
+| `release.yml` | tag `v*` (or manual) | `sign-config` gate, 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), Windows Authenticode sign + verify (`signing-status.json`), publish job gated on signing (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
 
 Notes: `release.yml` pins `RUST_TOOLCHAIN` and requires
 `TAG == workspace version`. macOS runners cancel intermittently —

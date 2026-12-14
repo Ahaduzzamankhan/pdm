@@ -210,7 +210,7 @@ pub fn default_spec(
         destination,
         connections: 8,
         speed_limit: None,
-        max_retries: 5,
+        max_retries: 8,
         resume: None,
     }
 }

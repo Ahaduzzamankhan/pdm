@@ -17,6 +17,34 @@ env:
   RUST_TOOLCHAIN: "1.100.1"
 
 jobs:
+  # Every manifest that carries the product version must agree. Runs first so
+  # a version drift fails fast instead of after a full compile.
+  version-check:
+    name: Version consistency
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check manifest versions
+        run: bash tools/check-versions.sh
+
+  # Dependency advisories. Fails the run; triage with an audit.toml entry
+  # rather than by ignoring the check.
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Audit locked dependencies
+        # Fails on a vulnerable dependency. Triage with audit.toml (and a
+        # comment saying why) instead of disabling this step.
+        run: cargo audit --file Cargo.lock
+
   fmt:
     name: Format check
     runs-on: ubuntu-24.04
@@ -48,6 +76,9 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: verify-linux
       - name: Cargo check
         run: cargo check --locked --workspace --all-targets
       - name: Cargo test
@@ -70,6 +101,9 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: verify-${{ matrix.os }}
       - name: Cargo check
         run: cargo check --locked --workspace --all-targets
       - name: Cargo test
@@ -111,6 +145,9 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           target: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-build-${{ matrix.target }}
       - name: Build release binaries
         # Build every workspace crate in release mode so release-only failures
         # (LTO, overflow checks, platform code) fail the CI run, not a tag.

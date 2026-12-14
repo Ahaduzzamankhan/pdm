@@ -5,17 +5,19 @@
 //! engine events flow back as [`UiEvent`]s on a second std mpsc channel,
 //! which the view drains on a timer so the UI thread never blocks.
 
+pub mod browsers;
 pub mod logging;
 pub mod native_host;
 pub mod paths;
 pub mod queue_service;
+pub mod reliability;
 pub mod session;
 pub mod system;
 pub mod tray;
 pub mod ytdlp;
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -35,6 +37,7 @@ use crate::update::{StagedUpdate, UpdateInfo, downloader, installer, verifier};
 pub enum PickTarget {
     AddDirectory,
     SettingsDirectory,
+    BatchDirectory,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +52,8 @@ pub struct AddRequest {
     pub mirrors: Option<Vec<String>>,
     pub headers: Option<Vec<(String, String)>>,
     pub speed_limit: Option<u64>,
+    /// Profile name picked in the add dialog; `None` = match by host.
+    pub profile: Option<String>,
 }
 
 pub enum Command {
@@ -73,6 +78,11 @@ pub enum Command {
         default: Option<String>,
     },
     PickTorrentFile,
+    PickBatchFile,
+    AddBatch {
+        urls: Vec<String>,
+        directory: Option<String>,
+    },
     OpenFile(String),
     Reveal(String),
     RevealDirectory(String),
@@ -182,6 +192,16 @@ pub enum UiEvent {
         path: Option<String>,
     },
     TorrentFilePicked(Option<String>),
+    BatchFileText(Result<String, String>),
+    BatchProgress {
+        done: usize,
+        total: usize,
+    },
+    BatchFinished {
+        added: usize,
+        failed: usize,
+        first_error: Option<String>,
+    },
     Notice(NoticeMsg),
     Update(UpdateUiEvent),
     NativeHostResult(Result<String, String>),
@@ -195,10 +215,16 @@ pub fn spawn_service(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
         .name("pdm-service".to_string())
         .spawn(move || {
             // Bundled browser extension: extract it and register the native
-            // host on first run so capture works out of the box.
+            // host on first run so capture works out of the box. On later
+            // starts this also repairs registrations whose manifest points at
+            // a previous install path (for example after an update).
             let _ = native_host::ensure_embedded_extension();
-            if !native_host::native_host_registered() {
-                let _ = native_host::install_native_host();
+            let repaired = browsers::ensure_registered();
+            if !repaired.is_empty() {
+                let _ = ui_tx.send(NoticeKind::success(format!(
+                    "Browser integration repaired: {}",
+                    repaired.join(", ")
+                )));
             }
             let runtime = match tokio::runtime::Builder::new_multi_thread()
                 // Downloads are network-bound; 4 polling threads are plenty
@@ -247,6 +273,16 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
             while let Some(event) = receiver.recv().await {
                 dispatcher_session.apply_engine_event(&event).await;
             }
+        });
+    }
+
+    // Automatic recovery: retry failed rows and restart stalled transfers.
+    // It only calls the same pause/resume paths the UI uses.
+    {
+        let watcher_session = session.clone();
+        let watcher_tx = ui_tx.clone();
+        tokio::spawn(async move {
+            reliability::run(watcher_session, watcher_tx).await;
         });
     }
 
@@ -328,7 +364,7 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                     {
                         headers.push(("Referer".to_string(), referer.to_string()));
                     }
-                    let result = queue_service::create(
+                    let result = queue_service::create_or_video(
                         &session,
                         queue_service::AddDownloadRequest {
                             url: request.url,
@@ -341,6 +377,7 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
                             mirrors: None,
                             headers: (!headers.is_empty()).then_some(headers),
                             speed_limit: None,
+                            profile: None,
                             partial_path: capture_partial_path,
                             partial_bytes: capture_partial_bytes,
                         },
@@ -432,14 +469,31 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
         let session = session.clone();
         let ui_tx = ui_tx.clone();
         tokio::spawn(async move {
+            use chrono::Timelike as _;
             let mut last_pause_day = String::new();
             let mut last_resume_day = String::new();
+            // `None` = never applied, so the first tick always sets a value.
+            let mut applied_limit: Option<Option<u64>> = None;
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(20)).await;
                 let settings = session.settings_snapshot().await;
                 let now = chrono::Local::now();
                 let today = now.format("%Y-%m-%d").to_string();
                 let hhmm = now.format("%H:%M").to_string();
+
+                // Bandwidth windows (Settings → Downloads). An active window
+                // replaces the plain global limit; outside one, the user's
+                // limit is restored.
+                let minutes = now.hour() * 60 + now.minute();
+                let desired =
+                    crate::schedule::BandwidthSchedule::parse(&settings.bandwidth_schedule)
+                        .ok()
+                        .and_then(|schedule| schedule.limit_at(minutes))
+                        .unwrap_or(settings.global_speed_limit);
+                if applied_limit != Some(desired) {
+                    session.engine.set_global_speed_limit(desired);
+                    applied_limit = Some(desired);
+                }
                 if !settings.schedule_pause_time.is_empty()
                     && settings.schedule_pause_time == hhmm
                     && last_pause_day != today
@@ -479,6 +533,20 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     }
 
     let _ = bridge.await;
+}
+
+/// Read an imported link list. The size guard keeps a huge or binary file
+/// from stalling the service or exhausting memory.
+fn read_link_list(path: &Path) -> Result<String, String> {
+    const MAX_BYTES: u64 = 8 * 1024 * 1024;
+    let metadata = std::fs::metadata(path).map_err(|err| err.to_string())?;
+    if metadata.len() > MAX_BYTES {
+        return Err(format!(
+            "That file is larger than {} MB. Split it into smaller lists.",
+            MAX_BYTES / (1024 * 1024)
+        ));
+    }
+    std::fs::read_to_string(path).map_err(|err| format!("Could not read the file as text: {err}"))
 }
 
 async fn send_loaded(session: &session::AppSession, ui_tx: &Sender<UiEvent>) {
@@ -815,7 +883,7 @@ async fn handle(
             }
         }
         Command::Add(request) => {
-            let result = queue_service::create(
+            let result = queue_service::create_or_video(
                 session,
                 queue_service::AddDownloadRequest {
                     url: request.url,
@@ -828,6 +896,7 @@ async fn handle(
                     mirrors: request.mirrors,
                     headers: request.headers,
                     speed_limit: request.speed_limit,
+                    profile: request.profile,
                     partial_path: None,
                     partial_bytes: None,
                 },
@@ -1102,6 +1171,111 @@ async fn handle(
             let _ = ui_tx.send(UiEvent::DirectoryPicked {
                 target,
                 path: picked.map(|path: PathBuf| path.display().to_string()),
+            });
+        }
+        Command::PickBatchFile => {
+            let text = tokio::task::spawn_blocking(move || {
+                let picked = pollster::block_on(
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Choose a link list")
+                        .add_filter("Link list", &["txt", "csv"])
+                        .pick_file(),
+                )
+                .map(|handle| handle.path().to_path_buf());
+                picked.map(|path| read_link_list(&path))
+            })
+            .await
+            .unwrap_or(None);
+            if let Some(result) = text {
+                let _ = ui_tx.send(UiEvent::BatchFileText(result));
+            }
+        }
+        Command::AddBatch { urls, directory } => {
+            let total = urls.len();
+            if total == 0 {
+                let _ = ui_tx.send(UiEvent::BatchFinished {
+                    added: 0,
+                    failed: 0,
+                    first_error: None,
+                });
+                return;
+            }
+            let session = session.clone();
+            let ui = ui_tx.clone();
+            tokio::spawn(async move {
+                // Bound in-flight probes: a 500-link import must not open 500
+                // connections at once. The queue still limits how many
+                // downloads run.
+                let permits = Arc::new(tokio::sync::Semaphore::new(3));
+                let done = Arc::new(AtomicUsize::new(0));
+                let added = Arc::new(AtomicUsize::new(0));
+                let failed = Arc::new(AtomicUsize::new(0));
+                let first_errors = Arc::new(StdMutex::new(Vec::<String>::new()));
+                let mut tasks = tokio::task::JoinSet::new();
+                for url in urls {
+                    let session = session.clone();
+                    let ui = ui.clone();
+                    let permits = permits.clone();
+                    let done = done.clone();
+                    let added = added.clone();
+                    let failed = failed.clone();
+                    let first_errors = first_errors.clone();
+                    let directory = directory.clone();
+                    tasks.spawn(async move {
+                        let permit = permits.acquire_owned().await;
+                        let result = queue_service::create_or_video(
+                            &session,
+                            queue_service::AddDownloadRequest {
+                                url,
+                                file_name: None,
+                                directory,
+                                category_id: None,
+                                connections: None,
+                                scheduled_at: None,
+                                start_immediately: None,
+                                mirrors: None,
+                                headers: None,
+                                speed_limit: None,
+                                profile: None,
+                                partial_path: None,
+                                partial_bytes: None,
+                            },
+                        )
+                        .await;
+                        drop(permit);
+                        match result {
+                            Ok(_) => {
+                                added.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(err) => {
+                                failed.fetch_add(1, Ordering::Relaxed);
+                                if let Ok(mut errors) = first_errors.lock()
+                                    && errors.len() < 3
+                                {
+                                    errors.push(err.to_string());
+                                }
+                            }
+                        }
+                        let processed = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        let _ = ui.send(UiEvent::BatchProgress {
+                            done: processed,
+                            total,
+                        });
+                    });
+                }
+                while tasks.join_next().await.is_some() {}
+                let added = added.load(Ordering::Relaxed);
+                let failed = failed.load(Ordering::Relaxed);
+                let first_error = first_errors
+                    .lock()
+                    .map(|errors| errors.first().cloned())
+                    .unwrap_or(None);
+                let _ = ui.send(UiEvent::BatchFinished {
+                    added,
+                    failed,
+                    first_error,
+                });
+                send_loaded(&session, &ui).await;
             });
         }
         Command::PickTorrentFile => {

@@ -4,10 +4,16 @@
 //! (see `services`); this crate owns only the window and the view state.
 
 pub mod app;
+pub mod batch;
 pub mod database;
+pub mod detect;
 pub mod error;
 pub mod format;
+pub mod media;
 pub mod models;
+pub mod profiles;
+pub mod rules;
+pub mod schedule;
 pub mod services;
 pub mod update;
 

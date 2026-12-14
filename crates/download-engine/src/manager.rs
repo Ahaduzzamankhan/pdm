@@ -97,7 +97,7 @@ impl Default for EngineConfig {
             min_connections: 2,
             max_connections: MAX_CONNECTIONS,
             adaptive_connections: true,
-            max_retries: 5,
+            max_retries: 8,
             retry_base_delay: Duration::from_millis(400),
             retry_max_delay: Duration::from_secs(15),
             global_speed_limit: None,
@@ -1049,6 +1049,10 @@ impl Engine {
         // A count that already lost against the best rate. Growth never
         // probes above it again.
         let mut ceiling = u32::MAX;
+        // TCP slow start makes the first seconds look slow. Do not judge a
+        // worker count until the ramp-up has settled, otherwise the pool
+        // retires connections it just opened and the download crawls.
+        let mut grace = 3u32;
 
         loop {
             if runtime.is_stopped() || pool.failure() || !runtime.table.has_pending() {
@@ -1078,6 +1082,9 @@ impl Engine {
             if runtime.adaptive && !single && rate > 0.0 {
                 let cap = max_workers.min(runtime.server_limit.load(Ordering::Relaxed).max(1));
                 let running = pool.running();
+                if grace > 0 {
+                    grace -= 1;
+                }
                 if cooldown > 0 {
                     // Let a new or retired worker settle before judging it.
                     cooldown -= 1;
@@ -1116,11 +1123,12 @@ impl Engine {
                         }
                         cooldown = 1;
                     }
-                } else if rate < best_rate * 0.90 {
+                } else if grace == 0 && rate < best_rate * 0.90 {
                     // Slower than the best known point. If we grew past it,
                     // give the extra worker back once and stop probing that
-                    // high. Never walk down one worker per window.
-                    if running > best_count && running > min_workers {
+                    // high. Never walk down one worker per window, and never
+                    // below the count the user asked for.
+                    if running > best_count && running > initial.max(min_workers) {
                         pool.retire_one();
                         ceiling = running - 1;
                         cooldown = 2;
@@ -1178,7 +1186,7 @@ impl Engine {
         // watchdog is protocol-aware.
         let idle_timeout = match runtime.adapter.as_ref().map(|adapter| adapter.protocol()) {
             Some(Protocol::BitTorrent) => Duration::from_secs(180),
-            _ => Duration::from_secs(30),
+            _ => Duration::from_secs(60),
         };
 
         loop {
@@ -1557,9 +1565,35 @@ impl Engine {
             if runtime.is_stopped() || retire.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            match self.download_range(runtime, &request, retire).await {
+            let before = if request.stolen {
+                runtime.table.stolen_downloaded(request.index)
+            } else {
+                runtime
+                    .table
+                    .slot(request.index)
+                    .downloaded
+                    .load(Ordering::Relaxed)
+            };
+            let outcome = self.download_range(runtime, &request, retire).await;
+            let after = if request.stolen {
+                runtime.table.stolen_downloaded(request.index)
+            } else {
+                runtime
+                    .table
+                    .slot(request.index)
+                    .downloaded
+                    .load(Ordering::Relaxed)
+            };
+            match outcome {
                 Ok(()) => return Ok(()),
                 Err(err) => {
+                    // Bytes arrived before the drop, so the endpoint is alive:
+                    // this is a fresh transient cut, not a dead server. Reset
+                    // the budget, or a flaky link fails a long download after
+                    // a handful of unrelated hiccups.
+                    if after > before {
+                        attempt = 0;
+                    }
                     if !err.is_retryable() {
                         return Err(err);
                     }

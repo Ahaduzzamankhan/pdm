@@ -109,6 +109,9 @@ pub struct AppSettings {
     pub global_speed_limit: Option<u64>,
     /// `system`, `light` or `dark`.
     pub theme: String,
+    /// Reduced-motion preference: collapse every non-essential transition
+    /// to a single frame. Engine progress is unaffected.
+    pub reduce_motion: bool,
     pub start_queued_automatically: bool,
     /// Show in-app toast notifications (errors are always shown).
     pub notifications_enabled: bool,
@@ -119,8 +122,16 @@ pub struct AppSettings {
     /// Optional proxy URL (`http://`, `https://`, `socks5://`, `socks5h://`);
     /// empty means direct connections.
     pub proxy: String,
-    /// When enabled, copying a download link opens the add dialog prefilled.
+    /// When enabled, copying a download link offers it in PDM.
     pub clipboard_capture: bool,
+    /// Comma-separated hosts (or suffixes) PDM may offer. Empty = any host.
+    pub clipboard_capture_hosts: String,
+    /// Comma-separated file extensions PDM may offer. Empty = any extension.
+    pub clipboard_capture_extensions: String,
+    /// Ordered download rules as JSON (see `rules::RuleSet`). Empty = none.
+    pub download_rules: String,
+    /// Download profiles as JSON (see `profiles::ProfileBook`). Empty = default.
+    pub download_profiles: String,
     /// What to do when a download completes: `none`, `open_folder`,
     /// `open_file`, or `shutdown`.
     pub completion_action: String,
@@ -128,10 +139,19 @@ pub struct AppSettings {
     pub auto_extract: bool,
     /// Scan completed downloads with Windows Defender (best-effort).
     pub scan_after_download: bool,
+    /// Retry failed downloads automatically, with exponential backoff.
+    pub auto_retry: bool,
+    /// Tries per download, first try included.
+    pub retry_max_attempts: u32,
+    /// Restart a transfer that moves no bytes for this many seconds.
+    /// 0 disables stall recovery.
+    pub stall_timeout_secs: u32,
     /// Daily auto-pause time `HH:MM` (empty = off).
     pub schedule_pause_time: String,
     /// Daily auto-resume time `HH:MM` (empty = off).
     pub schedule_resume_time: String,
+    /// Bandwidth windows `HH:MM-HH:MM=KB/s`, comma separated (empty = off).
+    pub bandwidth_schedule: String,
     /// Last window geometry, restored at startup. `None` = default placement.
     pub window_x: Option<i64>,
     pub window_y: Option<i64>,
@@ -159,17 +179,26 @@ impl Default for AppSettings {
             max_total_connections: 64,
             global_speed_limit: None,
             theme: "system".to_string(),
+            reduce_motion: false,
             start_queued_automatically: true,
             notifications_enabled: true,
             auto_check_updates: true,
             last_update_check: None,
             proxy: String::new(),
             clipboard_capture: false,
+            clipboard_capture_hosts: String::new(),
+            clipboard_capture_extensions: String::new(),
+            download_rules: String::new(),
+            download_profiles: String::new(),
             completion_action: "none".to_string(),
             auto_extract: false,
             scan_after_download: false,
+            auto_retry: true,
+            retry_max_attempts: 3,
+            stall_timeout_secs: 45,
             schedule_pause_time: String::new(),
             schedule_resume_time: String::new(),
+            bandwidth_schedule: String::new(),
             window_x: None,
             window_y: None,
             window_width: None,
@@ -203,6 +232,10 @@ impl AppSettings {
             ),
             ("theme", self.theme.clone()),
             (
+                "reduce_motion",
+                if self.reduce_motion { "1" } else { "0" }.to_string(),
+            ),
+            (
                 "start_queued_automatically",
                 if self.start_queued_automatically {
                     "1"
@@ -228,6 +261,16 @@ impl AppSettings {
                 "clipboard_capture",
                 if self.clipboard_capture { "1" } else { "0" }.to_string(),
             ),
+            (
+                "clipboard_capture_hosts",
+                self.clipboard_capture_hosts.clone(),
+            ),
+            (
+                "clipboard_capture_extensions",
+                self.clipboard_capture_extensions.clone(),
+            ),
+            ("download_rules", self.download_rules.clone()),
+            ("download_profiles", self.download_profiles.clone()),
             ("completion_action", self.completion_action.clone()),
             (
                 "auto_extract",
@@ -237,8 +280,15 @@ impl AppSettings {
                 "scan_after_download",
                 if self.scan_after_download { "1" } else { "0" }.to_string(),
             ),
+            (
+                "auto_retry",
+                if self.auto_retry { "1" } else { "0" }.to_string(),
+            ),
+            ("retry_max_attempts", self.retry_max_attempts.to_string()),
+            ("stall_timeout_secs", self.stall_timeout_secs.to_string()),
             ("schedule_pause_time", self.schedule_pause_time.clone()),
             ("schedule_resume_time", self.schedule_resume_time.clone()),
+            ("bandwidth_schedule", self.bandwidth_schedule.clone()),
             (
                 "window_x",
                 self.window_x
@@ -317,6 +367,9 @@ impl AppSettings {
                     self.theme = value.to_string();
                 }
             }
+            "reduce_motion" => {
+                self.reduce_motion = value == "1" || value == "true";
+            }
             "start_queued_automatically" => {
                 self.start_queued_automatically = value == "1" || value == "true";
             }
@@ -336,13 +389,33 @@ impl AppSettings {
             "clipboard_capture" => {
                 self.clipboard_capture = value == "1" || value == "true";
             }
+            "clipboard_capture_hosts" => {
+                self.clipboard_capture_hosts = value.trim().to_ascii_lowercase();
+            }
+            "clipboard_capture_extensions" => {
+                self.clipboard_capture_extensions = value.trim().to_ascii_lowercase();
+            }
+            "download_rules" => self.download_rules = value.to_string(),
+            "download_profiles" => self.download_profiles = value.to_string(),
             "completion_action" => self.completion_action = value.to_string(),
             "auto_extract" => self.auto_extract = value == "1" || value == "true",
             "scan_after_download" => {
                 self.scan_after_download = value == "1" || value == "true";
             }
+            "auto_retry" => self.auto_retry = value == "1" || value == "true",
+            "retry_max_attempts" => {
+                if let Ok(parsed) = value.parse::<u32>() {
+                    self.retry_max_attempts = parsed.clamp(1, 10);
+                }
+            }
+            "stall_timeout_secs" => {
+                if let Ok(parsed) = value.parse::<u32>() {
+                    self.stall_timeout_secs = parsed.clamp(0, 3600);
+                }
+            }
             "schedule_pause_time" => self.schedule_pause_time = value.to_string(),
             "schedule_resume_time" => self.schedule_resume_time = value.to_string(),
+            "bandwidth_schedule" => self.bandwidth_schedule = value.trim().to_string(),
             "window_x" => self.window_x = value.parse::<i64>().ok(),
             "window_y" => self.window_y = value.parse::<i64>().ok(),
             "window_width" => self.window_width = value.parse::<i64>().ok(),
@@ -377,6 +450,8 @@ impl AppSettings {
             self.window_height = Some(height.clamp(560, 4320));
         }
         self.global_speed_limit = self.global_speed_limit.filter(|value| *value > 0);
+        self.retry_max_attempts = self.retry_max_attempts.clamp(1, 10);
+        self.stall_timeout_secs = self.stall_timeout_secs.min(3600);
         if let Some(last) = &self.last_update_check
             && chrono::DateTime::parse_from_rfc3339(last).is_err()
         {
@@ -401,6 +476,11 @@ impl AppSettings {
         };
         self.schedule_pause_time = valid_hhmm(&self.schedule_pause_time).unwrap_or_default();
         self.schedule_resume_time = valid_hhmm(&self.schedule_resume_time).unwrap_or_default();
+        self.clipboard_capture_hosts = self.clipboard_capture_hosts.trim().to_ascii_lowercase();
+        self.clipboard_capture_extensions = self
+            .clipboard_capture_extensions
+            .trim()
+            .to_ascii_lowercase();
     }
 }
 

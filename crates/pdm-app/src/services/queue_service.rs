@@ -41,9 +41,30 @@ pub struct AddDownloadRequest {
     pub headers: Option<Vec<(String, String)>>,
     /// Per-download speed limit in bytes/sec (in addition to the global one).
     pub speed_limit: Option<u64>,
+    /// Profile name chosen in the add dialog. `None` = match by host.
+    pub profile: Option<String>,
     /// Browser partial file (`.crdownload`/`.part`) to resume from.
     pub partial_path: Option<String>,
     pub partial_bytes: Option<u64>,
+}
+
+/// `create` for callers that hold the shared session. Streams (HLS/DASH) and
+/// known video pages cannot be saved as a file, so they go to yt-dlp instead.
+pub async fn create_or_video(
+    session: &Arc<AppSession>,
+    request: AddDownloadRequest,
+) -> Result<DownloadDto, AppError> {
+    if crate::media::classify(&request.url).uses_media_pipeline() {
+        let title = request
+            .file_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::media::title_from_url(&request.url));
+        return download_video(session, &request.url, crate::media::DEFAULT_FORMAT, &title).await;
+    }
+    create(session, request).await
 }
 
 /// Validate, probe and persist a new download, then hand it to the queue.
@@ -134,20 +155,19 @@ pub async fn create(
     {
         directory = category.directory.map(PathBuf::from);
     }
-    let directory = directory.unwrap_or_else(|| PathBuf::from(&settings.download_directory));
+    let mut directory = directory.unwrap_or_else(|| PathBuf::from(&settings.download_directory));
     if !directory.is_absolute() {
         return Err(AppError::Invalid(
             "The destination folder must be an absolute path".to_string(),
         ));
     }
-    std::fs::create_dir_all(&directory)?;
 
     let requested_name = request
         .file_name
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
-    let file_name = match requested_name {
+    let mut file_name = match requested_name {
         // Callers (browser extension) may pass a full local path such as
         // C:\Users\...\Downloads\file.exe; only the final component is a name.
         Some(name) => {
@@ -159,12 +179,94 @@ pub async fn create(
         }
         None => sanitize_file_name(&file_name_hint),
     };
+
+    // Download rules (Settings → Rules). Explicit caller choices always win
+    // and the first matching rule decides the rest. `rules` is plain JSON in
+    // one settings key, so no migration is needed.
+    let rules = crate::rules::RuleSet::parse(&settings.download_rules).unwrap_or_default();
+    let mut rule_category: Option<String> = None;
+    let mut rule_applied: Option<crate::rules::RuleOutcome> = None;
+    if let Some(outcome) = rules.first_match(&final_url, &file_name) {
+        if requested_name.is_none()
+            && let Some(name) = outcome.file_name.clone()
+        {
+            file_name = sanitize_file_name(&name);
+        }
+        let explicit_directory = request
+            .directory
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        if !explicit_directory && let Some(folder) = outcome.folder.clone() {
+            directory = if folder.is_absolute() {
+                folder
+            } else {
+                PathBuf::from(&settings.download_directory).join(folder)
+            };
+        }
+        rule_category = outcome.category.clone();
+        rule_applied = Some(outcome);
+    }
+
+    // Profiles (Settings → Profiles): the first host match wins. Explicit
+    // request values and rules still win over a profile.
+    let profile_book =
+        crate::profiles::ProfileBook::parse(&settings.download_profiles).unwrap_or_default();
+    // A profile picked in the add dialog wins over host matching.
+    let profile = request
+        .profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .and_then(|name| {
+            profile_book
+                .profiles
+                .iter()
+                .find(|profile| profile.name.eq_ignore_ascii_case(name))
+        })
+        .or_else(|| profile_book.resolve(&final_url));
+    let explicit_directory = request
+        .directory
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|value| !value.is_empty());
+    if rule_applied.is_none()
+        && !explicit_directory
+        && let Some(folder) = profile
+            .map(|profile| profile.directory.trim())
+            .filter(|value| !value.is_empty())
+    {
+        let folder = PathBuf::from(folder);
+        if folder.is_absolute() {
+            directory = folder;
+        }
+    }
+    let profile_category = profile
+        .map(|profile| profile.category.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if !directory.is_absolute() {
+        return Err(AppError::Invalid(
+            "The destination folder must be an absolute path".to_string(),
+        ));
+    }
+    std::fs::create_dir_all(&directory)?;
+
     // Existing files are never overwritten; a free name is chosen instead.
     let destination = unique_destination(&directory, &file_name);
     let destination_string = destination.display().to_string();
     let stored_name = file_name_of(&destination);
 
     let mut category_id = request.category_id;
+    if category_id.is_none()
+        && let Some(name) = rule_category.or(profile_category)
+    {
+        category_id = categories::list(&session.db)
+            .await?
+            .into_iter()
+            .find(|category| category.name.eq_ignore_ascii_case(&name))
+            .map(|category| category.id);
+    }
     if category_id.is_none() {
         category_id = categories::match_extension(&session.db, &stored_name)
             .await?
@@ -173,6 +275,7 @@ pub async fn create(
 
     let connections = request
         .connections
+        .or_else(|| profile.and_then(|profile| profile.connections))
         .unwrap_or(settings.max_connections)
         .clamp(1, settings.max_connections.max(1));
     let start_now = request.start_immediately.unwrap_or(true);
@@ -217,6 +320,7 @@ pub async fn create(
             speed_limit: request
                 .speed_limit
                 .filter(|value| *value > 0)
+                .or_else(|| profile.and_then(|profile| profile.speed_limit))
                 .map(|value| value as i64),
         },
     )
@@ -253,6 +357,16 @@ pub async fn create(
         )
         .await?;
         pump(session).await?;
+    }
+
+    // Activity history for automatic actions: a small JSONL file next to the
+    // database, so Settings can explain why a file was moved or renamed.
+    if let Some(outcome) = &rule_applied
+        && !outcome.description.is_empty()
+        && let Ok(paths) = crate::services::paths::AppPaths::resolve()
+        && let Some(dir) = paths.database.parent()
+    {
+        crate::rules::record_activity(dir, &url, &stored_name, outcome);
     }
 
     session.emit_queue().await;
@@ -318,7 +432,7 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
             .speed_limit
             .filter(|value| *value > 0)
             .map(|value| value as u64),
-        max_retries: 5,
+        max_retries: 8,
         resume,
     };
 

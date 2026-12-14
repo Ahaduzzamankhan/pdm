@@ -4,12 +4,30 @@ name: Release
 # Releases. Trigger by pushing a vX.Y.Z tag (which must match the workspace
 # Cargo version), or manually with workflow_dispatch.
 #
-# Optional secrets/variables:
-#   vars.PDM_UPDATE_PUBKEY_HEX        - trusted Ed25519 public key (hex)
-#                                       embedded into release builds.
-#   secrets.PDM_UPDATE_SIGNING_KEY    - matching Ed25519 private key (PEM);
-#                                       when set, update-manifest.json is
-#                                       signed and verified by the updater.
+# Secrets/variables:
+#   secrets.WINDOWS_SIGNING_CERTIFICATE          - base64 PFX (Authenticode)
+#   secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD - PFX password
+#   secrets.WINDOWS_SIGNING_TIMESTAMP_URL        - RFC 3161 server (optional)
+#   vars.REQUIRE_WINDOWS_SIGNING                 - "false" allows an unsigned
+#                                                  development build; unset or
+#                                                  "true" makes signing required.
+#   secrets.MACOS_CERTIFICATE_P12                - base64 Developer ID
+#                                                  Application certificate (P12)
+#   secrets.MACOS_CERTIFICATE_PASSWORD           - P12 password
+#   secrets.MACOS_SIGNING_IDENTITY                - codesign identity string
+#   secrets.MACOS_NOTARY_KEY_P8                   - base64 App Store Connect
+#                                                  API key (.p8), optional
+#   secrets.MACOS_NOTARY_KEY_ID                   - API key id, optional
+#   secrets.MACOS_NOTARY_ISSUER                   - API key issuer, optional
+#   vars.REQUIRE_MACOS_SIGNING                    - "true" fails the build
+#                                                  instead of shipping unsigned
+#   vars.PDM_UPDATE_PUBKEY_HEX                   - trusted Ed25519 public key
+#                                                  (hex) embedded into builds.
+#   secrets.PDM_UPDATE_SIGNING_KEY               - Ed25519 private key (PEM);
+#                                                  signs update-manifest.json.
+#
+# Nothing is compiled on a developer machine: this workflow is the only
+# producer of release binaries. See docs/BUILD_AND_RELEASE.md.
 
 on:
   push:
@@ -30,8 +48,37 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  sign-config:
+    name: Signing configuration
+    runs-on: ubuntu-24.04
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+      required: ${{ steps.check.outputs.required }}
+    steps:
+      - name: Check for Authenticode credentials
+        id: check
+        shell: bash
+        env:
+          CERT: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
+          REQUIRE: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
+        run: |
+          if [ -n "$CERT" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Windows Authenticode certificate: configured"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Windows Authenticode certificate: not configured"
+          fi
+          # Signing is mandatory unless the owner explicitly opts out.
+          if [ "$REQUIRE" = "false" ]; then
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Release build (${{ matrix.os }})
+    needs: sign-config
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -71,6 +118,12 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           target: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Check version consistency
+        shell: bash
+        run: bash tools/check-versions.sh
       - name: Resolve version
         id: version
         shell: bash
@@ -163,7 +216,7 @@ jobs:
           cp installer/linux/pdm.spec rpmbuild/SPECS/
           rpmbuild --define "_topdir $PWD/rpmbuild" --define "_version $version" -bb rpmbuild/SPECS/pdm.spec
           cp rpmbuild/RPMS/x86_64/*.rpm "dist-assets/pdm-$version-linux-x86_64.rpm"
-      - name: Package macOS DMG installer
+      - name: Build macOS app bundle
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -204,8 +257,23 @@ jobs:
             sips -z $((size * 2)) $((size * 2)) crates/pdm-app/assets/icons/icon.png --out "icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
           done
           iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -volname "PDM" -srcfolder "$stage" -ov -format UDZO "dist-assets/pdm-$version-$suffix.dmg"
+      - name: Sign, package and notarize macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          MACOS_NOTARY_KEY_P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          MACOS_SIGNING_REQUIRED: ${{ vars.REQUIRE_MACOS_SIGNING }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          suffix="${{ matrix.asset_suffix }}"
+          bash .github/scripts/sign-macos.sh \
+            "dmg-stage/PDM.app" \
+            "dist-assets/pdm-$version-$suffix.dmg"
       - name: Generate macOS installer manifest
         if: runner.os == 'macOS'
         shell: bash
@@ -253,6 +321,22 @@ jobs:
           & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-$suffix.json" --version $version --os windows --arch $arch
           & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-$suffix.json" --stage $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-$suffix-portable.zip" -Force
+      - name: Sign and verify Windows artifacts (Authenticode)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
+          REQUIRE_SIGNING: ${{ needs.sign-config.outputs.required }}
+        run: |
+          $arguments = @{
+            ArtifactDir = 'dist-assets'
+            Version     = '${{ steps.version.outputs.version }}'
+            Suffix      = '${{ matrix.asset_suffix }}'
+          }
+          if ($env:REQUIRE_SIGNING -ne 'false') { $arguments['RequireSigning'] = $true }
+          ./.github/scripts/sign-windows.ps1 @arguments
       - name: Upload assets
         uses: actions/upload-artifact@v4
         with:
@@ -262,7 +346,11 @@ jobs:
 
   publish:
     name: Checksums, manifest and GitHub Release
-    needs: build
+    needs: [sign-config, build]
+    # Publish only when the Windows artifacts are signed, unless the owner
+    # explicitly allows unsigned development releases. A tag release with no
+    # certificate already fails in the build job.
+    if: ${{ needs.sign-config.outputs.available == 'true' || vars.REQUIRE_WINDOWS_SIGNING == 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -378,7 +466,24 @@ jobs:
           else
             gh release create "$TAG" --title "PDM $TAG" --generate-notes --verify-tag
           fi
-          gh release upload "$TAG" release-assets/pdm-* release-assets/checksums.txt release-assets/update-manifest.json --clobber
+          gh release upload "$TAG" release-assets/pdm-* release-assets/checksums.txt release-assets/update-manifest.json release-assets/signing-status.json --clobber
+      - name: Note artifact signing in the release body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED: ${{ needs.sign-config.outputs.available }}
+        shell: bash
+        run: |
+          if [ "$SIGNED" = "true" ]; then
+            note="Windows executables and the installer are Authenticode signed (SHA-256 file and timestamp digests) and were verified with signtool. Signing shows who built the files and that they were not modified after signing; it does not remove every SmartScreen warning."
+          else
+            note="UNSIGNED development build: no Authenticode certificate was configured. Check checksums.txt before you run these files."
+          fi
+          gh release view "$TAG" --json body -q .body > "$RUNNER_TEMP/body.md"
+          {
+            cat "$RUNNER_TEMP/body.md"
+            printf '\n\n---\n\n**Artifact signing:** %s\n\nThe machine-readable record is `signing-status.json`.\n' "$note"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
   appimage:
     name: AppImage (Linux x86_64)

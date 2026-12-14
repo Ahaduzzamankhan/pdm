@@ -75,7 +75,7 @@ pub struct CaptureRequest {
     pub partial_bytes: Option<u64>,
 }
 
-fn data_dir() -> Option<PathBuf> {
+pub(crate) fn data_dir() -> Option<PathBuf> {
     AppPaths::resolve()
         .ok()
         .and_then(|paths| paths.database.parent().map(|p| p.to_path_buf()))
@@ -99,7 +99,7 @@ pub fn write_pid_file() {
 /// otherwise pop a black cmd window on screen. Windows-only: every caller
 /// is in a `#[cfg(windows)]` block.
 #[cfg(windows)]
-fn quiet_command(program: &str) -> std::process::Command {
+pub(crate) fn quiet_command(program: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     let mut cmd = std::process::Command::new(program);
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
@@ -151,7 +151,7 @@ pub fn gui_running() -> bool {
 /// Path of the dedicated native-host binary sitting next to this exe.
 /// Browsers launch it directly with no arguments, so it cannot be the
 /// GUI binary (which would need a `--native-host` flag Chrome never sends).
-fn host_exe_path() -> Option<PathBuf> {
+pub(crate) fn host_exe_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let name = if cfg!(windows) {
         "pdm-native-host.exe"
@@ -263,6 +263,14 @@ pub fn take_capture_failures() -> Vec<serde_json::Value> {
     text.lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect()
+}
+
+/// Canonical native-host manifest written by PDM. Windows registry values
+/// point at this file; on Linux and macOS each browser directory gets a
+/// copy, because those browsers only read a manifest inside their own
+/// native-messaging folder.
+pub(crate) fn manifest_path() -> Option<PathBuf> {
+    data_dir().map(|dir| dir.join("native-host").join(format!("{HOST_NAME}.json")))
 }
 
 /// Whether a manifest file allows our pinned extension ID. A stale
@@ -439,6 +447,14 @@ pub fn install_native_host() -> Result<String, String> {
                 "Firefox",
                 r"HKCU\Software\Mozilla\NativeMessagingHosts\app.pdm.desktop",
             ),
+            (
+                "Brave",
+                r"HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\app.pdm.desktop",
+            ),
+            (
+                "Chromium",
+                r"HKCU\Software\Chromium\NativeMessagingHosts\app.pdm.desktop",
+            ),
         ];
         for (browser, key) in keys {
             let status = quiet_command("reg")
@@ -463,12 +479,25 @@ pub fn install_native_host() -> Result<String, String> {
         notes.push(format!("Manifest: {}", manifest_path.display()));
     }
 
+    // Keep a canonical copy on Linux and macOS too, so the integration state
+    // can be inspected and compared after an update.
+    #[cfg(not(windows))]
+    if let Some(path) = manifest_path() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, &manifest);
+        notes.push(format!("Manifest: {}", path.display()));
+    }
+
     #[cfg(target_os = "linux")]
     {
         let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_string())?;
         let targets = [
             ".config/google-chrome/NativeMessagingHosts",
             ".config/chromium/NativeMessagingHosts",
+            ".config/microsoft-edge/NativeMessagingHosts",
+            ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts",
             ".mozilla/native-messaging-hosts",
         ];
         for relative in targets {
@@ -487,6 +516,8 @@ pub fn install_native_host() -> Result<String, String> {
         let targets = [
             "Google/Chrome/NativeMessagingHosts",
             "Chromium/NativeMessagingHosts",
+            "Microsoft Edge/NativeMessagingHosts",
+            "BraveSoftware/Brave-Browser/NativeMessagingHosts",
             "Mozilla/NativeMessagingHosts",
         ];
         for relative in targets {

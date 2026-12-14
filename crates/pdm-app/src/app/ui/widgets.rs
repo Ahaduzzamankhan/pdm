@@ -1,6 +1,8 @@
 #![allow(unused_imports)]
 //! Small shared UI helpers: inputs, text elements, progress bars, icons.
 
+use std::time::Duration;
+
 use gpui::prelude::*;
 use gpui::*;
 use pdm_ui::{IconName as AssetIcon, InputState};
@@ -113,6 +115,59 @@ pub(crate) fn mono_element(
         .font_weight(weight)
         .child(label.into())
         .into_any_element()
+}
+
+/// Indeterminate progress trace for work that has no byte total yet
+/// (connecting, or a queued download that just started). The trace sweeps
+/// inside the same track the determinate bar uses, so a row never jumps
+/// between two different visuals. `animate = false` renders the empty track
+/// (reduced motion).
+pub(crate) fn indeterminate_bar(
+    palette: &Palette,
+    color: Hsla,
+    height: Pixels,
+    animate: bool,
+    key: SharedString,
+) -> AnyElement {
+    let track = div()
+        .w_full()
+        .h(height)
+        .rounded_full()
+        .bg(palette.border)
+        .overflow_hidden();
+    if !animate {
+        return track.into_any_element();
+    }
+    track
+        .child(
+            div()
+                .h_full()
+                .w_full()
+                .child(div().h_full().w(relative(0.38)).rounded_full().bg(color))
+                .with_animation(
+                    key,
+                    Animation::new(Duration::from_millis(pdm_ui::motion::LOOP_MS))
+                        .repeat()
+                        .with_easing(pdm_ui::motion::ease_in_out),
+                    |this: Div, delta| this.relative().left(relative(-0.38 + 1.38 * delta)),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Status dot that breathes while a download is transferring. Static when
+/// the status is not active or when reduced motion is requested.
+pub(crate) fn pulse_dot(color: Hsla, size: Pixels, animate: bool, key: SharedString) -> AnyElement {
+    let dot = div().size(size).rounded_full().flex_shrink_0().bg(color);
+    if !animate {
+        return dot.into_any_element();
+    }
+    dot.with_animation(
+        key,
+        Animation::new(Duration::from_millis(pdm_ui::motion::LOOP_MS)).repeat(),
+        |this: Div, delta| this.opacity(0.45 + 0.55 * pdm_ui::motion::pulse(delta)),
+    )
+    .into_any_element()
 }
 
 pub(crate) fn progress_bar(
