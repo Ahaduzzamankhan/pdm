@@ -208,7 +208,10 @@ pub fn extract_zip(
         let mut entry = archive
             .by_index(index)
             .map_err(|err| crate::RuntimeError::InvalidInput(format!("bad payload zip: {err}")))?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|err| crate::RuntimeError::InvalidInput(format!("bad payload zip: {err}")))?
+            .to_string();
         if !installer_core::manifest::is_safe_relative_path(&name) {
             continue;
         }
