@@ -627,8 +627,9 @@ impl PdmApp {
         } else {
             color_override.unwrap_or(palette.faint)
         };
+        let id_str: SharedString = id.into();
         let mut item = div()
-            .id(SharedString::from(format!("nav-{}", id.into())))
+            .id(SharedString::from(format!("nav-{id_str}")))
             .flex()
             .flex_row()
             .items_center()
@@ -640,13 +641,24 @@ impl PdmApp {
             .when(collapsed, |this| this.justify_center())
             .when(!active, |this| this.hover(|s| s.bg(palette.hover)))
             .when(active, |this| {
+                let bar_key = SharedString::from(format!("nav-bar-{id_str}"));
+                let reduced = self.reduce_motion;
                 this.bg(palette.accent).child(
                     div()
                         .w(px(2.0))
                         .h(px(14.0))
                         .rounded_full()
                         .bg(palette.primary)
-                        .flex_shrink_0(),
+                        .flex_shrink_0()
+                        .with_animation(
+                            bar_key,
+                            Animation::new(pdm_ui::motion::duration(
+                                pdm_ui::motion::BASE_MS,
+                                reduced,
+                            ))
+                            .with_easing(pdm_ui::motion::ease_out_cubic),
+                            |this, delta| this.h(px(14.0 * delta)),
+                        ),
                 )
             })
             .child(icon_element(icon, color, px(16.0)))

@@ -67,6 +67,15 @@ impl PdmApp {
             .p_2()
             .gap_1()
             .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    super::animations::scroll::ScrollKind::Sidebar,
+                    event,
+                    window,
+                    cx,
+                );
+            }))
             .child(
                 div()
                     .flex()
@@ -528,7 +537,7 @@ impl PdmApp {
                         .flex()
                         .items_center()
                         .cursor_pointer()
-                        .child(checkbox_visual(palette, all_visible_selected))
+                        .child(checkbox_visual(palette, all_visible_selected, "select-all", self.reduce_motion))
                         .on_click(cx.listener({
                             let visible_ids = visible_ids.clone();
                             move |this: &mut Self, _, _, cx| {

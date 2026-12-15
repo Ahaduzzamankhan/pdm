@@ -112,6 +112,9 @@ pub struct AppSettings {
     /// Reduced-motion preference: collapse every non-essential transition
     /// to a single frame. Engine progress is unaffected.
     pub reduce_motion: bool,
+    /// Smooth (eased) mouse-wheel/trackpad scrolling. When off, wheel
+    /// events scroll natively/instantly.
+    pub scroll_smoothing: bool,
     pub start_queued_automatically: bool,
     /// Show in-app toast notifications (errors are always shown).
     pub notifications_enabled: bool,
@@ -180,6 +183,7 @@ impl Default for AppSettings {
             global_speed_limit: None,
             theme: "system".to_string(),
             reduce_motion: false,
+            scroll_smoothing: true,
             start_queued_automatically: true,
             notifications_enabled: true,
             auto_check_updates: true,
@@ -234,6 +238,10 @@ impl AppSettings {
             (
                 "reduce_motion",
                 if self.reduce_motion { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "scroll_smoothing",
+                if self.scroll_smoothing { "1" } else { "0" }.to_string(),
             ),
             (
                 "start_queued_automatically",
@@ -369,6 +377,9 @@ impl AppSettings {
             }
             "reduce_motion" => {
                 self.reduce_motion = value == "1" || value == "true";
+            }
+            "scroll_smoothing" => {
+                self.scroll_smoothing = value == "1" || value == "true";
             }
             "start_queued_automatically" => {
                 self.start_queued_automatically = value == "1" || value == "true";

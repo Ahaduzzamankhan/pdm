@@ -6,10 +6,12 @@ pub mod button;
 pub mod icon;
 pub mod input;
 pub mod motion;
+pub mod spinner;
 pub mod theme;
 
 pub use assets::EmbeddedAssets;
 pub use button::Button;
 pub use icon::{Icon, IconName};
 pub use input::{Input, InputEvent, InputState};
+pub use spinner::Spinner;
 pub use theme::Theme;

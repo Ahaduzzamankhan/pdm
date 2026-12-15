@@ -139,9 +139,14 @@ impl SortKey {
 
 #[derive(Debug, Clone)]
 struct Notice {
+    /// Stable identity for entrance/exit animation keys.
+    id: u64,
     kind: NoticeKind,
     message: String,
     at: Instant,
+    /// Set when dismissal/expiry begins; the notice renders its exit
+    /// animation for one transition duration, then is removed.
+    exiting_since: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +168,12 @@ pub struct PdmApp {
     focus_handle: FocusHandle,
     scroll: ScrollHandle,
     list_scroll_x: ScrollHandle,
+    sidebar_scroll: ScrollHandle,
+    settings_scroll: ScrollHandle,
+    add_scroll: ScrollHandle,
+    batch_scroll: ScrollHandle,
+    history_scroll: ScrollHandle,
+    details_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 
     downloads: Vec<DownloadDto>,
@@ -237,6 +248,7 @@ pub struct PdmApp {
     set_clipboard_ext: Entity<InputState>,
     settings_theme: String,
     settings_reduce_motion: bool,
+    settings_scroll_smooth: bool,
     settings_section: String,
     browser_statuses: Vec<crate::services::browsers::BrowserStatus>,
     settings_auto_start: bool,
@@ -312,6 +324,9 @@ pub struct PdmApp {
     /// own next frame without forcing the whole app view to re-render.
     pulse_views: RefCell<HashMap<String, Entity<PulseDotView>>>,
     bar_views: RefCell<HashMap<String, Entity<IndeterminateBarView>>>,
+    /// Central animation state (smooth scroll, download smoothing, updater).
+    anims: ui::animation::AppAnimations,
+    next_notice_id: u64,
 }
 
 fn shutdown_pc() {
@@ -400,6 +415,12 @@ impl PdmApp {
             focus_handle: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             list_scroll_x: ScrollHandle::new(),
+            sidebar_scroll: ScrollHandle::new(),
+            settings_scroll: ScrollHandle::new(),
+            add_scroll: ScrollHandle::new(),
+            batch_scroll: ScrollHandle::new(),
+            history_scroll: ScrollHandle::new(),
+            details_scroll: ScrollHandle::new(),
             _subscriptions: Vec::new(),
             downloads: Vec::new(),
             settings: AppSettings::default(),
@@ -467,6 +488,7 @@ impl PdmApp {
             set_clipboard_ext: set_clipboard_ext.clone(),
             settings_theme: "system".to_string(),
             settings_reduce_motion: false,
+            settings_scroll_smooth: true,
             settings_section: "general".to_string(),
             browser_statuses: Vec::new(),
             settings_auto_start: true,
@@ -532,6 +554,8 @@ impl PdmApp {
             speed_tick: 0,
             pulse_views: RefCell::new(HashMap::new()),
             bar_views: RefCell::new(HashMap::new()),
+            anims: ui::animation::AppAnimations::new(),
+            next_notice_id: 1,
         };
 
         // OS-initiated closes (Alt+F4, taskbar Close) go through the same
@@ -698,13 +722,20 @@ impl PdmApp {
         if kind != NoticeKind::Error && !self.settings.notifications_enabled {
             return;
         }
+        let id = self.next_notice_id;
+        self.next_notice_id = self.next_notice_id.wrapping_add(1).max(1);
         self.notices.push(Notice {
+            id,
             kind,
             message: message.into(),
             at: Instant::now(),
+            exiting_since: None,
         });
         if self.notices.len() > 4 {
-            self.notices.remove(0);
+            // Fade the oldest notice out instead of vanishing it instantly.
+            if let Some(oldest) = self.notices.iter_mut().find(|n| n.exiting_since.is_none()) {
+                oldest.exiting_since = Some(Instant::now());
+            }
         }
     }
 
@@ -771,16 +802,28 @@ impl PdmApp {
                 }
             }
         }
+        let animating = self.tick_animations();
         !self.deferred_events.is_empty()
-            || self
-                .notices
-                .first()
-                .is_some_and(|notice| notice.at.elapsed() >= Duration::from_secs(6))
+            || animating
+            || self.notices.iter().any(|notice| {
+                notice.exiting_since.is_some()
+                    || notice.at.elapsed() >= ui::animations::notification::NOTICE_LIFETIME
+            })
     }
 
     fn drain_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.notices
-            .retain(|notice| notice.at.elapsed() < Duration::from_secs(6));
+        let exit_dur = motion::duration(motion::BASE_MS, self.settings.reduce_motion);
+        self.notices.retain(|notice| match notice.exiting_since {
+            Some(since) => since.elapsed() < exit_dur,
+            None => notice.at.elapsed() < ui::animations::notification::NOTICE_LIFETIME,
+        });
+        for notice in &mut self.notices {
+            if notice.exiting_since.is_none()
+                && notice.at.elapsed() >= ui::animations::notification::NOTICE_LIFETIME
+            {
+                notice.exiting_since = Some(Instant::now());
+            }
+        }
         let queued = std::mem::take(&mut self.deferred_events);
         for event in queued {
             self.apply_event(event, window, cx);
@@ -1693,6 +1736,7 @@ impl PdmApp {
         }
         self.settings_theme = s.theme.clone();
         self.settings_reduce_motion = s.reduce_motion;
+        self.settings_scroll_smooth = s.scroll_smoothing;
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
         self.settings_auto_check = s.auto_check_updates;
@@ -1874,6 +1918,7 @@ impl PdmApp {
         next.global_speed_limit = speed.trim().parse::<u64>().ok().filter(|v| *v > 0);
         next.theme = self.settings_theme.clone();
         next.reduce_motion = self.settings_reduce_motion;
+        next.scroll_smoothing = self.settings_scroll_smooth;
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
         next.auto_check_updates = self.settings_auto_check;
@@ -2401,7 +2446,11 @@ impl PdmApp {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon_element(AssetIcon::Download, palette.primary, px(28.0))),
+                        .child(icon_element(
+                            AssetIcon::CloudDownload,
+                            palette.primary,
+                            px(28.0),
+                        )),
                 )
                 .child(text_element(
                     title,
@@ -2471,7 +2520,15 @@ impl PdmApp {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.scroll);
+            .track_scroll(&self.scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    ui::animations::scroll::ScrollKind::MainList,
+                    event,
+                    window,
+                    cx,
+                );
+            }));
         for &index in visible {
             list = list.child(self.render_row(palette, &self.downloads[index], cx));
         }
@@ -2547,6 +2604,7 @@ impl PdmApp {
         let is_selected = self.selection.contains(&item.id);
         let is_focused = self.focused_id.as_deref() == Some(item.id.as_str());
         let fraction = format::progress_of(item.downloaded_bytes, item.total_bytes);
+        let fraction = self.anims.downloads.fraction(&item.id, fraction);
         let status_color = palette.status_color(&item.status);
         let category_color = self.category_color(palette, item.category_id);
         let id = item.id.clone();
@@ -2689,7 +2747,7 @@ impl PdmApp {
                 .items_end()
                 .gap_0()
                 .child(mono_element(
-                    format::format_speed(item.speed),
+                    format::format_speed(self.anims.downloads.speed(&item.id, item.speed)),
                     palette.primary,
                     px(13.0),
                     FontWeight::MEDIUM,
@@ -2905,6 +2963,19 @@ impl PdmApp {
                         // showing a dead 0% bar.
                         if let Some(bar) = indeterminate.clone() {
                             bar.into_any_element()
+                        } else if item.status == "completed"
+                            && !self.reduce_motion
+                            && self
+                                .anims
+                                .downloads
+                                .just_changed(&item.id, Duration::from_millis(motion::COMPLETE_MS))
+                        {
+                            ui::animations::transition::pulse_once(
+                                progress_bar(palette, fraction, bar_color, px(4.0)),
+                                SharedString::from(format!("row-complete-{}", item.id)),
+                                motion::COMPLETE_MS,
+                                self.reduce_motion,
+                            )
                         } else {
                             progress_bar(palette, fraction, bar_color, px(4.0))
                         },
@@ -2977,6 +3048,12 @@ impl PdmApp {
                 )
             })
             .child(row_actions)
+            .with_animation(
+                SharedString::from(format!("row-enter-{}", item.id)),
+                Animation::new(motion::duration(motion::BASE_MS, self.reduce_motion))
+                    .with_easing(motion::ease_out_cubic),
+                |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * 6.0)),
+            )
             .into_any_element()
     }
 
@@ -3155,6 +3232,7 @@ impl PdmApp {
         };
         let status_color = palette.status_color(&item.status);
         let fraction = format::progress_of(item.downloaded_bytes, item.total_bytes);
+        let fraction = self.anims.downloads.fraction(&item.id, fraction);
         let category_color = self.category_color(palette, item.category_id);
         let detail_id = item.id.clone();
 
@@ -3170,6 +3248,15 @@ impl PdmApp {
             .border_color(palette.border_subtle)
             .bg(palette.surface)
             .overflow_y_scroll()
+            .track_scroll(&self.details_scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    ui::animations::scroll::ScrollKind::Details,
+                    event,
+                    window,
+                    cx,
+                );
+            }))
             .p_3()
             .gap_2()
             .child(
@@ -3961,6 +4048,15 @@ impl PdmApp {
             .px_4()
             .py_3()
             .overflow_y_scroll()
+            .track_scroll(&self.add_scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    ui::animations::scroll::ScrollKind::AddDialog,
+                    event,
+                    window,
+                    cx,
+                );
+            }))
             .child(
                 self.form_field(
                     palette,
@@ -4211,7 +4307,7 @@ impl PdmApp {
                                 FontWeight::NORMAL,
                             )),
                     )
-                    .child(checkbox_visual(palette, self.add_start_now)),
+                    .child(checkbox_visual(palette, self.add_start_now, "add-start-now", self.reduce_motion)),
             );
 
         if let Some(probe_box) = probe_box {
@@ -4348,6 +4444,15 @@ impl PdmApp {
             .flex_col()
             .max_h(px(260.0))
             .overflow_y_scroll()
+            .track_scroll(&self.batch_scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    ui::animations::scroll::ScrollKind::BatchDialog,
+                    event,
+                    window,
+                    cx,
+                );
+            }))
             .rounded_md()
             .border_1()
             .border_color(palette.border)
@@ -4412,7 +4517,12 @@ impl PdmApp {
                             }
                             cx.notify();
                         }))
-                        .child(checkbox_visual(palette, checked))
+                        .child(checkbox_visual(
+                            palette,
+                            checked,
+                            "batch-entry",
+                            self.reduce_motion,
+                        ))
                         .child(
                             div()
                                 .flex_1()
@@ -4683,7 +4793,16 @@ impl PdmApp {
             .gap_4()
             .px_5()
             .py_4()
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&self.settings_scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    ui::animations::scroll::ScrollKind::Settings,
+                    event,
+                    window,
+                    cx,
+                );
+            }));
 
         match self.settings_section.as_str() {
             "downloads" => {
@@ -4818,7 +4937,7 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_auto_extract)),
+                            .child(checkbox_visual(palette, self.settings_auto_extract, "auto-extract", self.reduce_motion)),
                     )
                     .child(
                         div()
@@ -4850,7 +4969,7 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_scan)),
+                            .child(checkbox_visual(palette, self.settings_scan, "scan", self.reduce_motion)),
                     );
             }
             "window" => {
@@ -4911,7 +5030,7 @@ impl PdmApp {
                                     FontWeight::NORMAL,
                                 )),
                         )
-                        .child(checkbox_visual(palette, value))
+                        .child(checkbox_visual(palette, value, id, self.reduce_motion))
                 };
                 content = content
                     .child(Self::section_label(palette, "WINDOW & SYSTEM TRAY"))
@@ -5004,7 +5123,50 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_reduce_motion)),
+                            .child(checkbox_visual(
+                                palette,
+                                self.settings_reduce_motion,
+                                "reduce-motion",
+                                self.reduce_motion,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-scroll-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_scroll_smooth = !this.settings_scroll_smooth;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Smooth scrolling",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "Ease mouse-wheel and trackpad scrolling in lists and dialogs. Turn off for instant, native scrolling.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(
+                                palette,
+                                self.settings_scroll_smooth,
+                                "scroll-smooth",
+                                self.reduce_motion,
+                            )),
                     );
             }
             "browser" => {
@@ -5197,7 +5359,7 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_notifications)),
+                            .child(checkbox_visual(palette, self.settings_notifications, "notifications", self.reduce_motion)),
                     )
                     .child(
                         div()
@@ -5372,7 +5534,12 @@ impl PdmApp {
                                         }
                                         cx.notify();
                                     }))
-                                    .child(checkbox_visual(palette, enabled)),
+                                    .child(checkbox_visual(
+                                        palette,
+                                        enabled,
+                                        &format!("rule-{index}"),
+                                        self.reduce_motion,
+                                    )),
                             )
                             .child(
                                 div()
@@ -5862,7 +6029,7 @@ impl PdmApp {
                                 this.settings_auto_retry = !this.settings_auto_retry;
                                 cx.notify();
                             }))
-                            .child(checkbox_visual(palette, self.settings_auto_retry))
+                            .child(checkbox_visual(palette, self.settings_auto_retry, "auto-retry", self.reduce_motion))
                             .child(text_element(
                                 "Retry failed downloads automatically",
                                 palette.text,
@@ -5940,14 +6107,30 @@ impl PdmApp {
                     }
                     UpdateUiState::Checking => {
                         content = content.child(
-                            div().pt_1().child(
-                                Button::new("update-checking")
-                                    .rounded(px(6.0))
-                                    .secondary()
-                                    .small()
-                                    .loading(true)
-                                    .label("Checking for updates…"),
-                            ),
+                            div()
+                                .pt_1()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(ui::animations::loading::spinner_element(
+                                    palette.primary,
+                                    px(16.0),
+                                    ui::animations::loading::should_animate(
+                                        ui::animations::updater::uses_spinner(&self.update_state),
+                                        self.reduce_motion,
+                                    ),
+                                    SharedString::from(format!(
+                                        "update-{}-spinner",
+                                        ui::animations::updater::state_key(&self.update_state)
+                                    )),
+                                ))
+                                .child(text_element(
+                                    "Checking for updates…",
+                                    palette.faint,
+                                    px(12.0),
+                                    FontWeight::NORMAL,
+                                )),
                         );
                     }
                     UpdateUiState::UpToDate => {
@@ -5982,6 +6165,7 @@ impl PdmApp {
                         } else {
                             0.0
                         };
+                        let fraction = self.update_fraction_smooth() as f64;
                         content = content
                             .child(text_element(
                                 format!("Version {} is available.", self.update_latest_version),
@@ -6047,6 +6231,7 @@ impl PdmApp {
                         } else {
                             0.0
                         };
+                        let fraction = self.update_fraction_smooth() as f64;
                         content = content
                             .child(progress_bar(palette, fraction, palette.primary, px(6.0)))
                             .child(mono_element(
@@ -6080,12 +6265,31 @@ impl PdmApp {
                             );
                     }
                     UpdateUiState::Verifying => {
-                        content = content.child(text_element(
-                            "Verifying download…",
-                            palette.faint,
-                            px(12.0),
-                            FontWeight::NORMAL,
-                        ));
+                        content = content.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(ui::animations::loading::spinner_element(
+                                    palette.primary,
+                                    px(16.0),
+                                    ui::animations::loading::should_animate(
+                                        ui::animations::updater::uses_spinner(&self.update_state),
+                                        self.reduce_motion,
+                                    ),
+                                    SharedString::from(format!(
+                                        "update-{}-spinner",
+                                        ui::animations::updater::state_key(&self.update_state)
+                                    )),
+                                ))
+                                .child(text_element(
+                                    "Verifying download…",
+                                    palette.faint,
+                                    px(12.0),
+                                    FontWeight::NORMAL,
+                                )),
+                        );
                     }
                     UpdateUiState::Ready => {
                         content = content
@@ -6112,12 +6316,27 @@ impl PdmApp {
                             );
                     }
                     UpdateUiState::Installing => {
-                        content = content.child(text_element(
-                            "Installing update…",
-                            palette.faint,
-                            px(12.0),
-                            FontWeight::NORMAL,
-                        ));
+                        content = content
+                            .child(self.bar_view(
+                                cx,
+                                SharedString::from(format!(
+                                    "update-{}-bar",
+                                    ui::animations::updater::state_key(&self.update_state)
+                                )),
+                                palette.border,
+                                palette.primary,
+                                px(6.0),
+                                ui::animations::loading::should_animate(
+                                    ui::animations::updater::uses_indeterminate(&self.update_state),
+                                    self.reduce_motion,
+                                ),
+                            ))
+                            .child(text_element(
+                                "Installing update…",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            ));
                     }
                     UpdateUiState::Failed => {
                         content = content.child(
@@ -6191,7 +6410,7 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_auto_check)),
+                            .child(checkbox_visual(palette, self.settings_auto_check, "auto-check", self.reduce_motion)),
                     )
                     .child(Self::section_label(palette, "LICENSES"))
                     .child(text_element(
@@ -6247,7 +6466,7 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_auto_start)),
+                            .child(checkbox_visual(palette, self.settings_auto_start, "auto-start", self.reduce_motion)),
                     )
                     .child(
                         div()
@@ -6279,7 +6498,7 @@ impl PdmApp {
                                         FontWeight::NORMAL,
                                     )),
                             )
-                            .child(checkbox_visual(palette, self.settings_clipboard)),
+                            .child(checkbox_visual(palette, self.settings_clipboard, "clipboard", self.reduce_motion)),
                     )
                     .child(
                         div()
@@ -6324,6 +6543,15 @@ impl PdmApp {
         }
 
         let _ = theme_choice;
+
+        // Section-switch fade/slide (keyed by section so it replays per tab).
+        let content = ui::animations::transition::enter(
+            content,
+            SharedString::from(format!("settings-section-{}", self.settings_section)),
+            motion::TAB_MS,
+            self.reduce_motion,
+            6.0,
+        );
 
         let body = div()
             .id("settings-body")
@@ -6392,6 +6620,15 @@ impl PdmApp {
             .py_3()
             .gap_1()
             .overflow_y_scroll()
+            .track_scroll(&self.history_scroll)
+            .on_scroll_wheel(cx.listener(|this, event, window, cx| {
+                this.on_smooth_wheel(
+                    ui::animations::scroll::ScrollKind::HistoryDialog,
+                    event,
+                    window,
+                    cx,
+                );
+            }))
             .max_h(px(480.0));
 
         if self.history.is_empty() {
@@ -6550,7 +6787,12 @@ impl PdmApp {
                                 FontWeight::NORMAL,
                             )),
                     )
-                    .child(checkbox_visual(palette, self.delete_files)),
+                    .child(checkbox_visual(
+                        palette,
+                        self.delete_files,
+                        "delete-files",
+                        self.reduce_motion,
+                    )),
             )
             .child(
                 div()
@@ -6748,7 +6990,7 @@ impl PdmApp {
                     // positioned, so no offset animation here.
                     .with_animation(
                         "context-menu-enter",
-                        Animation::new(motion::duration(motion::FAST_MS, self.reduce_motion))
+                        Animation::new(motion::duration(motion::DROPDOWN_MS, self.reduce_motion))
                             .with_easing(motion::ease_out_cubic),
                         |this, delta| this.opacity(delta),
                     ),
@@ -6768,77 +7010,100 @@ impl PdmApp {
             .w(px(340.0))
             .max_w_full();
 
-        for (index, notice) in self.notices.clone().iter().enumerate() {
+        for notice in self.notices.clone() {
+            let notice_id = notice.id;
+            let phase = ui::animations::notification::phase(
+                notice.at.elapsed(),
+                notice.exiting_since.map(|t| t.elapsed()),
+                self.reduce_motion,
+            );
+            if phase == ui::animations::notification::NoticePhase::Gone {
+                continue;
+            }
             let (color, icon) = match notice.kind {
                 NoticeKind::Success => (palette.success, AssetIcon::CircleCheck),
                 NoticeKind::Error => (palette.danger, AssetIcon::CircleAlert),
                 NoticeKind::Info => (palette.info, AssetIcon::Info),
             };
             let message = notice.message.clone();
-            stack = stack.child(
-                div()
-                    .id(SharedString::from(format!("notice-{index}")))
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(palette.border)
-                    .bg(palette.surface_raised)
-                    .shadow_lg()
-                    .child(icon_element(icon, color, px(18.0)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .text_color(palette.text)
-                            .child(message),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("notice-close-{index}")))
-                            .rounded(px(6.0))
-                            .ghost()
-                            .xsmall()
-                            .compact()
-                            .icon(AssetIcon::X)
-                            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                                if index < this.notices.len() {
-                                    this.notices.remove(index);
+            let card = div()
+                .id(SharedString::from(format!("notice-{notice_id}")))
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(palette.border)
+                .bg(palette.surface_raised)
+                .shadow_lg()
+                .child(icon_element(icon, color, px(18.0)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(palette.text)
+                        .child(message),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("notice-close-{notice_id}")))
+                        .rounded(px(6.0))
+                        .ghost()
+                        .xsmall()
+                        .compact()
+                        .icon(AssetIcon::X)
+                        .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                            if let Some(n) = this.notices.iter_mut().find(|n| n.id == notice_id) {
+                                if n.exiting_since.is_none() {
+                                    n.exiting_since = Some(Instant::now());
                                 }
-                                cx.notify();
-                            })),
-                    )
-                    .with_animation(
-                        SharedString::from(format!("notice-enter-{index}")),
-                        Animation::new(motion::duration(motion::BASE_MS, self.reduce_motion))
-                            .with_easing(motion::ease_out_cubic),
-                        |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * 10.0)),
-                    ),
-            );
+                            }
+                            cx.notify();
+                        })),
+                );
+            let card: AnyElement = if let Some(since) = notice.exiting_since {
+                ui::animations::transition::fade_out(
+                    card,
+                    SharedString::from(format!("notice-exit-{notice_id}-{since:?}")),
+                    motion::BASE_MS,
+                    self.reduce_motion,
+                )
+                .into_any_element()
+            } else {
+                card.with_animation(
+                    SharedString::from(format!("notice-enter-{notice_id}")),
+                    Animation::new(motion::duration(motion::TOAST_MS, self.reduce_motion))
+                        .with_easing(motion::ease_out_cubic),
+                    |this, delta| this.opacity(delta).relative().top(px((1.0 - delta) * 10.0)),
+                )
+                .into_any_element()
+            };
+            stack = stack.child(card);
         }
         stack.into_any_element()
     }
 }
 
-fn checkbox_visual(palette: &Palette, checked: bool) -> AnyElement {
+fn checkbox_visual(palette: &Palette, checked: bool, key: &str, reduced: bool) -> AnyElement {
+    let (from_bg, to_bg) = if checked {
+        (palette.background, palette.primary)
+    } else {
+        (palette.primary, palette.background)
+    };
+    let (from_border, to_border) = if checked {
+        (palette.border, palette.primary)
+    } else {
+        (palette.primary, palette.border)
+    };
     div()
         .size(px(16.0))
         .rounded(px(4.0))
         .border_1()
-        .border_color(if checked {
-            palette.primary
-        } else {
-            palette.border
-        })
-        .bg(if checked {
-            palette.primary
-        } else {
-            palette.background
-        })
+        .border_color(from_border)
+        .bg(from_bg)
         .flex()
         .items_center()
         .justify_center()
@@ -6846,5 +7111,20 @@ fn checkbox_visual(palette: &Palette, checked: bool) -> AnyElement {
         .when(checked, |this| {
             this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(11.0)))
         })
+        // Short color settle on toggle; keyed by state so each flip plays
+        // from the opposite color. Reduced motion collapses to one frame.
+        .with_animation(
+            SharedString::from(format!("check-{key}-{checked}")),
+            Animation::new(motion::duration(motion::FAST_MS, reduced))
+                .with_easing(motion::ease_out_cubic),
+            move |this, delta| {
+                this.bg(ui::animations::interaction::lerp_color(from_bg, to_bg, delta))
+                    .border_color(ui::animations::interaction::lerp_color(
+                        from_border,
+                        to_border,
+                        delta,
+                    ))
+            },
+        )
         .into_any_element()
 }
