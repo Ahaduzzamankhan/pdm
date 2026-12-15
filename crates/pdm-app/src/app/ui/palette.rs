@@ -1,5 +1,5 @@
 #![allow(unused_imports)]
-//! Semantic color palette derived from the active gpui-kit theme.
+//! Semantic color palette derived from the active `pdm-ui` theme.
 
 use gpui::*;
 
@@ -7,8 +7,10 @@ use gpui::*;
 pub(crate) struct Palette {
     pub(crate) background: Hsla,
     pub(crate) surface: Hsla,
+    pub(crate) surface_raised: Hsla,
     pub(crate) sidebar: Hsla,
     pub(crate) border: Hsla,
+    pub(crate) border_subtle: Hsla,
     pub(crate) text: Hsla,
     pub(crate) faint: Hsla,
     pub(crate) primary: Hsla,
@@ -22,6 +24,8 @@ pub(crate) struct Palette {
     pub(crate) danger: Hsla,
     pub(crate) danger_fg: Hsla,
     pub(crate) info: Hsla,
+    pub(crate) violet: Hsla,
+    pub(crate) indigo: Hsla,
     pub(crate) chart_1: Hsla,
     pub(crate) chart_2: Hsla,
 }
@@ -35,8 +39,10 @@ impl Palette {
         Self {
             background: t.background,
             surface: t.list,
+            surface_raised: t.surface_raised,
             sidebar: t.sidebar,
             border: t.border,
+            border_subtle: t.border_subtle,
             text: t.foreground,
             faint: t.muted_foreground,
             primary: t.primary,
@@ -50,6 +56,8 @@ impl Palette {
             danger: t.danger,
             danger_fg: t.danger_foreground,
             info: t.info,
+            violet: t.violet,
+            indigo: t.indigo,
             chart_1: t.chart_1,
             chart_2: t.chart_2,
         }
@@ -70,9 +78,9 @@ impl Palette {
 
 pub(crate) fn overlay_color() -> Hsla {
     Hsla {
-        h: 0.0,
-        s: 0.0,
-        l: 0.0,
-        a: 0.45,
+        h: 222.0 / 360.0,
+        s: 0.42,
+        l: 0.05,
+        a: 0.62,
     }
 }

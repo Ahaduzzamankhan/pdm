@@ -173,7 +173,7 @@ impl PdmApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .w(px(44.0))
+                    .w(px(46.0))
                     .h_full()
                     .flex_shrink_0()
                     .cursor_pointer()
@@ -217,11 +217,11 @@ impl PdmApp {
             .flex()
             .flex_row()
             .items_center()
-            .h(px(44.0))
+            .h(px(46.0))
             .flex_shrink_0()
             .when(cfg!(target_os = "macos"), |this| this.pl(px(84.0)))
             .border_b_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .bg(palette.sidebar)
             .child(drag_zone(
                 "titlebar-drag-start",
@@ -235,9 +235,9 @@ impl PdmApp {
                     .flex_shrink_0()
                     .child(
                         img("icons/icon.png")
-                            .w(px(20.0))
-                            .h(px(20.0))
-                            .rounded(px(5.0))
+                            .w(px(22.0))
+                            .h(px(22.0))
+                            .rounded(px(6.0))
                             .flex_shrink_0(),
                     )
                     .child(
@@ -247,6 +247,7 @@ impl PdmApp {
                             .text_color(palette.text)
                             .child("PDM"),
                     )
+                    .child(div().w(px(1.0)).h(px(12.0)).bg(palette.border).mx_1())
                     .child(
                         div()
                             .truncate()
@@ -257,9 +258,9 @@ impl PdmApp {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .px_1()
+                            .px_2()
                             .py(px(1.0))
-                            .rounded(px(4.0))
+                            .rounded_full()
                             .border_1()
                             .border_color(palette.border)
                             .bg(palette.surface)
@@ -282,14 +283,14 @@ impl PdmApp {
                         .child(
                             div()
                                 .w(px(1.0))
-                                .h(px(14.0))
-                                .bg(palette.border)
-                                .mx_1()
+                                .h(px(16.0))
+                                .bg(palette.border_subtle)
+                                .mx_2()
                                 .flex_shrink_0(),
                         )
                         .child(
                             Button::new("tb-theme")
-                                .rounded(px(6.0))
+                                .rounded(px(7.0))
                                 .ghost()
                                 .small()
                                 .compact()
@@ -303,6 +304,7 @@ impl PdmApp {
                                     this.toggle_theme(window, cx);
                                 })),
                         )
+                        .child(div().w(px(6.0)))
                         .child(window_control("win-min", AssetIcon::Minus, false, cx))
                         .child(window_control(
                             "win-max",
@@ -331,13 +333,19 @@ impl PdmApp {
             .flex_row()
             .items_center()
             .gap_2()
-            .w(px(320.0))
-            .max_w(px(420.0))
+            .h(px(34.0))
+            .px_2()
+            .w(px(360.0))
+            .max_w(px(480.0))
+            .rounded(px(9.0))
+            .border_1()
+            .border_color(palette.border)
+            .bg(palette.surface)
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.search_input.clone())
                         .appearance(false)
-                        .bordered(true)
+                        .bordered(false)
                         .cleanable(true)
                         .leading_icon(AssetIcon::Search)
                         .h(px(28.0)),
@@ -346,16 +354,16 @@ impl PdmApp {
             .child(
                 div()
                     .flex_shrink_0()
-                    .px_1()
+                    .px(px(6.0))
                     .py(px(1.0))
-                    .rounded(px(4.0))
+                    .rounded(px(5.0))
                     .border_1()
                     .border_color(palette.border)
-                    .bg(palette.surface)
+                    .bg(palette.background)
                     .font_family("Space Mono")
                     .text_xs()
                     .text_color(palette.faint)
-                    .child("Ctrl+F"),
+                    .child("Ctrl F"),
             );
 
         let action = |id: &'static str,
@@ -390,30 +398,29 @@ impl PdmApp {
             .flex_row()
             .items_center()
             .gap_2()
-            .h(px(48.0))
+            .h(px(54.0))
             .flex_shrink_0()
-            .px_3()
+            .px_4()
             .border_b_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .bg(palette.background)
             .child(search)
+            .child(div().w(px(2.0)))
             .child(
-                div().px_1().child(
-                    Button::new("tb-add")
-                        .rounded(px(6.0))
-                        .primary()
-                        .small()
-                        .icon(AssetIcon::Plus)
-                        .label("Add download")
-                        .tooltip("Add download (Ctrl+N)")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_add(window, cx);
-                        })),
-                ),
+                Button::new("tb-add")
+                    .rounded(px(8.0))
+                    .primary()
+                    .small()
+                    .icon(AssetIcon::Plus)
+                    .label("Add download")
+                    .tooltip("Add download (Ctrl+N)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_add(window, cx);
+                    })),
             )
             .child(
                 Button::new("tb-batch")
-                    .rounded(px(6.0))
+                    .rounded(px(8.0))
                     .secondary()
                     .small()
                     .icon(AssetIcon::ListChecks)
@@ -424,9 +431,19 @@ impl PdmApp {
                     })),
             )
             .child(
+                div()
+                    .w(px(1.0))
+                    .h(px(20.0))
+                    .mx_1()
+                    .bg(palette.border_subtle)
+                    .flex_shrink_0(),
+            )
+            .child(
                 Button::new("act-refresh")
-                    .rounded(px(6.0))
+                    .rounded(px(8.0))
                     .ghost()
+                    .small()
+                    .compact()
                     .icon(AssetIcon::RefreshCw)
                     .tooltip("Refresh (F5)")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -439,12 +456,14 @@ impl PdmApp {
                     .relative()
                     .child(
                         Button::new("act-telemetry")
-                            .rounded(px(6.0))
+                            .rounded(px(8.0))
                             .ghost()
+                            .small()
                             .compact()
                             .selected(self.show_telemetry)
                             .icon(AssetIcon::Gauge)
-                            .tooltip("Engine telemetry")
+                            .label("Speed")
+                            .tooltip("Speed and engine telemetry")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_telemetry = !this.show_telemetry;
                                 cx.notify();
@@ -480,13 +499,13 @@ impl PdmApp {
                             div()
                                 .absolute()
                                 .left(px(0.0))
-                                .top(px(36.0))
-                                .w(px(264.0))
+                                .top(px(38.0))
+                                .w(px(272.0))
                                 .p_3()
-                                .rounded_md()
+                                .rounded(px(12.0))
                                 .border_1()
                                 .border_color(palette.border)
-                                .bg(palette.surface)
+                                .bg(palette.surface_raised)
                                 .shadow_lg()
                                 .flex()
                                 .flex_col()
@@ -509,12 +528,12 @@ impl PdmApp {
                                         )
                                         .child(
                                             div()
-                                                .px_1()
+                                                .px_2()
                                                 .py(px(1.0))
-                                                .rounded(px(4.0))
+                                                .rounded_full()
                                                 .border_1()
-                                                .border_color(palette.success)
-                                                .bg(palette.success.opacity(0.15))
+                                                .border_color(palette.success.opacity(0.35))
+                                                .bg(palette.success.opacity(0.12))
                                                 .font_family("Space Mono")
                                                 .text_xs()
                                                 .text_color(palette.success)
@@ -540,8 +559,10 @@ impl PdmApp {
             )
             .child(
                 Button::new("act-details")
-                    .rounded(px(6.0))
+                    .rounded(px(8.0))
                     .ghost()
+                    .small()
+                    .compact()
                     .selected(self.show_details)
                     .icon(AssetIcon::Info)
                     .tooltip("Toggle details (Ctrl+I)")
@@ -578,7 +599,7 @@ impl PdmApp {
                 self,
                 cx,
             ))
-            .child(div().w(px(1.0)).h(px(20.0)).bg(palette.border))
+            .child(div().w(px(1.0)).h(px(20.0)).bg(palette.border_subtle))
             .child(action(
                 "act-remove",
                 AssetIcon::Trash,
@@ -606,26 +627,25 @@ impl PdmApp {
         collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let color = color_override.unwrap_or(if active {
-            palette.accent_fg
+        let color = if active {
+            color_override.unwrap_or(palette.accent_fg)
         } else {
-            palette.faint
-        });
+            color_override.unwrap_or(palette.faint)
+        };
         let mut item = div()
             .id(SharedString::from(format!("nav-{}", id.into())))
             .flex()
             .flex_row()
             .items_center()
             .gap_2()
-            .h(px(32.0))
+            .h(px(34.0))
             .px_2()
-            .rounded_md()
+            .rounded(px(8.0))
             .cursor_pointer()
             .when(collapsed, |this| this.justify_center())
-            .when(active, |this| this.bg(palette.accent))
             .when(!active, |this| this.hover(|s| s.bg(palette.hover)))
             .when(active, |this| {
-                this.child(
+                this.bg(palette.accent).child(
                     div()
                         .w(px(3.0))
                         .h(px(16.0))
@@ -660,9 +680,15 @@ impl PdmApp {
                     .px_1()
                     .rounded_full()
                     .bg(if active {
-                        palette.primary_fg.opacity(0.18)
+                        palette.primary_fg.opacity(0.16)
                     } else {
-                        palette.border
+                        palette.surface_raised
+                    })
+                    .border_1()
+                    .border_color(if active {
+                        palette.primary_fg.opacity(0.10)
+                    } else {
+                        palette.border_subtle
                     })
                     .flex()
                     .items_center()

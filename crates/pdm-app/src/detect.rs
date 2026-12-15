@@ -54,7 +54,7 @@ impl ClipboardRules {
             return true;
         }
         match extension_of(url) {
-            Some(extension) => self.extensions.iter().any(|allowed| *allowed == extension),
+            Some(extension) => self.extensions.contains(&extension),
             None => false,
         }
     }

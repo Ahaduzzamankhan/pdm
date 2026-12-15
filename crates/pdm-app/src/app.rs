@@ -1314,6 +1314,8 @@ impl PdmApp {
             palette.info,
             palette.chart_1,
             palette.chart_2,
+            palette.violet,
+            palette.indigo,
             palette.faint,
         ];
         let slot = category_id
@@ -2267,20 +2269,20 @@ impl PdmApp {
                 .p_6()
                 .child(
                     div()
-                        .size(px(56.0))
-                        .rounded_lg()
+                        .size(px(64.0))
+                        .rounded(px(18.0))
                         .border_1()
-                        .border_color(palette.border)
+                        .border_color(palette.primary.opacity(0.22))
                         .bg(palette.accent)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon_element(AssetIcon::Download, palette.primary, px(26.0))),
+                        .child(icon_element(AssetIcon::Download, palette.primary, px(28.0))),
                 )
                 .child(text_element(
                     title,
                     palette.text,
-                    px(15.0),
+                    px(16.0),
                     FontWeight::SEMIBOLD,
                 ))
                 .child(text_element(
@@ -2292,7 +2294,7 @@ impl PdmApp {
                 .when(self.downloads.is_empty(), |this| {
                     this.child(
                         Button::new("empty-add")
-                            .rounded(px(6.0))
+                            .rounded(px(8.0))
                             .primary()
                             .small()
                             .icon(AssetIcon::Plus)
@@ -2320,7 +2322,7 @@ impl PdmApp {
                 .when(!self.downloads.is_empty(), |this| {
                     this.child(
                         Button::new("empty-reset")
-                            .rounded(px(6.0))
+                            .rounded(px(8.0))
                             .ghost()
                             .small()
                             .label("Reset filters")
@@ -2524,7 +2526,7 @@ impl PdmApp {
 
         // Completed rows get a muted bar so active downloads stand out.
         let bar_color = if item.status == "completed" {
-            status_color.opacity(0.45)
+            status_color.opacity(0.55)
         } else {
             status_color
         };
@@ -2649,15 +2651,15 @@ impl PdmApp {
             .gap_2()
             .px_3()
             .py_2()
-            .min_h(px(62.0))
+            .min_h(px(64.0))
             .border_b_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .when(is_focused, |this| {
                 this.bg(palette.selected)
-                    .border_color(palette.primary.opacity(0.45))
+                    .border_color(palette.primary.opacity(0.35))
             })
             .when(!is_focused, |this| {
-                this.hover(|s| s.bg(palette.hover).border_color(palette.faint))
+                this.hover(|s| s.bg(palette.hover).border_color(palette.border))
             })
             .cursor_pointer()
             .on_click(
@@ -2683,10 +2685,12 @@ impl PdmApp {
                 let icon_open_id = item.id.clone();
                 div()
                     .id(SharedString::from(format!("row-icon-{}", item.id)))
-                    .size(px(36.0))
-                    .rounded_md()
+                    .size(px(38.0))
+                    .rounded(px(10.0))
                     .flex_shrink_0()
-                    .bg(palette.accent)
+                    .border_1()
+                    .border_color(category_color.opacity(0.20))
+                    .bg(category_color.opacity(0.10))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2725,8 +2729,8 @@ impl PdmApp {
                                 .py(px(2.0))
                                 .rounded_full()
                                 .border_1()
-                                .border_color(status_color.opacity(0.4))
-                                .bg(status_color.opacity(0.14))
+                                .border_color(status_color.opacity(0.28))
+                                .bg(status_color.opacity(0.11))
                                 .child(pulse_dot(
                                     status_color,
                                     px(6.0),
@@ -2887,23 +2891,22 @@ impl PdmApp {
             .items_center()
             .justify_between()
             .gap_2()
-            .h(px(28.0))
+            .h(px(30.0))
             .flex_shrink_0()
             .px_3()
             .border_t_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .bg(palette.sidebar)
-            .child(
-                div()
-                    .size(px(8.0))
-                    .rounded_full()
-                    .flex_shrink_0()
-                    .bg(if active > 0 {
-                        palette.success
-                    } else {
-                        palette.faint
-                    }),
-            )
+            .child(pulse_dot(
+                if active > 0 {
+                    palette.success
+                } else {
+                    palette.faint
+                },
+                px(7.0),
+                active > 0 && !self.reduce_motion,
+                "status-bar-dot",
+            ))
             .child(
                 div()
                     .flex_1()
@@ -2917,7 +2920,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("status-limit")
-                    .rounded(px(4.0))
+                    .rounded(px(6.0))
                     .ghost()
                     .xsmall()
                     .compact()
@@ -3025,13 +3028,13 @@ impl PdmApp {
             .id("details-panel")
             .flex()
             .flex_col()
-            .w(px(320.0))
+            .w(px(336.0))
             .flex_shrink_0()
             .min_h_0()
             .h_full()
             .border_l_1()
-            .border_color(palette.border)
-            .bg(palette.background)
+            .border_color(palette.border_subtle)
+            .bg(palette.surface)
             .overflow_y_scroll()
             .p_4()
             .gap_3()
@@ -3043,10 +3046,12 @@ impl PdmApp {
                     .gap_2()
                     .child(
                         div()
-                            .size(px(40.0))
-                            .rounded_md()
+                            .size(px(44.0))
+                            .rounded(px(12.0))
                             .flex_shrink_0()
-                            .bg(palette.accent)
+                            .border_1()
+                            .border_color(category_color.opacity(0.22))
+                            .bg(category_color.opacity(0.10))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3173,9 +3178,9 @@ impl PdmApp {
                     .flex_col()
                     .gap_1()
                     .p_3()
-                    .rounded_md()
+                    .rounded(px(10.0))
                     .border_1()
-                    .border_color(palette.danger)
+                    .border_color(palette.danger.opacity(0.40))
                     .bg(palette.danger.opacity(0.08))
                     .child(text_element(
                         "Error",
@@ -3513,10 +3518,10 @@ impl PdmApp {
                     .w(width)
                     .max_w_full()
                     .max_h_full()
-                    .rounded_lg()
+                    .rounded(px(14.0))
                     .border_1()
                     .border_color(palette.border)
-                    .bg(palette.background)
+                    .bg(palette.surface_raised)
                     .shadow_lg()
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
@@ -3527,10 +3532,10 @@ impl PdmApp {
                             .flex_row()
                             .items_start()
                             .gap_2()
-                            .px_4()
-                            .py_3()
+                            .px_5()
+                            .py_4()
                             .border_b_1()
-                            .border_color(palette.border)
+                            .border_color(palette.border_subtle)
                             .child(
                                 div()
                                     .flex_1()
@@ -3539,14 +3544,14 @@ impl PdmApp {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_base()
+                                            .text_size(px(16.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(palette.text)
                                             .child(title.to_string()),
                                     )
                                     .child(
                                         div()
-                                            .text_sm()
+                                            .text_xs()
                                             .text_color(palette.faint)
                                             .child(subtitle.to_string()),
                                     ),
@@ -3577,10 +3582,10 @@ impl PdmApp {
 
     fn section_label(palette: &Palette, label: &str) -> AnyElement {
         div()
-            .pt_3()
-            .pb_1()
+            .pt_4()
+            .pb_2()
             .border_b_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette.faint)
@@ -6447,12 +6452,12 @@ impl PdmApp {
             .flex()
             .flex_col()
             .gap_1()
-            .w(px(228.0))
+            .w(px(232.0))
             .p_1()
-            .rounded_md()
+            .rounded(px(10.0))
             .border_1()
             .border_color(palette.border)
-            .bg(palette.background)
+            .bg(palette.surface_raised)
             .shadow_lg();
 
         let item_row = |menu: Div,
@@ -6471,9 +6476,9 @@ impl PdmApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .h(px(30.0))
+                    .h(px(32.0))
                     .px_2()
-                    .rounded(px(4.0))
+                    .rounded(px(6.0))
                     .cursor_pointer()
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(
@@ -6553,7 +6558,7 @@ impl PdmApp {
         );
         menu = item_row(menu, "Copy URL", AssetIcon::Copy, false, cx, "copy-url");
         menu = item_row(menu, "Details", AssetIcon::Info, false, cx, "details");
-        menu = menu.child(div().h(px(1.0)).my_1().bg(palette.border));
+        menu = menu.child(div().h(px(1.0)).my_1().bg(palette.border_subtle));
         menu = item_row(menu, "Remove", AssetIcon::Trash, true, cx, "remove");
 
         div()
@@ -6613,12 +6618,12 @@ impl PdmApp {
                     .items_start()
                     .gap_2()
                     .p_3()
-                    .rounded_md()
+                    .rounded(px(12.0))
                     .border_1()
-                    .border_color(palette.border)
-                    .bg(palette.background)
+                    .border_color(color.opacity(0.35))
+                    .bg(palette.surface_raised)
                     .shadow_lg()
-                    .child(icon_element(icon, color, px(17.0)))
+                    .child(icon_element(icon, color, px(18.0)))
                     .child(
                         div()
                             .flex_1()

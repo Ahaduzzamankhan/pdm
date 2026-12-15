@@ -11,6 +11,7 @@
 //!   * CSV rows (comma, semicolon or tab separated), where the first field
 //!     that contains a URL is used. A header row with a `url`/`link` column
 //!     is skipped.
+//!
 //! Blank lines and lines starting with `#` are comments.
 
 use std::collections::HashSet;

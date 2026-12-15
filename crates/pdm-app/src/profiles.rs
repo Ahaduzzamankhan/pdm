@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
     /// Comma-separated hosts or suffixes. Empty = catch-all.
@@ -25,19 +25,6 @@ pub struct Profile {
     /// Category name, matched ignoring case. Empty = none.
     #[serde(default)]
     pub category: String,
-}
-
-impl Default for Profile {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            hosts: String::new(),
-            connections: None,
-            speed_limit: None,
-            directory: String::new(),
-            category: String::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

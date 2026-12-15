@@ -12,7 +12,34 @@ use super::super::{Filter, PdmApp, SortKey};
 use super::palette::Palette;
 use super::widgets::icon_element;
 
+/// File-category icon, matched by category name so every category gets a
+/// meaningful Lucide glyph instead of a generic tag.
+fn category_icon(name: &str) -> AssetIcon {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "documents" => AssetIcon::FileText,
+        "music" => AssetIcon::FileMusic,
+        "video" => AssetIcon::Film,
+        "programs" => AssetIcon::FileCog,
+        "compressed" => AssetIcon::FileArchive,
+        "images" => AssetIcon::FileImage,
+        "other" => AssetIcon::File,
+        _ => AssetIcon::Tag,
+    }
+}
+
 impl PdmApp {
+    fn sidebar_section_label(&self, palette: &Palette, label: &str) -> AnyElement {
+        div()
+            .px_2()
+            .pt_3()
+            .pb_1()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(palette.faint)
+            .child(label.to_string())
+            .into_any_element()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_sidebar(
         &self,
@@ -25,15 +52,12 @@ impl PdmApp {
         failed: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let collapsed = self.sidebar_collapsed;
         let mut col = div()
             .id("sidebar")
             .flex()
             .flex_col()
-            .w(if self.sidebar_collapsed {
-                px(60.0)
-            } else {
-                px(232.0)
-            })
+            .w(if collapsed { px(64.0) } else { px(240.0) })
             .flex_shrink_0()
             .min_h_0()
             .h_full()
@@ -51,7 +75,7 @@ impl PdmApp {
                     .px_2()
                     .pt_1()
                     .pb_1()
-                    .when(!self.sidebar_collapsed, |this| {
+                    .when(!collapsed, |this| {
                         this.child(
                             div()
                                 .flex_1()
@@ -61,13 +85,14 @@ impl PdmApp {
                                 .child("LIBRARY"),
                         )
                     })
+                    .when(collapsed, |this| this.justify_center())
                     .child(
                         Button::new("collapse-sidebar")
-                            .rounded(px(6.0))
+                            .rounded(px(7.0))
                             .ghost()
                             .xsmall()
                             .compact()
-                            .icon(if self.sidebar_collapsed {
+                            .icon(if collapsed {
                                 AssetIcon::PanelLeftOpen
                             } else {
                                 AssetIcon::PanelLeftClose
@@ -89,7 +114,7 @@ impl PdmApp {
                 Some(Filter::All),
                 Some(None),
                 None,
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -102,7 +127,7 @@ impl PdmApp {
                 Some(Filter::Downloading),
                 Some(None),
                 Some(palette.primary),
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -115,7 +140,7 @@ impl PdmApp {
                 Some(Filter::Queued),
                 Some(None),
                 Some(palette.info),
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -128,7 +153,7 @@ impl PdmApp {
                 Some(Filter::Paused),
                 Some(None),
                 Some(palette.warning),
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -141,7 +166,7 @@ impl PdmApp {
                 Some(Filter::Completed),
                 Some(None),
                 Some(palette.success),
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ))
             .child(self.nav_item(
@@ -154,32 +179,24 @@ impl PdmApp {
                 Some(Filter::Failed),
                 Some(None),
                 Some(palette.danger),
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ))
-            .child(div().h(px(10.0)))
-            .when(!self.sidebar_collapsed, |this| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(palette.faint)
-                        .px_2()
-                        .pb_1()
-                        .child("CATEGORIES"),
-                )
+            .child(div().h(px(6.0)))
+            .when(!collapsed, |this| {
+                this.child(self.sidebar_section_label(palette, "CATEGORIES"))
             })
             .child(self.nav_item(
                 palette,
                 "cat-all",
                 AssetIcon::Tag,
-                "All categories",
+                "All Categories",
                 None,
                 self.category_filter.is_none(),
                 None,
                 Some(None),
                 None,
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ));
 
@@ -189,19 +206,23 @@ impl PdmApp {
             col = col.child(self.nav_item(
                 palette,
                 format!("cat-{}", category.id),
-                AssetIcon::Tag,
+                category_icon(&category.name),
                 &category.name,
                 Some(count),
                 self.category_filter == Some(category.id),
                 None,
                 Some(Some(category.id)),
                 Some(color),
-                self.sidebar_collapsed,
+                collapsed,
                 cx,
             ));
         }
 
         col.child(div().flex_1())
+            .child(div().h(px(1.0)).mx_2().my_1().bg(palette.border_subtle))
+            .when(!collapsed, |this| {
+                this.child(self.sidebar_section_label(palette, "ADDITIONAL"))
+            })
             .child(
                 div()
                     .id("nav-history")
@@ -209,17 +230,19 @@ impl PdmApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .h(px(32.0))
+                    .h(px(34.0))
                     .px_2()
-                    .rounded_md()
+                    .rounded(px(8.0))
                     .cursor_pointer()
-                    .when(self.sidebar_collapsed, |this| this.justify_center())
+                    .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(AssetIcon::Clock, palette.faint, px(16.0)))
-                    .when(!self.sidebar_collapsed, |this| {
+                    .when(!collapsed, |this| {
                         this.child(
                             div()
                                 .flex_1()
+                                .min_w_0()
+                                .truncate()
                                 .text_sm()
                                 .text_color(palette.text)
                                 .child("History"),
@@ -238,17 +261,19 @@ impl PdmApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .h(px(32.0))
+                    .h(px(34.0))
                     .px_2()
-                    .rounded_md()
+                    .rounded(px(8.0))
                     .cursor_pointer()
-                    .when(self.sidebar_collapsed, |this| this.justify_center())
+                    .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(AssetIcon::Settings, palette.faint, px(16.0)))
-                    .when(!self.sidebar_collapsed, |this| {
+                    .when(!collapsed, |this| {
                         this.child(
                             div()
                                 .flex_1()
+                                .min_w_0()
+                                .truncate()
                                 .text_sm()
                                 .text_color(palette.text)
                                 .child("Settings"),
@@ -299,7 +324,13 @@ impl PdmApp {
             .items_center()
             .gap_1()
             .flex_shrink_0()
-            .child(div().text_xs().text_color(palette.faint).child("Sort:"));
+            .child(
+                div()
+                    .pr_1()
+                    .text_xs()
+                    .text_color(palette.faint)
+                    .child("Sort"),
+            );
         for key in keys {
             let active = self.sort_key == key;
             let label = if active {
@@ -313,7 +344,7 @@ impl PdmApp {
             };
             sort_row = sort_row.child(
                 Button::new(SharedString::from(format!("sort-{}", key.label())))
-                    .rounded(px(6.0))
+                    .rounded(px(999.0))
                     .xsmall()
                     .compact()
                     .when(active, |b| b.secondary().rounded(px(999.0)))
@@ -337,7 +368,7 @@ impl PdmApp {
             .flex_col()
             .flex_shrink_0()
             .border_b_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .child(
                 div()
                     .flex()
@@ -345,10 +376,10 @@ impl PdmApp {
                     .items_center()
                     .gap_3()
                     .px_3()
-                    .py_2()
+                    .py_3()
                     .child(
                         Button::new("toggle-sidebar")
-                            .rounded(px(6.0))
+                            .rounded(px(7.0))
                             .ghost()
                             .xsmall()
                             .compact()
@@ -376,10 +407,11 @@ impl PdmApp {
                             .flex()
                             .flex_col()
                             .min_w_0()
+                            .gap_0()
                             .child(
                                 div()
                                     .truncate()
-                                    .text_base()
+                                    .text_size(px(17.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(palette.text)
                                     .child(title),
@@ -396,10 +428,10 @@ impl PdmApp {
                             div()
                                 .flex_shrink_0()
                                 .px_2()
-                                .py(px(1.0))
+                                .py(px(2.0))
                                 .rounded_full()
                                 .border_1()
-                                .border_color(palette.primary.opacity(0.4))
+                                .border_color(palette.primary.opacity(0.35))
                                 .bg(palette.accent)
                                 .flex()
                                 .flex_row()
@@ -426,9 +458,9 @@ impl PdmApp {
                                 .gap_2()
                                 .px_2()
                                 .py(px(3.0))
-                                .rounded_md()
+                                .rounded_full()
                                 .border_1()
-                                .border_color(palette.primary.opacity(0.4))
+                                .border_color(palette.primary.opacity(0.35))
                                 .bg(palette.accent)
                                 .child(
                                     div()
@@ -439,7 +471,7 @@ impl PdmApp {
                                 )
                                 .child(
                                     Button::new("clear-selection")
-                                        .rounded(px(4.0))
+                                        .rounded(px(999.0))
                                         .ghost()
                                         .xsmall()
                                         .compact()
@@ -476,11 +508,11 @@ impl PdmApp {
                 .flex_row()
                 .items_center()
                 .gap_2()
+                .h(px(30.0))
                 .px_3()
-                .py_1()
                 .border_t_1()
-                .border_color(palette.border)
-                .bg(palette.surface)
+                .border_color(palette.border_subtle)
+                .bg(palette.list)
                 .child(
                     div()
                         .id("select-all")
