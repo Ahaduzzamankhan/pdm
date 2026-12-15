@@ -122,6 +122,14 @@ impl PdmApp {
         if self.settings.reduce_motion || !self.settings.scroll_smoothing {
             return;
         }
+        // Only smooth discrete mouse-wheel notches (Lines). Trackpad and
+        // high-resolution pixel deltas (Pixels) already scroll smoothly
+        // with native momentum in GPUI — intercepting them replaced that
+        // with our 16ms loop and caused shaking, especially in the
+        // settings/details (info) panels where trackpads dominate.
+        if !matches!(event.delta, ScrollDelta::Lines(_)) {
+            return;
+        }
         let delta = event.delta.pixel_delta(window.line_height());
         let dy = f32::from(delta.y);
         if dy == 0.0 {
@@ -191,20 +199,31 @@ impl PdmApp {
         ];
         let mut any = false;
         for kind in kinds {
+            let (actual, max_scroll) = {
+                let handle = self.scroll_handle(kind);
+                (
+                    f32::from(handle.offset().y),
+                    f32::from(handle.max_offset().height),
+                )
+            };
             let step = {
                 let ctrl = self.anims.scrolls.entry(kind).or_default();
                 if ctrl.is_active() {
-                    // tick() returns true while still animating; capture the
-                    // offset to apply this frame.
+                    // Adopt GPUI's clamped/external offset before easing so
+                    // we never fight its clamp_scroll_position pass.
+                    ctrl.reconcile(actual, max_scroll);
                     let still = ctrl.tick(reduced);
+                    ctrl.clamp_to(max_scroll);
                     Some((ctrl.offset(), still))
                 } else {
                     None
                 }
             };
             if let Some((offset, still)) = step {
-                self.scroll_handle(kind)
-                    .set_offset(Point::new(px(0.0), px(offset)));
+                if (offset - actual).abs() >= 0.25 {
+                    self.scroll_handle(kind)
+                        .set_offset(Point::new(px(0.0), px(offset)));
+                }
                 any |= still;
             }
         }

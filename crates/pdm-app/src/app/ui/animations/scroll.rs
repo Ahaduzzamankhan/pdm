@@ -94,9 +94,32 @@ impl SmoothScroll {
             next = self.current + lead.signum() * MAX_LEAD_PX;
         }
         self.target = next.clamp(-max_scroll, 0.0);
-        self.last_tick = Instant::now();
+        // NOTE: intentionally do not reset last_tick here. Wheel events can
+        // arrive faster than frames; resetting the clock per event made
+        // dt ≈ 0 (frozen offset) followed by a catch-up jump — visible
+        // shaking. tick() alone owns the clock.
         self.active = (self.target - self.current).abs() >= 0.5;
         true
+    }
+
+    /// Clamp current/target into `-max_scroll..=0` (content height shrank
+    /// or GPUI clamped the real offset below our target).
+    pub fn clamp_to(&mut self, max_scroll: f32) {
+        if max_scroll > 0.0 {
+            self.current = self.current.clamp(-max_scroll, 0.0);
+            self.target = self.target.clamp(-max_scroll, 0.0);
+        }
+    }
+
+    /// Adopt GPUI's actual offset when it diverges from ours (its layout
+    /// clamp, scrollbar drags, keyboard scrolling), keeping the target
+    /// clamped. Prevents the easing loop fighting GPUI's own clamping,
+    /// which otherwise oscillates as a shake near the scroll bounds.
+    pub fn reconcile(&mut self, actual: f32, max_scroll: f32) {
+        if actual.is_finite() && (actual - self.current).abs() > 2.0 {
+            self.current = actual;
+        }
+        self.clamp_to(max_scroll);
     }
 
     /// Advance toward the target using wall-clock elapsed time. Returns
@@ -212,6 +235,37 @@ mod tests {
         s.sync(-40.0);
         assert!(!s.is_active());
         assert_eq!(s.offset(), -40.0);
+    }
+
+    #[test]
+    fn clamp_to_shrinking_bounds() {
+        let mut s = SmoothScroll::new();
+        s.on_wheel(-500.0, 1000.0, 1.0);
+        s.tick_dt(Duration::from_millis(16), false);
+        s.clamp_to(120.0);
+        assert!(s.offset() >= -120.0);
+        for _ in 0..300 {
+            if !s.tick_dt(Duration::from_millis(16), false) {
+                break;
+            }
+        }
+        assert!((s.offset() - (-120.0)).abs() < 0.001);
+    }
+
+    #[test]
+    fn reconcile_adopts_external_offset() {
+        let mut s = SmoothScroll::new();
+        s.on_wheel(-400.0, 1000.0, 1.0);
+        s.tick_dt(Duration::from_millis(16), false);
+        // GPUI clamped the real offset to -100 (e.g. content shrank).
+        s.reconcile(-100.0, 100.0);
+        assert_eq!(s.offset(), -100.0);
+        for _ in 0..300 {
+            if !s.tick_dt(Duration::from_millis(16), false) {
+                break;
+            }
+        }
+        assert!((s.offset() - (-100.0)).abs() < 0.001);
     }
 
     #[test]
