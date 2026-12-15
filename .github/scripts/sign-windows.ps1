@@ -151,6 +151,8 @@ if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PASSWORD)) {
 $signtool = Find-SignTool
 $pfxPath = Join-Path $env:RUNNER_TEMP 'pdm-signing.pfx'
 $thumbprint = $null
+$isSelfSigned = $false
+$testRootImported = $false
 
 try {
     [System.IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($certificate -replace '\s', '')))
@@ -158,6 +160,20 @@ try {
     $imported = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation 'Cert:\CurrentUser\My' -Password $password
     $thumbprint = $imported.Thumbprint
     Write-Host "Imported signing certificate $thumbprint"
+
+    # A self-signed TEST certificate cannot chain to a trusted root, so
+    # `signtool verify /pa` would always fail. Trust it only inside this
+    # ephemeral runner (per-user Root store, removed in finally) so the
+    # signature itself is still cryptographically verified. Other machines
+    # will NOT trust it — signing-status.json says so explicitly.
+    $isSelfSigned = ($imported.Subject -eq $imported.Issuer)
+    if ($isSelfSigned) {
+        $cerPath = Join-Path $env:RUNNER_TEMP 'pdm-signing-test.cer'
+        Export-Certificate -Cert $imported -FilePath $cerPath | Out-Null
+        Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+        $testRootImported = $true
+        Write-Warning 'Self-signed TEST certificate detected: trusted only on this runner for verification; end-user machines will not trust signatures from it.'
+    }
 
     foreach ($file in $files) {
         Write-Host "Signing $(Split-Path -Leaf $file)"
@@ -171,14 +187,27 @@ try {
         }
     }
 
-    Write-SigningStatus -Signed $true -Reason 'Authenticode signed and verified with signtool.' -Thumbprint $thumbprint -Files @($files | ForEach-Object { Split-Path -Leaf $_ })
+    $reason = if ($isSelfSigned) {
+        'Authenticode signed with a SELF-SIGNED TEST certificate and verified (chain trusted locally on the build runner only; other machines will not trust it).'
+    }
+    else {
+        'Authenticode signed and verified with signtool.'
+    }
+    Write-SigningStatus -Signed $true -Reason $reason -Thumbprint $thumbprint -Files @($files | ForEach-Object { Split-Path -Leaf $_ })
     Write-Host "Signed and verified $($files.Count) Windows artifacts."
 }
 finally {
     if (Test-Path -LiteralPath $pfxPath) {
         Remove-Item -LiteralPath $pfxPath -Force
     }
+    $cerCleanup = Join-Path $env:RUNNER_TEMP 'pdm-signing-test.cer'
+    if (Test-Path -LiteralPath $cerCleanup) {
+        Remove-Item -LiteralPath $cerCleanup -Force
+    }
     if ($thumbprint -and (Test-Path -LiteralPath "Cert:\CurrentUser\My\$thumbprint")) {
         Remove-Item -LiteralPath "Cert:\CurrentUser\My\$thumbprint" -Force
+    }
+    if ($testRootImported -and $thumbprint -and (Test-Path -LiteralPath "Cert:\CurrentUser\Root\$thumbprint")) {
+        Remove-Item -LiteralPath "Cert:\CurrentUser\Root\$thumbprint" -Force
     }
 }
