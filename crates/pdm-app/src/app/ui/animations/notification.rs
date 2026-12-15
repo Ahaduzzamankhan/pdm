@@ -25,6 +25,9 @@ pub enum NoticePhase {
 
 /// Classify a notice from its age and optional exit age.
 pub fn phase(age: Duration, exit_age: Option<Duration>, reduced_motion: bool) -> NoticePhase {
+    if reduced_motion && exit_age.is_none() {
+        return NoticePhase::Visible;
+    }
     if let Some(exit_age) = exit_age {
         let exit_ms = if reduced_motion { 1 } else { motion::BASE_MS };
         return if exit_age.as_millis() >= exit_ms as u128 {

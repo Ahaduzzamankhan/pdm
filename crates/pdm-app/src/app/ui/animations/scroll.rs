@@ -99,9 +99,18 @@ impl SmoothScroll {
         true
     }
 
-    /// Advance toward the target. Returns `true` while still animating.
-    /// With reduced motion the offset snaps and animation stops.
+    /// Advance toward the target using wall-clock elapsed time. Returns
+    /// `true` while still animating.
     pub fn tick(&mut self, reduced_motion: bool) -> bool {
+        let dt = self.last_tick.elapsed();
+        self.last_tick = Instant::now();
+        self.tick_dt(dt, reduced_motion)
+    }
+
+    /// Advance toward the target by an explicit `dt` (used by tests for
+    /// deterministic stepping). With reduced motion the offset snaps and
+    /// animation stops.
+    pub fn tick_dt(&mut self, dt: Duration, reduced_motion: bool) -> bool {
         if !self.active {
             return false;
         }
@@ -110,8 +119,6 @@ impl SmoothScroll {
             self.active = false;
             return false;
         }
-        let dt = self.last_tick.elapsed();
-        self.last_tick = Instant::now();
         let k = 1.0 - (-dt.as_secs_f32() / TAU.as_secs_f32()).exp();
         self.current += (self.target - self.current) * k.clamp(0.0, 1.0);
         if (self.target - self.current).abs() < 0.5 {
@@ -133,7 +140,7 @@ mod tests {
         assert!(s.on_wheel(-120.0, 1000.0, 1.0));
         assert!(s.is_active());
         for _ in 0..200 {
-            if !s.tick(false) {
+            if !s.tick_dt(Duration::from_millis(16), false) {
                 break;
             }
         }
@@ -146,7 +153,7 @@ mod tests {
         let mut s = SmoothScroll::new();
         s.on_wheel(-5000.0, 300.0, 1.0);
         for _ in 0..300 {
-            if !s.tick(false) {
+            if !s.tick_dt(Duration::from_millis(16), false) {
                 break;
             }
         }
@@ -154,7 +161,7 @@ mod tests {
         // Scrolling back up past the top clamps at 0.
         s.on_wheel(5000.0, 300.0, 1.0);
         for _ in 0..300 {
-            if !s.tick(false) {
+            if !s.tick_dt(Duration::from_millis(16), false) {
                 break;
             }
         }
@@ -168,7 +175,7 @@ mod tests {
         for _ in 0..50 {
             s.on_wheel(-100.0, 10_000.0, 1.0);
             for _ in 0..10 {
-                s.tick(false);
+                s.tick_dt(Duration::from_millis(16), false);
                 assert!(s.offset() <= prev + 0.001, "monotonic downward only");
                 assert!(s.offset() >= -10_000.0);
                 prev = s.offset();
@@ -181,7 +188,7 @@ mod tests {
         let mut s = SmoothScroll::new();
         s.on_wheel(-100.0, 1000.0, 1.5);
         for _ in 0..300 {
-            if !s.tick(false) {
+            if !s.tick_dt(Duration::from_millis(16), false) {
                 break;
             }
         }
@@ -192,7 +199,7 @@ mod tests {
     fn reduced_motion_snaps_immediately() {
         let mut s = SmoothScroll::new();
         s.on_wheel(-200.0, 1000.0, 1.0);
-        assert!(!s.tick(true));
+        assert!(!s.tick_dt(Duration::from_millis(16), true));
         assert_eq!(s.offset(), -200.0);
         assert!(!s.is_active());
     }

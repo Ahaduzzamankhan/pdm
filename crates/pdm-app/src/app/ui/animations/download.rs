@@ -165,7 +165,7 @@ mod tests {
         );
         let items = vec![dto("a", 80, Some(100), "downloading")];
         assert!(!anim.tick(&items, Duration::from_millis(16), true));
-        assert_eq!(anim.fraction("a", 0.8), 0.8);
+        assert!((anim.fraction("a", 0.8) - 0.8).abs() < 0.001);
     }
 
     #[test]

@@ -138,11 +138,7 @@ impl PdmApp {
             return;
         }
         cx.stop_propagation();
-        let ctrl = self
-            .anims
-            .scrolls
-            .entry(kind)
-            .or_insert_with(SmoothScroll::new);
+        let ctrl = self.anims.scrolls.entry(kind).or_default();
         if !ctrl.is_active() {
             // Adopt any externally changed offset (scrollbar drag, keyboard)
             // so easing never fights the user.
@@ -196,11 +192,7 @@ impl PdmApp {
         let mut any = false;
         for kind in kinds {
             let step = {
-                let ctrl = self
-                    .anims
-                    .scrolls
-                    .entry(kind)
-                    .or_insert_with(SmoothScroll::new);
+                let ctrl = self.anims.scrolls.entry(kind).or_default();
                 if ctrl.is_active() {
                     // tick() returns true while still animating; capture the
                     // offset to apply this frame.
