@@ -334,12 +334,15 @@ jobs:
           $lightPath = Join-Path (Split-Path -Parent $candlePath) "light.exe"
           if (-not (Test-Path -LiteralPath $lightPath)) { throw "light.exe not found next to candle.exe at $candlePath." }
           $stageAbs = (Resolve-Path -LiteralPath $stage).Path
+          # MSI ProductVersion must be numeric x.x.x[.x]; drop any prerelease suffix.
+          $msiVersion = $version
+          if ($version -match '^(\d+\.\d+\.\d+)') { $msiVersion = $matches[1] }
           $wixArch = if ($suffix -like "*arm64*") { "arm64" } else { "x64" }
-          & $candlePath -nologo -arch $wixArch "-dVersion=$version" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
+          & $candlePath -nologo -arch $wixArch "-dVersion=$msiVersion" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
           if ($LASTEXITCODE -ne 0 -and $wixArch -eq "arm64") {
             Write-Warning "candle rejected -arch arm64; rebuilding the ARM64 MSI as an x64 package (payload remains the ARM64 binaries)."
             $wixArch = "x64"
-            & $candlePath -nologo -arch $wixArch "-dVersion=$version" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
+            & $candlePath -nologo -arch $wixArch "-dVersion=$msiVersion" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
           }
           if ($LASTEXITCODE -ne 0) { throw "WiX candle failed: $LASTEXITCODE" }
           & $lightPath -nologo -out "dist-assets\pdm-$version-$suffix.msi" "pdm.wixobj"

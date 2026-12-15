@@ -108,7 +108,7 @@ jobs:
           $lightPath = Join-Path (Split-Path -Parent $candlePath) "light.exe"
           if (-not (Test-Path -LiteralPath $lightPath)) { throw "light.exe not found next to candle.exe at $candlePath." }
           $stageAbs = (Resolve-Path -LiteralPath $stage).Path
-          & $candlePath -nologo -arch x64 "-dVersion=0.0.0-ci" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
+          & $candlePath -nologo -arch x64 "-dVersion=0.0.0" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
           if ($LASTEXITCODE -ne 0) { throw "WiX candle failed: $LASTEXITCODE" }
           & $lightPath -nologo -out "pdm-smoke.msi" "pdm.wixobj"
           if ($LASTEXITCODE -ne 0) { throw "WiX light failed: $LASTEXITCODE" }
