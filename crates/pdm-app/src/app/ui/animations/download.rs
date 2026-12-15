@@ -177,7 +177,7 @@ mod tests {
             false,
         );
         anim.tick(&[], Duration::from_millis(16), false);
-        assert!(anim.fractions.get("a").is_none());
+        assert!(!anim.fractions.contains_key("a"));
         assert_eq!(anim.fraction("a", 0.25), 0.25);
     }
 
