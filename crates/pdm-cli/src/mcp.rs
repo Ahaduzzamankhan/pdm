@@ -326,7 +326,7 @@ async fn tool_status(ctx: &Ctx) -> Result<Value, String> {
     let pool = ctx.pool().await.map_err(cli_err)?;
     let rows = fetch_rows(&pool).await.map_err(cli_err)?;
     let settings = fetch_settings(&pool).await.map_err(cli_err)?;
-    let mut counts = std::collections::BTreeMap::new();
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut downloaded_total: i64 = 0;
     for r in &rows {
         *counts.entry(r.status.clone()).or_default() += 1;
