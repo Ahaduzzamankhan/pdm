@@ -470,17 +470,20 @@ impl PdmApp {
                                         .child(format!("{count} selected")),
                                 )
                                 .child(
-                                    Button::new("clear-selection")
-                                        .rounded(px(999.0))
-                                        .ghost()
-                                        .xsmall()
-                                        .compact()
-                                        .label("Clear")
+                                    div()
+                                        .id("clear-selection")
+                                        .flex_shrink_0()
+                                        .px_1()
+                                        .py(px(1.0))
+                                        .rounded(px(4.0))
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(palette.accent_fg)
+                                        .hover(|s| s.bg(palette.primary.opacity(0.18)))
+                                        .child("Clear")
                                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.selection.clear();
-                                            this.focused_id = None;
-                                            this.show_details = false;
+                                            this.clear_selection();
                                             cx.notify();
                                         })),
                                 ),

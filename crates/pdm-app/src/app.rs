@@ -1345,6 +1345,14 @@ impl PdmApp {
         self.checked_selection().len()
     }
 
+    /// Clear every checked row and the focused row, and close the details
+    /// panel if it was open for that row.
+    fn clear_selection(&mut self) {
+        self.selection.clear();
+        self.focused_id = None;
+        self.show_details = false;
+    }
+
     fn effective_selection(&self) -> Vec<String> {
         if !self.selection.is_empty() {
             self.selection.clone()
