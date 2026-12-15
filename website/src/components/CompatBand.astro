@@ -1,0 +1,35 @@
+---
+const PROTOCOLS = [
+  { name: "HTTP/3 + HTTPS", note: "Alt-Svc upgrade, mirror rotation" },
+  { name: "FTP & FTPS", note: "Active/passive, resumable" },
+  { name: "SFTP", note: "Key or password auth" },
+  { name: "BitTorrent", note: "Magnet links & .torrent files" },
+  { name: "YouTube & video sites", note: "yt-dlp pipeline, merged output" },
+  { name: "Browser capture", note: "Extension auto-capture with cookies" },
+  { name: "Agent inbox", note: "Queue downloads from scripts & AI tools" },
+  { name: "pdm-cli", note: "Full control from the terminal" },
+];
+---
+
+<section id="protocols">
+  <div class="kicker reveal">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+    Compatibility
+  </div>
+  <h2 class="reveal">Works out of the box with:</h2>
+  <div class="compat-panel reveal">
+    <div class="compat-cmd mono" aria-hidden="true">
+      <span class="compat-prompt">$</span> pdm-cli add https://example.com/ubuntu-24.04.iso
+    </div>
+    <div class="compat-grid">
+      {
+        PROTOCOLS.map((p) => (
+          <div class="compat-cell">
+            <strong>{p.name}</strong>
+            <span>{p.note}</span>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

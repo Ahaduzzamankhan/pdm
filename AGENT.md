@@ -1114,9 +1114,11 @@ pushes touching the site). Live at
 - **Content source of truth:** `src/content/site.ts` — `SITE`,
   `NAV_LINKS`, `FEATURES`, `SHORTCUTS`, `REQUIREMENTS`,
   `COMPARE_COLUMNS`/`COMPARISON`, `FAQ`. Components are thin renderers.
-- **Components:** `TopBar`, `Hero` (download buttons, stats, engine
-  strip, unsigned-build warning), `Preview` (real app screenshots,
-  dark/light via `data-theme`), `Downloads` (2×2 all-variants grid,
+- **Components:** `TopBar` (announcement bar + sticky blurred bar),
+  `Hero` (download buttons, stats, unsigned-build warning), `Preview`
+  (code-built app mock in Astro markup using theme tokens — follows
+  `data-theme`, no screenshots), `CompatBand` (protocol panel),
+  `CtaBand` (always-obsidian closing band), `Downloads` (2×2 all-variants grid,
   JS-filled from the latest release), `Features` (scroll-driven pinned
   showcase), `Compare`, `Shortcuts`, `Requirements`, `Faq`,
   `Extension`, `PhBanner`, `Footer`.
@@ -2126,9 +2128,11 @@ rerun once before debugging.
 
 | Component | Purpose |
 |---|---|
-| `TopBar.astro` | Sticky bar: brand, version chip, section nav, Download button, theme toggle |
-| `Hero.astro` | Kicker, logo, headline, lede, OS-aware download buttons + other-platform pills, detected-OS hint, stats strip, engine capability chips, unsigned-build warning, flat side info cards (≥1150px, outer placement ≥1700px) |
-| `Preview.astro` | Real app screenshots (dark/light by `data-theme`) in a window frame with flat floating badges + tray tag |
+| `TopBar.astro` | Announcement bar (version → changelog) + sticky blurred bar: brand, version chip, section nav, Download button, theme toggle |
+| `Hero.astro` | Centered Scalar-style hero: pill kicker, headline, lede, OS-aware download buttons + other-platform pills, detected-OS hint, stats strip, unsigned-build warning |
+| `Preview.astro` | Code-built app mock (Astro markup + theme tokens, dark/light via `data-theme`): window bar, toolbar, sidebar, download rows with progress; caption chips below. No screenshot assets |
+| `CompatBand.astro` | "Works out of the box with:" protocol panel (HTTP/3, FTP/S, SFTP, BitTorrent, video, capture, inbox, CLI) |
+| `CtaBand.astro` | Always-obsidian closing band: Download / Source cards with checklists (homepage only, after `</main>`) |
 | `Downloads.astro` | 2×2 all-variants grid (Windows/macOS/Linux/Extras), JS-filled from the latest release; static release-page links as no-JS fallback |
 | `Features.astro` | Scroll-driven pinned showcase (one card at a time, dots navigation; stacked list under reduced-motion/no-JS) |
 | `Compare.astro` | Honest comparison table vs IDM/FDM/JDownloader/etc. |

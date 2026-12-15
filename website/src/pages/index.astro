@@ -3,6 +3,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import TopBar from "../components/TopBar.astro";
 import Hero from "../components/Hero.astro";
 import Preview from "../components/Preview.astro";
+import CompatBand from "../components/CompatBand.astro";
+import CtaBand from "../components/CtaBand.astro";
 import Extension from "../components/Extension.astro";
 import PhBanner from "../components/PhBanner.astro";
 import Footer from "../components/Footer.astro";
@@ -53,6 +55,7 @@ const PAGES = [
   <main class="wrap" id="top">
     <Hero />
     <Preview />
+    <CompatBand />
     <section id="explore">
       <div class="kicker reveal">Explore</div>
       <h2 class="reveal">Everything about PDM</h2>
@@ -74,6 +77,7 @@ const PAGES = [
     </section>
     <Extension />
   </main>
+  <CtaBand />
   <PhBanner />
   <Footer />
 </BaseLayout>

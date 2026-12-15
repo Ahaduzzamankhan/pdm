@@ -1,0 +1,45 @@
+---
+import { SITE } from "../content/site";
+
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+---
+
+<section class="cta-band" aria-label="Download or contribute">
+  <div class="wrap">
+    <h2 class="reveal">Free. Open source. No catch.</h2>
+    <p class="cta-sub reveal">
+      PDM is built in the open and paid for by nobody — no accounts, no ads,
+      no bundled offers. Download it, star it, or read every line of it.
+    </p>
+    <div class="cta-grid">
+      <div class="cta-card reveal">
+        <h3>Download PDM</h3>
+        <p class="cta-price">$0 <span>/ forever</span></p>
+        <ul class="cta-list">
+          <li>Windows, Linux &amp; macOS builds</li>
+          <li>Installer, MSI &amp; portable archives</li>
+          <li>Every release verified with checksums.txt</li>
+          <li>Updates never auto-install without you</li>
+        </ul>
+        <a class="dl-btn primary" href={SITE.releasesUrl} target="_blank" rel="noopener">
+          <span>Download latest release</span>
+        </a>
+        <a class="cta-alt" href={`${base}download`}>All builds &amp; platforms →</a>
+      </div>
+      <div class="cta-card reveal">
+        <h3>Source &amp; community</h3>
+        <p class="cta-price">MIT <span>/ licensed</span></p>
+        <ul class="cta-list">
+          <li>Full source on GitHub — Rust + GPUI</li>
+          <li>Issues, roadmap &amp; discussions welcome</li>
+          <li>Browser extension included in every build</li>
+          <li>Local-first: no telemetry, ever</li>
+        </ul>
+        <a class="dl-btn cta-ghost" href={SITE.repoUrl} target="_blank" rel="noopener">
+          <span>View on GitHub</span>
+        </a>
+        <a class="cta-alt" href={`${base}roadmap`}>See the roadmap →</a>
+      </div>
+    </div>
+  </div>
+</section>
