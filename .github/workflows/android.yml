@@ -163,8 +163,11 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; uploading APKs."
           else
+            # --latest=false: an Android-only release must never become GitHub's
+            # "Latest" — the website and the desktop updater read releases/latest
+            # for the desktop binaries, and an APK-only latest hides them all.
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --title "PDM Android v${version}" --verify-tag \
+              --title "PDM Android v${version}" --verify-tag --latest=false \
               --notes "PDM for Android v${version}. Shared Rust download engine build. These APKs are debug-signed for direct install; allow install from your file manager or browser when Android asks."
           fi
           gh release upload "$tag" apk/*.apk --repo "$GITHUB_REPOSITORY" --clobber

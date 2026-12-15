@@ -77,6 +77,7 @@ interface ReleaseAsset {
 }
 interface Release {
   tag_name?: string;
+  prerelease?: boolean;
   assets?: ReleaseAsset[];
 }
 
@@ -423,15 +424,39 @@ uaData
   });
 
 let retried = false;
+function hasDesktopBinaries(release: Release): boolean {
+  return (release.assets ?? []).some((a) =>
+    /windows.*(setup|\.msi$|portable)/i.test(a.name),
+  );
+}
 function fetchLatest(): void {
-  fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: { Accept: "application/vnd.github+json" },
-  })
+  const headers = { Accept: "application/vnd.github+json" };
+  fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers })
     .then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json() as Promise<Release>;
     })
-    .then((release) => {
+    .then(async (release) => {
+      // A non-desktop release (e.g. an Android-only release) marked
+      // "Latest" must not hide the desktop binaries: fall back to the
+      // newest full release that actually carries them.
+      if (!hasDesktopBinaries(release)) {
+        try {
+          const res = await fetch(
+            `https://api.github.com/repos/${REPO}/releases?per_page=30`,
+            { headers },
+          );
+          if (res.ok) {
+            const list = (await res.json()) as Release[];
+            const desktop = list.find(
+              (r) => !r.prerelease && hasDesktopBinaries(r),
+            );
+            if (desktop) release = desktop;
+          }
+        } catch {
+          /* keep the /latest payload */
+        }
+      }
       releaseData = release;
       applyVersion(release.tag_name);
       renderDownloads();
