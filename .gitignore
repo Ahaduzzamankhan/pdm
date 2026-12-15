@@ -13,6 +13,7 @@
 !Cargo.toml
 !Cargo.lock
 !README.md
+!readme-banner.png
 !LICENSE
 !AGENT.md
 !crates/
