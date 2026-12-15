@@ -107,11 +107,20 @@ impl PdmApp {
         self.anims.update.value().clamp(0.0, 1.0)
     }
 
-    /// Wheel/trackpad handler for smooth containers. When smoothing is
-    /// enabled the event is consumed (native instant scrolling is stopped)
-    /// and the controller eases toward the accumulated target. When
-    /// disabled or reduced, the event is left alone so GPUI scrolls
-    /// natively. Horizontal-only deltas always fall through to native.
+    /// Wheel/trackpad handler for smooth containers.
+    ///
+    /// Containment first: this handler always stops propagation for
+    /// vertical deltas over its container, so wheel events can never bleed
+    /// through a dialog/panel to the main window scrollers underneath
+    /// (the settings-dialog bug). Within that containment:
+    /// - discrete mouse-wheel notches (`Lines`) ease through the
+    ///   `SmoothScroll` controller when smoothing is enabled;
+    /// - trackpad/high-res pixel deltas (`Pixels`), reduced motion, or
+    ///   smoothing disabled apply the delta immediately (native-equivalent,
+    ///   preserving trackpad momentum because the platform keeps sending
+    ///   momentum events and each is applied in full).
+    /// Horizontal-only deltas fall through (the main list's horizontal
+    /// scroller owns them); elsewhere they are swallowed to stop bleed.
     pub(crate) fn on_smooth_wheel(
         &mut self,
         kind: ScrollKind,
@@ -119,20 +128,13 @@ impl PdmApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings.reduce_motion || !self.settings.scroll_smoothing {
-            return;
-        }
-        // Only smooth discrete mouse-wheel notches (Lines). Trackpad and
-        // high-resolution pixel deltas (Pixels) already scroll smoothly
-        // with native momentum in GPUI — intercepting them replaced that
-        // with our 16ms loop and caused shaking, especially in the
-        // settings/details (info) panels where trackpads dominate.
-        if !matches!(event.delta, ScrollDelta::Lines(_)) {
-            return;
-        }
         let delta = event.delta.pixel_delta(window.line_height());
         let dy = f32::from(delta.y);
+        let dx = f32::from(delta.x);
         if dy == 0.0 {
+            if dx != 0.0 && kind != ScrollKind::MainList {
+                cx.stop_propagation();
+            }
             return;
         }
         let (max_scroll, current_offset) = {
@@ -142,10 +144,23 @@ impl PdmApp {
                 f32::from(handle.offset().y),
             )
         };
+        // Over this container: contain the event even when there is
+        // nothing to scroll, so it cannot scroll windows behind dialogs.
+        cx.stop_propagation();
         if max_scroll <= 0.0 {
             return;
         }
-        cx.stop_propagation();
+        let instant = self.settings.reduce_motion
+            || !self.settings.scroll_smoothing
+            || !matches!(event.delta, ScrollDelta::Lines(_));
+        if instant {
+            let next = (current_offset + dy).clamp(-max_scroll, 0.0);
+            self.scroll_handle(kind)
+                .set_offset(Point::new(px(0.0), px(next)));
+            self.anims.scrolls.entry(kind).or_default().sync(next);
+            cx.notify();
+            return;
+        }
         let ctrl = self.anims.scrolls.entry(kind).or_default();
         if !ctrl.is_active() {
             // Adopt any externally changed offset (scrollbar drag, keyboard)

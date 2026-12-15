@@ -469,6 +469,7 @@ impl PdmApp {
                         let count = self.checked_count();
                         this.child(
                             div()
+                                .id("selection-pill")
                                 .flex_shrink_0()
                                 .flex()
                                 .flex_row()
@@ -480,6 +481,12 @@ impl PdmApp {
                                 .border_1()
                                 .border_color(palette.primary.opacity(0.35))
                                 .bg(palette.accent)
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                    this.clear_selection();
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }))
                                 .child(
                                     div()
                                         .text_xs()
@@ -491,12 +498,12 @@ impl PdmApp {
                                     Button::new("clear-selection")
                                         .rounded(px(4.0))
                                         .ghost()
-                                        .xsmall()
+                                        .small()
                                         .compact()
                                         .label("Clear")
                                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                            cx.stop_propagation();
                                             this.clear_selection();
+                                            cx.stop_propagation();
                                             cx.notify();
                                         })),
                                 ),

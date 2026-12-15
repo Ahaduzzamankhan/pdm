@@ -3731,6 +3731,12 @@ impl PdmApp {
             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                 this.close_top(cx);
             }))
+            // Modal containment: wheel events anywhere on the overlay that
+            // no scroll container claimed must not reach the main window
+            // scrollers underneath the dialog.
+            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                cx.stop_propagation();
+            }))
             .child(
                 div()
                     .id("dialog-card")
