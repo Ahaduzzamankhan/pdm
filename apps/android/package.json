@@ -1,6 +1,6 @@
 {
   "name": "pdm-android",
-  "version": "0.3.0",
+  "version": "0.0.1",
   "private": true,
   "description": "PDM for Android: React Native + TypeScript UI over the shared Rust download engine.",
   "scripts": {

@@ -4890,7 +4890,7 @@ impl PdmApp {
                         FontWeight::MEDIUM,
                     ))
                     .child(text_element(
-                        "Capture downloads from Chrome, Edge or Firefox straight into PDM. The extension is bundled with PDM: click Install, then load it unpacked in your browser (its folder path is copied and the extensions page opens for you). If PDM ever fails to take a download, your browser keeps it instead. Firefox: about:debugging → Load Temporary Add-on → choose manifest.json in that folder.",
+                        "Capture downloads from Chrome, Edge, Brave, Chromium or Firefox straight into PDM. The extension is bundled with PDM. Click Install extension + host: PDM registers the native host and starts installed Chromium browsers with the extension loaded. If a browser is already open or cannot load the extension, the PDM website opens for a manual download. Firefox: about:debugging → This Firefox → Load Temporary Add-on → choose manifest.json in the extension folder.",
                         palette.faint,
                         px(12.0),
                         FontWeight::NORMAL,
@@ -4968,7 +4968,7 @@ impl PdmApp {
                         self.browser_statuses.iter().any(|status| status.needs_repair()),
                         |this| {
                             this.child(text_element(
-                                "A browser is installed but its host registration is missing or points at an older PDM build. Click Repair integration, then reload the extension in that browser.",
+                                "A browser is installed but its host registration is missing or points at an older PDM build. Click Install extension + host, then reload the extension in that browser.",
                                 palette.warning,
                                 px(12.0),
                                 FontWeight::MEDIUM,
@@ -4982,30 +4982,61 @@ impl PdmApp {
                         FontWeight::NORMAL,
                     ))
                     .child(
-                        div().child(
-                            Button::new("set-native-host")
-                                .rounded(px(6.0))
-                                .secondary()
-                                .small()
-                                .icon(AssetIcon::Puzzle)
-                                .label("Install / repair integration")
-                                .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                    if let Some(dir) =
-                                        crate::services::native_host::extension_dir()
-                                    {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            dir.display().to_string(),
-                                        ));
-                                    }
-                                    open_extensions_page();
-                                    this.push_notice(
-                                        NoticeKind::Info,
-                                        "Extension folder copied — in your browser: Developer mode → Load unpacked",
-                                    );
-                                    this.send(Command::InstallNativeHost);
-                                    cx.notify();
-                                })),
-                        ),
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("set-native-host")
+                                    .rounded(px(6.0))
+                                    .secondary()
+                                    .small()
+                                    .icon(AssetIcon::Puzzle)
+                                    .label("Install extension + host")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        if let Some(dir) =
+                                            crate::services::native_host::extension_dir()
+                                        {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                dir.display().to_string(),
+                                            ));
+                                        }
+                                        this.push_notice(
+                                            NoticeKind::Info,
+                                            "Installing the browser extension and host…",
+                                        );
+                                        this.send(Command::InstallNativeHost);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("set-native-host-manual")
+                                    .rounded(px(6.0))
+                                    .ghost()
+                                    .small()
+                                    .icon(AssetIcon::ExternalLink)
+                                    .label("Manual install (website)")
+                                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                        if let Some(dir) =
+                                            crate::services::native_host::extension_dir()
+                                        {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                dir.display().to_string(),
+                                            ));
+                                        }
+                                        open_extensions_page();
+                                        let _ = crate::services::system::open_url(
+                                            crate::services::browsers::EXTENSION_FALLBACK_URL,
+                                        );
+                                        this.push_notice(
+                                            NoticeKind::Info,
+                                            "Extension folder copied — website opened for manual download",
+                                        );
+                                        cx.notify();
+                                    })),
+                            ),
                     );
             }
             "notifications" => {

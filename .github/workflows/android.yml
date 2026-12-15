@@ -8,6 +8,7 @@ name: Android
 on:
   push:
     branches: [main]
+    tags: ["android-v*"]
     paths:
       - "apps/android/**"
       - "crates/pdm-android-bridge/**"
@@ -131,3 +132,38 @@ jobs:
           name: pdm-android-debug-apk
           path: apps/android/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  release:
+    name: Publish Android release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/android-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pdm-android-debug-apk
+          path: apk
+      - name: Rename and publish APKs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#android-v}"
+          for file in apk/*.apk; do
+            name="$(basename "$file")"
+            base="${name%-debug.apk}"
+            abi="${base#app-}"
+            mv "$file" "apk/pdm-android-${version}-${abi}.apk"
+          done
+          ls -la apk
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; uploading APKs."
+          else
+            gh release create "$tag" --title "PDM Android v${version}" --verify-tag \
+              --notes "PDM for Android v${version}. Shared Rust download engine build. These APKs are debug-signed for direct install; allow install from your file manager or browser when Android asks."
+          fi
+          gh release upload "$tag" apk/*.apk --clobber

@@ -6,6 +6,33 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
+### Added
+
+- Minimalist premium desktop redesign: neutral charcoal surfaces, thin
+  borders, compact title bar, toolbar, sidebar, rows, dialogs, menus and
+  notices.
+- Automatic browser extension install. Settings → Browser → Install
+  extension + host registers the native host and starts installed Chrome,
+  Edge, Brave or Chromium with the bundled extension loaded.
+- Manual extension fallback. When PDM cannot load the extension, it opens
+  the website extension page for a manual download. Settings also has a
+  Manual install (website) button.
+- Batch URL intake, clipboard link detection, download rules, profiles,
+  bandwidth schedules, smart media routing and reliability recovery.
+
+### Fixed
+
+- Search clear button clears the text and keeps focus.
+- Selected-row Clear button clears the selection and closes details.
+- Android Gradle build resolves the React Native Gradle plugin.
+
+### Android
+
+- PDM for Android 0.0.1 release APKs (arm64-v8a, armeabi-v7a, x86_64 and
+  universal).
+
 ## [0.2.6] - 2026-12-12
 
 ### Added
@@ -185,7 +212,9 @@ Changes since v0.2.0.
   the extensions-page opener tries Chrome install locations before
   Edge/Brave/Firefox.
 
-[Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.6...v0.3.1
+[0.2.6]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.5...v0.2.6
 [0.2.3]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Ahaduzzamankhan/pdm/compare/v0.2.0...v0.2.1

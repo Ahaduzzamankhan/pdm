@@ -1594,8 +1594,18 @@ About section; the running version is untouched on any failure.
   Linux/macOS. Firefox uses the same host name with its own manifest
   location.
 - `ensure_embedded_extension()` extracts the bundled extension files
-  (embedded via `include_bytes!`) to `<data-dir>/extension/` on first
-  run / version change, then registers the host against that copy.
+  (embedded via `include_bytes!`) to `<data-dir>/browser-extension/` on
+  first run / version change, then registers the host against that copy.
+- `browsers::install_browser_integration()` (Settings → Browser button)
+  runs `install_native_host()`, then launches each installed
+  Chromium-family browser that is not already running with
+  `--load-extension=<extracted dir>` so the unpacked extension is loaded
+  automatically. Chrome 137+ blocks that flag on Windows and is skipped
+  by detecting the version folder next to `chrome.exe`. Firefox cannot be
+  loaded automatically. When any browser fails (or none is installed),
+  `services::system::open_url` opens `EXTENSION_FALLBACK_URL`
+  (`https://ahaduzzamankhan.github.io/pdm/#extension`) so the user can
+  download the zip manually; Settings also has a Manual install button.
 - `native_host_registered()` verifies the manifest exists *and* its
   origin/path still matches the running binary — stale origins from
   older installs (moved exe) are detected and repaired by re-install.

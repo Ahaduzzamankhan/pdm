@@ -84,6 +84,35 @@ pub fn open_path(path: &Path) -> Result<(), AppError> {
     }
 }
 
+/// Open a URL in the user's default browser. Returns once the launcher
+/// process is spawned; the browser itself is not waited on.
+pub fn open_url(url: &str) -> Result<(), AppError> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
+            .map(|_| ())
+            .map_err(AppError::from)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(AppError::from)
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(AppError::from)
+    }
+}
+
 /// Open the folder containing `destination`, selecting the file when it exists.
 pub fn reveal_download(destination: &Path) -> Result<(), AppError> {
     let destination = absolute(destination);

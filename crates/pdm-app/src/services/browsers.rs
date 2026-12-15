@@ -22,6 +22,11 @@ use std::path::{Path, PathBuf};
 
 use crate::services::native_host;
 
+/// Manual-install page on the PDM website. Used when the extension cannot be
+/// loaded into a browser automatically (a running browser, an unsupported
+/// browser, or Chrome 137+, which blocks the launch flag).
+pub const EXTENSION_FALLBACK_URL: &str = "https://ahaduzzamankhan.github.io/pdm/#extension";
+
 /// Supported browser families. Brave and Chromium use the Chromium
 /// native-messaging layout; Firefox has its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +73,139 @@ impl BrowserKind {
     /// Whether the browser looks installed. Uses program locations only.
     pub fn is_installed(self) -> bool {
         self.install_paths().iter().any(|path| path.exists())
+    }
+
+    /// The browser executable that PDM can launch, when one is found.
+    fn executable(self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        {
+            self.windows_install_paths()
+                .into_iter()
+                .find(|path| path.exists())
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.linux_install_paths().into_iter().next()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let (app, binary) = match self {
+                Self::Chrome => ("Google Chrome.app", "Google Chrome"),
+                Self::Edge => ("Microsoft Edge.app", "Microsoft Edge"),
+                Self::Firefox => ("Firefox.app", "firefox"),
+                Self::Brave => ("Brave Browser.app", "Brave Browser"),
+                Self::Chromium => ("Chromium.app", "Chromium"),
+            };
+            let mut roots = vec![
+                PathBuf::from("/Applications"),
+                PathBuf::from("/Applications/Utilities"),
+            ];
+            if let Some(home) = std::env::var_os("HOME") {
+                roots.push(PathBuf::from(home).join("Applications"));
+            }
+            roots
+                .into_iter()
+                .map(|root| root.join(app).join("Contents/MacOS").join(binary))
+                .find(|path| path.exists())
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            None
+        }
+    }
+
+    /// Whether a browser process is already running. A running browser keeps
+    /// its original command line, so PDM cannot add the extension flag to it.
+    fn is_running(self) -> bool {
+        #[cfg(windows)]
+        {
+            let image = match self {
+                Self::Chrome | Self::Chromium => "chrome.exe",
+                Self::Edge => "msedge.exe",
+                Self::Brave => "brave.exe",
+                Self::Firefox => "firefox.exe",
+            };
+            native_host::quiet_command("tasklist")
+                .args(["/FI", &format!("IMAGENAME eq {image}"), "/NH"])
+                .output()
+                .map(|out| {
+                    let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+                    text.contains(&image.to_ascii_lowercase()) && !text.contains("no tasks")
+                })
+                .unwrap_or(false)
+        }
+        #[cfg(unix)]
+        {
+            let names: &[&str] = match self {
+                Self::Chrome => &[
+                    "Google Chrome",
+                    "google-chrome",
+                    "google-chrome-stable",
+                    "chrome",
+                ],
+                Self::Edge => &["Microsoft Edge", "microsoft-edge", "msedge"],
+                Self::Firefox => &["firefox", "Firefox"],
+                Self::Brave => &["Brave Browser", "brave-browser", "brave"],
+                Self::Chromium => &["Chromium", "chromium", "chromium-browser"],
+            };
+            names.iter().any(|name| {
+                std::process::Command::new("pgrep")
+                    .args(["-x", name])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|status| status.success())
+                    .unwrap_or(false)
+            })
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            false
+        }
+    }
+
+    /// Launch a Chromium-family browser with PDM's unpacked extension loaded.
+    /// Returns a short note for the install summary, or an explanation when
+    /// automatic loading is not possible.
+    fn inject_extension(self, extension: &Path) -> Result<String, String> {
+        if self == Self::Firefox {
+            return Err(
+                "Firefox does not allow automatic extension loading; use about:debugging → Load Temporary Add-on"
+                    .to_string(),
+            );
+        }
+        let exe = self
+            .executable()
+            .ok_or_else(|| format!("{} executable was not found", self.label()))?;
+        if self.is_running() {
+            return Err(format!(
+                "{} is open; close it fully, then click Install again",
+                self.label()
+            ));
+        }
+        #[cfg(windows)]
+        {
+            if self == Self::Chrome && chrome_major_version(&exe).is_some_and(|major| major >= 137)
+            {
+                return Err(
+                    "Chrome 137+ blocks the extension launch flag; load the extension manually"
+                        .to_string(),
+                );
+            }
+        }
+        let page = match self {
+            Self::Chrome | Self::Chromium => "chrome://extensions",
+            Self::Edge => "edge://extensions",
+            Self::Brave => "brave://extensions",
+            Self::Firefox => "about:debugging",
+        };
+        let mut command = std::process::Command::new(&exe);
+        command.arg(format!("--load-extension={}", extension.display()));
+        command.arg(page);
+        command
+            .spawn()
+            .map_err(|err| format!("could not launch {}: {err}", self.label()))?;
+        Ok(format!("{}: extension loaded", self.label()))
     }
 
     fn install_paths(self) -> Vec<PathBuf> {
@@ -293,6 +431,24 @@ impl BrowserStatus {
     }
 }
 
+/// Major version of a Windows Chrome install, read from the version folder
+/// next to `chrome.exe` (for example `Application\\151.0.7922.76`).
+#[cfg(windows)]
+fn chrome_major_version(exe: &Path) -> Option<u32> {
+    let directory = exe.parent()?;
+    let mut best: Option<u32> = None;
+    for entry in std::fs::read_dir(directory).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let parts: Vec<&str> = name.split('.').collect();
+        if parts.len() >= 2 && parts.iter().all(|part| part.parse::<u32>().is_ok()) {
+            if let Ok(major) = parts[0].parse::<u32>() {
+                best = Some(best.map_or(major, |current| current.max(major)));
+            }
+        }
+    }
+    best
+}
+
 /// Detection + registration state for every supported browser. Cheap enough
 /// for the Settings dialog (a handful of path checks and, on Windows, one
 /// `reg query` per installed browser).
@@ -315,6 +471,48 @@ pub fn statuses() -> Vec<BrowserStatus> {
             }
         })
         .collect()
+}
+
+/// Full browser integration install: registers the native host, extracts
+/// the bundled extension, and launches installed Chromium-family browsers
+/// with the extension loaded. When the extension cannot be loaded (running
+/// browser, unsupported Firefox, Chrome 137+ or no browser), the PDM website
+/// extension page opens for a manual download.
+pub fn install_browser_integration() -> Result<String, String> {
+    let base = native_host::install_native_host()?;
+    let extension = native_host::ensure_embedded_extension()?;
+    let mut notes: Vec<String> = Vec::new();
+    let mut installed = 0usize;
+    let mut failed = 0usize;
+    for browser in BrowserKind::ALL {
+        if !browser.is_installed() {
+            continue;
+        }
+        installed += 1;
+        match browser.inject_extension(&extension) {
+            Ok(note) => notes.push(note),
+            Err(note) => {
+                failed += 1;
+                notes.push(note);
+            }
+        }
+    }
+    if installed == 0 {
+        notes.push("No supported browser was found".to_string());
+        failed += 1;
+    }
+    if failed > 0 {
+        if crate::services::system::open_url(EXTENSION_FALLBACK_URL).is_ok() {
+            notes.push(format!(
+                "Opened the PDM website for the manual extension download: {EXTENSION_FALLBACK_URL}"
+            ));
+        } else {
+            notes.push(format!(
+                "Download the extension manually from {EXTENSION_FALLBACK_URL}"
+            ));
+        }
+    }
+    Ok(format!("{base} {}", notes.join("; ")))
 }
 
 /// Repair registrations for installed browsers that are missing or stale.

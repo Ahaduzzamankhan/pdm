@@ -999,9 +999,11 @@ async fn handle(
             send_loaded(session, ui_tx).await;
         }
         Command::InstallNativeHost => {
-            let result = tokio::task::spawn_blocking(native_host::install_native_host)
+            let result = tokio::task::spawn_blocking(browsers::install_browser_integration)
                 .await
-                .unwrap_or_else(|err| Err(format!("native host install task failed: {err}")));
+                .unwrap_or_else(|err| {
+                    Err(format!("browser integration install task failed: {err}"))
+                });
             let _ = ui_tx.send(UiEvent::NativeHostResult(result));
         }
         Command::CheckUpdate => {

@@ -17,3 +17,6 @@ extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
 
 rootProject.name = "PDMAndroid"
 include(":app")
+// The root buildscript classpath needs the React Native Gradle plugin as a
+// substituted module dependency as well as a settings plugin.
+includeBuild("../node_modules/@react-native/gradle-plugin")

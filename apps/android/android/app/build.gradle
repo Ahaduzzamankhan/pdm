@@ -17,7 +17,7 @@ android {
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "0.3.0"
+        versionName "0.0.1"
 
         ndk {
             // The shared Rust engine ships as .so files built by CI

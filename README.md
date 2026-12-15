@@ -85,13 +85,15 @@ free name like `file (1).zip` instead.
 
 Send browser downloads to PDM instead of the browser's own downloader:
 
-1. In PDM, open **Settings → Browser** and click **Install extension + host**. The extension is bundled with PDM:
-   the folder is extracted for you, its path copied to your clipboard, and
-   your browser's extensions page opens.
-3. Chrome/Edge/Brave: open `chrome://extensions`, enable **Developer mode**,
-   click **Load unpacked**, and paste/select the copied folder.
-   Firefox: `about:debugging` → **This Firefox** → **Load Temporary Add-on…**.
-4. Click the PDM icon in the browser toolbar to confirm it says
+1. In PDM, open **Settings → Browser** and click **Install extension + host**.
+   PDM registers the native host and starts installed Chrome, Edge, Brave or
+   Chromium with the bundled extension loaded. Close the browser first if it
+   is already open.
+2. If PDM cannot load the extension automatically (a running browser,
+   Firefox, or Chrome 137+), the extension page on the PDM website opens for
+   a manual download. Unzip it and load the folder unpacked in your browser,
+   or use **Manual install (website)** in Settings.
+3. Click the PDM icon in the browser toolbar to confirm it says
    **PDM connected**.
 
 Then either turn on **Capture browser downloads** in the popup (browser
