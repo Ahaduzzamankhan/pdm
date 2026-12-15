@@ -3739,6 +3739,8 @@ impl PdmApp {
                     .w(width)
                     .max_w_full()
                     .max_h_full()
+                    .min_h_0()
+                    .overflow_hidden()
                     .rounded(px(10.0))
                     .border_1()
                     .border_color(palette.border)
@@ -4627,7 +4629,8 @@ impl PdmApp {
         let body = div()
             .flex()
             .flex_col()
-            .max_h_full()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .flex()
@@ -6582,7 +6585,8 @@ impl PdmApp {
             .id("settings-body")
             .flex()
             .flex_col()
-            .max_h_full()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .flex()
