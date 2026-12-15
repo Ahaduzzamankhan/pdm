@@ -270,6 +270,7 @@ pub async fn replace_segments(
 /// Write one durable save point (progress, status, segments) in a single
 /// transaction and a single UPDATE. Called on every checkpoint of a live
 /// download, so statement count matters more here than anywhere else.
+#[allow(clippy::too_many_arguments)]
 pub async fn persist_checkpoint(
     pool: &SqlitePool,
     id: &str,

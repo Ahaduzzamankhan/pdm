@@ -1336,10 +1336,10 @@ impl PdmApp {
             if !self.filter.matches(item) {
                 continue;
             }
-            if let Some(category) = self.category_filter {
-                if item.category_id != Some(category) {
-                    continue;
-                }
+            if let Some(category) = self.category_filter
+                && item.category_id != Some(category)
+            {
+                continue;
             }
             if !needle.is_empty() {
                 let keys = &search_keys[index];
@@ -1452,18 +1452,6 @@ impl PdmApp {
     fn focused_download(&self) -> Option<&DownloadDto> {
         let id = self.focused_id.as_ref()?;
         self.downloads.iter().find(|d| &d.id == id)
-    }
-
-    /// Ids the user explicitly checked (checkboxes), restricted to rows
-    /// that still exist. Unlike `effective_selection` this never falls
-    /// back to the focused row: counters and toolbar enablement must
-    /// reflect checked rows only.
-    fn checked_selection(&self) -> Vec<String> {
-        self.selection
-            .iter()
-            .filter(|id| self.downloads.iter().any(|d| &d.id == *id))
-            .cloned()
-            .collect()
     }
 
     fn checked_count(&self) -> usize {
