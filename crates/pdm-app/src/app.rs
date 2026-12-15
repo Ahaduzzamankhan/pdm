@@ -7046,10 +7046,10 @@ impl PdmApp {
                         .compact()
                         .icon(AssetIcon::X)
                         .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                            if let Some(n) = this.notices.iter_mut().find(|n| n.id == notice_id) {
-                                if n.exiting_since.is_none() {
-                                    n.exiting_since = Some(Instant::now());
-                                }
+                            if let Some(n) = this.notices.iter_mut().find(|n| n.id == notice_id)
+                                && n.exiting_since.is_none()
+                            {
+                                n.exiting_since = Some(Instant::now());
                             }
                             cx.notify();
                         })),
