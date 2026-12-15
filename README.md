@@ -9,8 +9,6 @@ PDM downloads files over many parallel connections, resumes exactly where it
 stopped, and keeps everything in one compact window — no account, no ads,
 no browser clutter.
 
-![PDM screenshot](docs/screenshot.png)
-
 ## Download
 
 Get the latest version from the
