@@ -23,6 +23,8 @@ use serde::Serialize;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
+mod mcp;
+
 // ------------------------------------------------------------------- errors
 
 enum CliError {
@@ -1010,6 +1012,10 @@ fn print_help(paint: &Paint) {
         b("history")
     );
     println!("  {}            Ask PDM to shut down cleanly", b("quit"));
+    println!(
+        "  {}              Start the MCP stdio server for AI agents (pdm_add, pdm_list, pdm_pause, …)",
+        b("mcp")
+    );
     println!("  {}           This help", b("help"));
     println!();
     println!("{}", c("GLOBAL FLAGS"));
@@ -1030,6 +1036,7 @@ fn print_help(paint: &Paint) {
     println!("  pdm-cli resume all");
     println!("  pdm-cli settings set max_concurrent=4 theme=dark");
     println!("  pdm-cli status --json");
+    println!("  pdm-cli mcp   # MCP server (stdio) for Claude Desktop / Cursor / Codex / OpenCode");
 }
 
 // ------------------------------------------------------------------- main
@@ -1079,6 +1086,7 @@ async fn run() -> CliResult<()> {
             print_help(&paint);
             Ok(())
         }
+        "mcp" => mcp::serve(&ctx).await,
         "add" => cmd_add(&ctx, &args).await,
         "list" | "ls" => cmd_list(&ctx, &args).await,
         "status" => cmd_status(&ctx).await,

@@ -1,0 +1,561 @@
+//! MCP (Model Context Protocol) stdio server, exposed as `pdm-cli mcp`.
+//!
+//! One binary, two faces: the same `pdm-cli` executable that drives PDM
+//! from a terminal also serves structured tools to AI agents (Claude
+//! Desktop, Cursor, Codex, OpenCode, …) over newline-delimited JSON-RPC
+//! on stdio. Nothing extra is printed to stdout in this mode — responses
+//! only — so clients can speak the protocol directly.
+//!
+//! Tool backends reuse the exact same local protocols as the CLI:
+//! `pdm_add` drops capture JSON into the inbox, control tools write
+//! command files and await the app's result files, and read tools query
+//! `pdm.db` read-only. No engine/GUI code is linked in.
+
+use std::io::{BufRead, Write};
+
+use serde_json::{json, Value};
+
+use crate::{
+    derive_file_name, fetch_rows, fetch_settings, pdm_running_pid, resolve_ids, run_command,
+    sanitize_file_name, write_inbox, CliError, Ctx,
+};
+
+fn cli_err(err: CliError) -> String {
+    match err {
+        CliError::Usage(m) | CliError::Runtime(m) => m,
+    }
+}
+
+/// Serve MCP requests from stdin until EOF. Intended to be launched by an
+/// MCP client with this process as its stdio server.
+pub(crate) async fn serve(ctx: &Ctx) -> Result<(), CliError> {
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
+    while let Some(line) = lines.next() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let request: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(_) => {
+                let resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": {"code": -32700, "message": "parse error"},
+                });
+                writeln!(stdout, "{resp}")
+                    .map_err(|e| CliError::Runtime(format!("could not write MCP response: {e}")))?;
+                stdout
+                    .flush()
+                    .map_err(|e| CliError::Runtime(format!("could not flush MCP response: {e}")))?;
+                continue;
+            }
+        };
+        if let Some(resp) = handle(ctx, &request).await {
+            writeln!(stdout, "{resp}")
+                .map_err(|e| CliError::Runtime(format!("could not write MCP response: {e}")))?;
+            stdout
+                .flush()
+                .map_err(|e| CliError::Runtime(format!("could not flush MCP response: {e}")))?;
+        }
+    }
+    Ok(())
+}
+
+fn ok(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn err(id: Value, code: i64, message: impl Into<String>) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {"code": code, "message": message.into()},
+    })
+}
+
+async fn handle(ctx: &Ctx, req: &Value) -> Option<Value> {
+    let id = req.get("id")?.clone();
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = req.get("params").cloned().unwrap_or(Value::Null);
+    match method {
+        "initialize" => {
+            let version = params
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or("2024-11-05")
+                .to_string();
+            Some(ok(
+                id,
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": { "tools": {} },
+                    "serverInfo": {
+                        "name": "pdm",
+                        "title": "PDM Download Manager",
+                        "version": env!("CARGO_PKG_VERSION"),
+                    },
+                }),
+            ))
+        }
+        "ping" => Some(ok(id, json!({}))),
+        "tools/list" => Some(ok(id, json!({ "tools": tools() }))),
+        "tools/call" => {
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match call_tool(ctx, &name, &args).await {
+                Ok(value) => Some(ok(id, tool_ok(value))),
+                Err(message) => Some(ok(id, tool_error(message))),
+            }
+        }
+        other => Some(err(id, -32601, format!("method not found: {other}"))),
+    }
+}
+
+fn tool_ok(value: Value) -> Value {
+    let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": value,
+    })
+}
+
+fn tool_error(message: String) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": message }],
+        "isError": true,
+    })
+}
+
+fn tools() -> Vec<Value> {
+    let obj = |properties: Value, extra: Value| {
+        let mut schema = json!({ "type": "object", "properties": properties });
+        if let (Some(s), Some(e)) = (schema.as_object_mut(), extra.as_object()) {
+            for (k, v) in e {
+                s.insert(k.clone(), v.clone());
+            }
+        }
+        schema
+    };
+    let ids_schema = json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Download id(s) or unique id prefixes (see pdm_list). Pass [\"all\"] for pause/resume/cancel-all where supported.",
+        "minItems": 1,
+    });
+    vec![
+        json!({
+            "name": "pdm_add",
+            "description": "Queue download URL(s) in PDM via the inbox (works even while PDM is closed; imports within ~2s once running).",
+            "inputSchema": obj(json!({
+                "urls": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 50, "description": "URLs to download (http/https/ftp/ftps/sftp/magnet/torrent/file)." },
+                "filename": { "type": "string", "description": "File name override (single-URL calls only)." },
+                "referer": { "type": "string", "description": "Optional Referer header sent to the primary host only." },
+            }), json!({ "required": ["urls"] })),
+        }),
+        json!({
+            "name": "pdm_list",
+            "description": "List downloads from PDM's local database.",
+            "inputSchema": obj(json!({
+                "status": { "type": "string", "description": "Optional exact status filter (downloading, queued, paused, completed, failed, …)." },
+                "search": { "type": "string", "description": "Optional case-insensitive substring match on file name or URL." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Maximum rows to return (default 100)." },
+            }), json!({})),
+        }),
+        json!({
+            "name": "pdm_status",
+            "description": "PDM running state, download counts, downloaded bytes and queue settings.",
+            "inputSchema": obj(json!({}), json!({})),
+        }),
+        json!({
+            "name": "pdm_pause",
+            "description": "Pause downloads by id/prefix, or [\"all\"].",
+            "inputSchema": obj(json!({ "ids": ids_schema.clone() }), json!({ "required": ["ids"] })),
+        }),
+        json!({
+            "name": "pdm_resume",
+            "description": "Resume paused downloads by id/prefix, or [\"all\"].",
+            "inputSchema": obj(json!({ "ids": ids_schema.clone() }), json!({ "required": ["ids"] })),
+        }),
+        json!({
+            "name": "pdm_cancel",
+            "description": "Cancel downloads by id/prefix. [\"all\"] cancels active/queued downloads only.",
+            "inputSchema": obj(json!({ "ids": ids_schema.clone() }), json!({ "required": ["ids"] })),
+        }),
+        json!({
+            "name": "pdm_remove",
+            "description": "Remove downloads by id/prefix. delete_files also deletes the files on disk (destructive).",
+            "inputSchema": obj(json!({
+                "ids": ids_schema.clone(),
+                "delete_files": { "type": "boolean", "default": false },
+            }), json!({ "required": ["ids"] })),
+            "annotations": { "destructiveHint": true },
+        }),
+        json!({
+            "name": "pdm_open",
+            "description": "Open a completed download's file with its default app.",
+            "inputSchema": obj(json!({ "id": { "type": "string", "description": "Download id or unique prefix." } }), json!({ "required": ["id"] })),
+        }),
+        json!({
+            "name": "pdm_reveal",
+            "description": "Reveal a download's file in the system file manager.",
+            "inputSchema": obj(json!({ "id": { "type": "string", "description": "Download id or unique prefix." } }), json!({ "required": ["id"] })),
+        }),
+        json!({
+            "name": "pdm_history",
+            "description": "Recent download history rows.",
+            "inputSchema": obj(json!({
+                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum rows (default 20)." },
+            }), json!({})),
+        }),
+        json!({
+            "name": "pdm_settings",
+            "description": "Read PDM settings (key/value map). Read-only: use the PDM UI or pdm-cli to change them.",
+            "inputSchema": obj(json!({}), json!({})),
+        }),
+    ]
+}
+
+fn string_array(args: &Value, key: &str) -> Result<Vec<String>, String> {
+    let arr = args
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("'{key}' must be an array of strings"))?;
+    let mut out = Vec::new();
+    for item in arr {
+        let s = item
+            .as_str()
+            .ok_or_else(|| format!("'{key}' must contain only strings"))?;
+        if !s.is_empty() {
+            out.push(s.to_string());
+        }
+    }
+    if out.is_empty() {
+        return Err(format!("'{key}' must not be empty"));
+    }
+    Ok(out)
+}
+
+async fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
+    match name {
+        "pdm_add" => tool_add(ctx, args).await,
+        "pdm_list" => tool_list(ctx, args).await,
+        "pdm_status" => tool_status(ctx).await,
+        "pdm_pause" => tool_control(ctx, "pause", args, false).await,
+        "pdm_resume" => tool_control(ctx, "resume", args, false).await,
+        "pdm_cancel" => tool_control(ctx, "cancel", args, false).await,
+        "pdm_remove" => tool_control(ctx, "remove", args, true).await,
+        "pdm_open" => tool_open_reveal(ctx, "open_file", args).await,
+        "pdm_reveal" => tool_open_reveal(ctx, "reveal", args).await,
+        "pdm_history" => tool_history(ctx, args).await,
+        "pdm_settings" => tool_settings(ctx).await,
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+async fn tool_add(ctx: &Ctx, args: &Value) -> Result<Value, String> {
+    let urls = string_array(args, "urls")?;
+    if urls.len() > 50 {
+        return Err("'urls' supports at most 50 URLs".to_string());
+    }
+    let filename = args.get("filename").and_then(Value::as_str);
+    let referer = args.get("referer").and_then(Value::as_str);
+    let mut queued: Vec<Value> = Vec::new();
+    for raw_url in &urls {
+        let parsed = url::Url::parse(raw_url).map_err(|_| format!("invalid URL: {raw_url}"))?;
+        if !matches!(
+            parsed.scheme(),
+            "http" | "https" | "ftp" | "ftps" | "sftp" | "magnet" | "torrent" | "file"
+        ) {
+            return Err(format!("unsupported URL scheme in {raw_url}"));
+        }
+        let derived = if urls.len() == 1 {
+            filename
+                .map(str::to_string)
+                .unwrap_or_else(|| derive_file_name(raw_url))
+        } else {
+            derive_file_name(raw_url)
+        };
+        let name = sanitize_file_name(&derived);
+        let mut payload = json!({ "url": raw_url, "filename": name });
+        if let Some(r) = referer {
+            payload["referer"] = Value::String(r.to_string());
+        }
+        write_inbox(ctx, &payload).await.map_err(cli_err)?;
+        queued.push(json!({ "url": raw_url, "filename": name }));
+    }
+    Ok(json!({
+        "queued": queued,
+        "count": queued.len(),
+        "pdm_running": pdm_running_pid(ctx).is_some(),
+        "note": "Imports land in PDM within ~2s once running; queued offline otherwise.",
+    }))
+}
+
+async fn tool_list(ctx: &Ctx, args: &Value) -> Result<Value, String> {
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    let mut rows = fetch_rows(&pool).await.map_err(cli_err)?;
+    if let Some(status) = args.get("status").and_then(Value::as_str) {
+        rows.retain(|r| r.status == status);
+    }
+    if let Some(search) = args.get("search").and_then(Value::as_str) {
+        let needle = search.to_lowercase();
+        rows.retain(|r| {
+            r.file_name.to_lowercase().contains(&needle) || r.url.to_lowercase().contains(&needle)
+        });
+    }
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(100)
+        .clamp(1, 1000) as usize;
+    rows.truncate(limit);
+    serde_json::to_value(&rows).map_err(|e| e.to_string())
+}
+
+async fn tool_status(ctx: &Ctx) -> Result<Value, String> {
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    let rows = fetch_rows(&pool).await.map_err(cli_err)?;
+    let settings = fetch_settings(&pool).await.map_err(cli_err)?;
+    let mut counts = std::collections::BTreeMap::new();
+    let mut downloaded_total: i64 = 0;
+    for r in &rows {
+        *counts.entry(r.status.clone()).or_default() += 1;
+        downloaded_total += r.downloaded_bytes.max(0);
+    }
+    let running = pdm_running_pid(ctx);
+    Ok(json!({
+        "running": running.is_some(),
+        "pid": running,
+        "total": rows.len(),
+        "counts": counts,
+        "downloaded_bytes": downloaded_total,
+        "settings": settings,
+    }))
+}
+
+async fn tool_control(
+    ctx: &Ctx,
+    action: &str,
+    args: &Value,
+    allow_delete_files: bool,
+) -> Result<Value, String> {
+    let ids = string_array(args, "ids")?;
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    if ids.len() == 1 && ids[0] == "all" {
+        let (cmd_action, resolved) = match action {
+            "pause" => ("pause_all", Vec::new()),
+            "resume" => ("resume_all", Vec::new()),
+            "cancel" => {
+                let rows = fetch_rows(&pool).await.map_err(cli_err)?;
+                let active: Vec<String> = rows
+                    .iter()
+                    .filter(|r| {
+                        matches!(r.status.as_str(), "downloading" | "connecting" | "queued")
+                    })
+                    .map(|r| r.id.clone())
+                    .collect();
+                if active.is_empty() {
+                    return Ok(
+                        json!({ "ok": true, "action": action, "ids": [], "note": "nothing active to cancel" }),
+                    );
+                }
+                ("cancel", active)
+            }
+            _ => {
+                return Err(format!(
+                    "'{action}' does not support \"all\"; pass explicit ids"
+                ))
+            }
+        };
+        let result = run_command(ctx, cmd_action, json!({ "ids": resolved.clone() }))
+            .await
+            .map_err(cli_err)?;
+        return Ok(json!({ "ok": true, "action": action, "ids": resolved, "result": result }));
+    }
+    let resolved = resolve_ids(ctx, &pool, &ids).await.map_err(cli_err)?;
+    let mut extra = json!({ "ids": resolved.clone() });
+    if allow_delete_files {
+        extra["delete_files"] = Value::Bool(
+            args.get("delete_files")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        );
+    }
+    let result = run_command(ctx, action, extra).await.map_err(cli_err)?;
+    Ok(json!({ "ok": true, "action": action, "ids": resolved, "result": result }))
+}
+
+async fn tool_open_reveal(ctx: &Ctx, action: &str, args: &Value) -> Result<Value, String> {
+    let id = args
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "'id' (string) is required".to_string())?;
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    let resolved = resolve_ids(ctx, &pool, &[id.to_string()])
+        .await
+        .map_err(cli_err)?;
+    let result = run_command(ctx, action, json!({ "ids": resolved.clone() }))
+        .await
+        .map_err(cli_err)?;
+    Ok(json!({ "ok": true, "action": action, "ids": resolved, "result": result }))
+}
+
+async fn tool_history(ctx: &Ctx, args: &Value) -> Result<Value, String> {
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_i64)
+        .unwrap_or(20)
+        .clamp(1, 200);
+    let rows: Vec<crate::HistoryRow> = sqlx::query_as(
+        "SELECT file_name, url, destination, total_bytes, status, occurred_at \
+         FROM download_history ORDER BY occurred_at DESC, id DESC LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(&pool)
+    .await
+    .map_err(|err| format!("could not read history: {err}"))?;
+    serde_json::to_value(&rows).map_err(|e| e.to_string())
+}
+
+async fn tool_settings(ctx: &Ctx) -> Result<Value, String> {
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    let settings = fetch_settings(&pool).await.map_err(cli_err)?;
+    Ok(json!({ "settings": settings }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Paint;
+
+    fn test_ctx() -> (Ctx, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "pdm-mcp-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        (
+            Ctx {
+                paint: Paint { enabled: false },
+                json: false,
+                data_dir: dir.clone(),
+            },
+            dir,
+        )
+    }
+
+    fn req(id: u64, method: &str, params: Value) -> Value {
+        json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+    }
+
+    #[tokio::test]
+    async fn initialize_shape() {
+        let (ctx, dir) = test_ctx();
+        let resp = handle(
+            &ctx,
+            &req(1, "initialize", json!({ "protocolVersion": "2024-11-05" })),
+        )
+        .await
+        .expect("response");
+        assert_eq!(resp["result"]["serverInfo"]["name"], "pdm");
+        assert_eq!(resp["result"]["protocolVersion"], "2024-11-05");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn tools_list_has_core_tools() {
+        let (ctx, dir) = test_ctx();
+        let resp = handle(&ctx, &req(2, "tools/list", json!({})))
+            .await
+            .expect("response");
+        let names: Vec<&str> = resp["result"]["tools"]
+            .as_array()
+            .expect("tools array")
+            .iter()
+            .filter_map(|t| t.get("name").and_then(Value::as_str))
+            .collect();
+        for expected in [
+            "pdm_add",
+            "pdm_list",
+            "pdm_status",
+            "pdm_pause",
+            "pdm_cancel",
+            "pdm_remove",
+        ] {
+            assert!(names.contains(&expected), "missing tool {expected}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn unknown_method_and_notification() {
+        let (ctx, dir) = test_ctx();
+        let resp = handle(&ctx, &req(3, "bogus/method", json!({})))
+            .await
+            .expect("response");
+        assert_eq!(resp["error"]["code"], -32601);
+        // Notifications (no id) get no response.
+        let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        assert!(handle(&ctx, &notif).await.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn add_tool_writes_inbox_and_rejects_bad_scheme() {
+        let (ctx, dir) = test_ctx();
+        let resp = handle(
+            &ctx,
+            &req(
+                4,
+                "tools/call",
+                json!({
+                    "name": "pdm_add",
+                    "arguments": { "urls": ["https://example.com/big.iso"] },
+                }),
+            ),
+        )
+        .await
+        .expect("response");
+        assert_ne!(resp["result"]["isError"], true);
+        let inbox = dir.join("inbox");
+        let files: Vec<_> = std::fs::read_dir(&inbox)
+            .expect("inbox")
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(files.len(), 1);
+        let text = std::fs::read_to_string(files[0].path()).expect("capture json");
+        let payload: Value = serde_json::from_str(&text).expect("valid json");
+        assert_eq!(payload["url"], "https://example.com/big.iso");
+        assert_eq!(payload["filename"], "big.iso");
+
+        let bad = handle(
+            &ctx,
+            &req(
+                5,
+                "tools/call",
+                json!({
+                    "name": "pdm_add",
+                    "arguments": { "urls": ["javascript:alert(1)"] },
+                }),
+            ),
+        )
+        .await
+        .expect("response");
+        assert_eq!(bad["result"]["isError"], true);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

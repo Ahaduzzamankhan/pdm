@@ -1159,6 +1159,24 @@ launch); `add` is the exception by design (inbox semantics).
 Ambiguous id prefixes error with candidate names; unknown ids error
 before anything is queued.
 
+### MCP server (`pdm-cli mcp`)
+
+The same binary is also an MCP (Model Context Protocol) stdio server for
+AI agents — one shipped exe, two faces, no extra binary or packaging:
+
+```json
+{ "mcpServers": { "pdm": { "command": "pdm-cli", "args": ["mcp"] } } }
+```
+
+Tools (newline-delimited JSON-RPC on stdio; responses only on stdout):
+`pdm_add` (urls ≤50, optional filename/referer — no cookies param),
+`pdm_list`, `pdm_status`, `pdm_pause`, `pdm_resume`, `pdm_cancel`,
+`pdm_remove` (destructiveHint; `delete_files` opt-in), `pdm_open`,
+`pdm_reveal`, `pdm_history`, `pdm_settings` (read-only). Backends are the
+§7 file protocols (`write_inbox`, command+result queue, read-only DB), so
+the engine/GUI trust boundary is unchanged. Implemented in
+`crates/pdm-cli/src/mcp.rs` reusing `main.rs` helpers.
+
 ---
 
 ## 14. Build, test and CI
