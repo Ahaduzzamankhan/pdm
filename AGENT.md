@@ -345,8 +345,10 @@ report `DownloadSnapshot`s.
 
 ### 3.9 Distribution
 
-- **Windows:** Inno Setup (`installer/inno/pdm.iss`), per-user install
-  to `%LOCALAPPDATA%\Programs\PDM`, accepts `x64compatible or arm64`.
+- **Windows:** Inno Setup (`installer/inno/pdm.iss`) and a WiX v3 MSI
+  (`installer/windows/pdm.wxs`, built by `release.yml` on both Windows
+  legs), per-user install to `%LOCALAPPDATA%\Programs\PDM`; Inno accepts
+  `x64compatible or arm64`.
 - **Portable:** `.zip` (Windows), `.tar.zst` (Linux) from the same
   staging manifests the custom installer system consumes.
 - **Linux:** `.deb` (dpkg-deb), `.rpm` (rpmbuild + `installer/linux/pdm.spec`),
@@ -1037,6 +1039,7 @@ Behavioral contracts (do not weaken):
 | Artifact | Source |
 |---|---|
 | `pdm-<v>-windows-<arch>-setup.exe` | Inno Setup (`installer/inno/pdm.iss`), stage = `pdm.exe` + `pdm-native-host.exe` + `pdm-cli.exe` + README + LICENSE |
+| `pdm-<v>-windows-<arch>.msi` | WiX v3 (`installer/windows/pdm.wxs`), per-user, MajorUpgrade; stage = `pdm.exe` + `pdm-native-host.exe` + `pdm-cli.exe`. ARM64 leg tries `candle -arch arm64`, falls back to `-arch x64` (ARM64 payload, x64-declared package) on candle builds that reject `arm64` |
 | `pdm-<v>-windows-<arch>-portable.zip` | staged dir compressed; manifest generated + verified by `pdm-packager` |
 | `pdm-<v>-windows-<arch>.exe` | raw app binary |
 | `pdm-<v>-linux-x86_64` (+ `.deb`, `.rpm`, `.tar.zst`, `.AppImage`) | binary + dpkg-deb / rpmbuild (spec in `installer/linux/pdm.spec`) / tar.zst portable / linuxdeploy AppImage post-job |
@@ -1082,8 +1085,8 @@ without explicit consent, refuse unsafe relative paths
 
 `.github/scripts/sign-windows.ps1`, called from the Windows legs of
 `release.yml`, imports the PFX from `WINDOWS_SIGNING_CERTIFICATE`
-(base64), signs `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe` and the
-Inno `-setup.exe` with `signtool sign /fd SHA256 /tr <ts> /td SHA256
+(base64), signs `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe`, the
+Inno `-setup.exe` and the WiX `.msi` with `signtool sign /fd SHA256 /tr <ts> /td SHA256
 /sha1 <thumbprint>`, then verifies each file with `signtool verify /pa
 /v` and fails the job on any nonzero exit. The PFX lives only in
 `$RUNNER_TEMP` and is deleted in a `finally` block; the certificate is
@@ -1199,7 +1202,7 @@ quickly on this machine" exception.
 | `installer-ci.yml` | installer paths | installer crates check/test incl. `installer-ui` GPUI check per target |
 | `pages.yml` | main pushes touching website/extension | Astro build, extension zip generation, GitHub Pages deploy |
 | `android.yml` | apps/android + engine-path pushes | `npm install` → TypeScript typecheck → Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
-| `release.yml` | tag `v*` (or manual) | `sign-config` gate, 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), Windows Authenticode sign + verify (`signing-status.json`), publish job gated on signing (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
+| `release.yml` | tag `v*` (or manual) | `sign-config` gate, 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/MSI/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), Windows Authenticode sign + verify (`signing-status.json`), publish job gated on signing (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
 
 Notes: `release.yml` pins `RUST_TOOLCHAIN` and requires
 `TAG == workspace version`. macOS runners cancel intermittently —

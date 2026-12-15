@@ -31,7 +31,7 @@ gh run view / gh run download         # read CI results, fetch artifacts
 | `installer-ci.yml` | installer paths, manual | installer crate tests, packager/runtime CLIs, `installer-ui` compile per target, install/uninstall smoke test |
 | `android.yml` | Android or engine paths | TypeScript check, Rust bridge, UniFFI bindings, `cargo-ndk`, Gradle APK splits |
 | `pages.yml` | website/extension changes on main | Astro build, extension zip, GitHub Pages deploy |
-| `release.yml` | tag `v*` or manual dispatch | 5-target builds, packaging, Windows Authenticode sign + verify, checksums, update manifest, GitHub Release, AppImage, Universal DMG/PKG |
+| `release.yml` | tag `v*` or manual dispatch | 5-target builds, packaging (Inno Setup + WiX MSI installers, portable archives, deb/rpm/tar.zst/DMG), Windows Authenticode sign + verify, checksums, update manifest, GitHub Release, AppImage, Universal DMG/PKG |
 
 Pull requests never see signing secrets: `release.yml` is the only workflow
 with access to them, and it only runs on a tag or a manual dispatch by a
@@ -100,7 +100,7 @@ does **not** publish a GitHub release.
 
 | Platform | Runner | Rust target | Assets |
 | --- | --- | --- | --- |
-| Windows x86-64 | `windows-2022` | `x86_64-pc-windows-msvc` | `pdm-<v>-windows-x86_64.exe`, `pdm-cli-…`, `pdm-native-host-…`, `…-setup.exe`, `…-portable.zip`, installer manifest |
+| Windows x86-64 | `windows-2022` | `x86_64-pc-windows-msvc` | `pdm-<v>-windows-x86_64.exe`, `pdm-cli-…`, `pdm-native-host-…`, `…-setup.exe`, `pdm-<v>-windows-x86_64.msi`, `…-portable.zip`, installer manifest |
 | Windows ARM64 | `windows-11-arm` | `aarch64-pc-windows-msvc` | same set with `windows-arm64` |
 | Linux x86-64 | `ubuntu-24.04` | `x86_64-unknown-linux-gnu` | binary, `.deb`, `.rpm`, `.tar.zst`, AppImage, installer manifest |
 | macOS Intel | `macos-latest` | `x86_64-apple-darwin` | DMG, installer manifest |
@@ -124,7 +124,7 @@ package assets → decode PFX from secret → import to Cert:\CurrentUser\My
 - timestamp: trusted RFC 3161 server (`WINDOWS_SIGNING_TIMESTAMP_URL`),
   default `http://timestamp.digicert.com`.
 - signed files: `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe`, the Inno
-  Setup `…-setup.exe`.
+  Setup `…-setup.exe`, and the WiX `….msi`.
 - verification runs immediately after signing; any non-zero exit fails the
   job, so the publish job cannot run.
 - the PFX is written only under `$RUNNER_TEMP`, removed in a `finally` block,
@@ -139,7 +139,7 @@ Unsigned behavior:
 | --- | --- |
 | Tag release, certificate configured | signed, verified, published |
 | Tag release, no certificate | **build fails** (`REQUIRE_WINDOWS_SIGNING` unset or `true`) |
-| Manual dispatch, no certificate | artifacts renamed `…-unsigned.exe` / `…-unsigned-portable.zip`, `signing-status.json` says `"signed": false`, no release published |
+| Manual dispatch, no certificate | artifacts renamed `…-unsigned.exe` / `…-unsigned.msi` / `…-unsigned-portable.zip`, `signing-status.json` says `"signed": false`, no release published |
 | Owner sets `REQUIRE_WINDOWS_SIGNING=false` | unsigned artifacts may publish, and the release body is marked **UNSIGNED** |
 
 Never claim that a signature removes SmartScreen warnings. It shows the

@@ -76,6 +76,46 @@ jobs:
       - name: Check installer UI
         run: cargo check --locked -p installer-ui --target x86_64-pc-windows-msvc --all-targets
 
+  msi:
+    name: MSI compile (WiX v3, placeholder payload)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and link MSI with placeholder payload
+        shell: pwsh
+        run: |
+          $stage = "stage-msi-smoke"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          foreach ($name in @("pdm.exe", "pdm-native-host.exe", "pdm-cli.exe")) {
+            New-Item -ItemType File -Force -Path (Join-Path $stage $name) | Out-Null
+          }
+          $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
+          if (-not $candle) {
+            choco install wixtoolset -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install wixtoolset failed: $LASTEXITCODE" }
+            $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
+          }
+          $candlePath = $null
+          if ($candle) { $candlePath = $candle.Source }
+          if (-not $candlePath -or -not (Test-Path -LiteralPath $candlePath)) {
+            foreach ($candidate in @(
+              "C:\Program Files (x86)\WiX Toolset v3.14\bin\candle.exe",
+              "C:\Program Files\WiX Toolset v3.14\bin\candle.exe")) {
+              if (Test-Path -LiteralPath $candidate) { $candlePath = $candidate; break }
+            }
+          }
+          if (-not $candlePath) { throw "candle.exe not found; WiX Toolset v3 is required to build the MSI." }
+          $lightPath = Join-Path (Split-Path -Parent $candlePath) "light.exe"
+          if (-not (Test-Path -LiteralPath $lightPath)) { throw "light.exe not found next to candle.exe at $candlePath." }
+          $stageAbs = (Resolve-Path -LiteralPath $stage).Path
+          & $candlePath -nologo -arch x64 "-dVersion=0.0.0-ci" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
+          if ($LASTEXITCODE -ne 0) { throw "WiX candle failed: $LASTEXITCODE" }
+          & $lightPath -nologo -out "pdm-smoke.msi" "pdm.wixobj"
+          if ($LASTEXITCODE -ne 0) { throw "WiX light failed: $LASTEXITCODE" }
+          $msi = Get-Item "pdm-smoke.msi"
+          if ($msi.Length -eq 0) { throw "MSI smoke output is empty." }
+          Write-Host "MSI smoke OK: $($msi.Name) ($($msi.Length) bytes)"
+
   smoke:
     name: Installer smoke (install, verify, uninstall)
     runs-on: ubuntu-24.04

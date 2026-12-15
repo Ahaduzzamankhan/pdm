@@ -304,6 +304,47 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed: $LASTEXITCODE" }
           Copy-Item "installer\inno\Output\pdm-setup.exe" "dist-assets\pdm-$version-$suffix-setup.exe"
           Get-Item "dist-assets\pdm-$version-$suffix-setup.exe" | Select-Object Name,Length
+      - name: Build MSI installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $suffix = "${{ matrix.asset_suffix }}"
+          $stage = "stage-msi"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\pdm.exe" "$stage\pdm.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-native-host.exe" "$stage\pdm-native-host.exe"
+          Copy-Item "target\${{ matrix.target }}\release\pdm-cli.exe" "$stage\pdm-cli.exe"
+          $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
+          if (-not $candle) {
+            choco install wixtoolset -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install wixtoolset failed: $LASTEXITCODE" }
+            $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
+          }
+          $candlePath = $null
+          if ($candle) { $candlePath = $candle.Source }
+          if (-not $candlePath -or -not (Test-Path -LiteralPath $candlePath)) {
+            foreach ($candidate in @(
+              "C:\Program Files (x86)\WiX Toolset v3.14\bin\candle.exe",
+              "C:\Program Files\WiX Toolset v3.14\bin\candle.exe")) {
+              if (Test-Path -LiteralPath $candidate) { $candlePath = $candidate; break }
+            }
+          }
+          if (-not $candlePath) { throw "candle.exe not found; WiX Toolset v3 is required to build the MSI." }
+          $lightPath = Join-Path (Split-Path -Parent $candlePath) "light.exe"
+          if (-not (Test-Path -LiteralPath $lightPath)) { throw "light.exe not found next to candle.exe at $candlePath." }
+          $stageAbs = (Resolve-Path -LiteralPath $stage).Path
+          $wixArch = if ($suffix -like "*arm64*") { "arm64" } else { "x64" }
+          & $candlePath -nologo -arch $wixArch "-dVersion=$version" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
+          if ($LASTEXITCODE -ne 0 -and $wixArch -eq "arm64") {
+            Write-Warning "candle rejected -arch arm64; rebuilding the ARM64 MSI as an x64 package (payload remains the ARM64 binaries)."
+            $wixArch = "x64"
+            & $candlePath -nologo -arch $wixArch "-dVersion=$version" "-dSourceDir=$stageAbs" -out "pdm.wixobj" "installer\windows\pdm.wxs"
+          }
+          if ($LASTEXITCODE -ne 0) { throw "WiX candle failed: $LASTEXITCODE" }
+          & $lightPath -nologo -out "dist-assets\pdm-$version-$suffix.msi" "pdm.wixobj"
+          if ($LASTEXITCODE -ne 0) { throw "WiX light failed: $LASTEXITCODE" }
+          Get-Item "dist-assets\pdm-$version-$suffix.msi" | Select-Object Name,Length
       - name: Package portable zip and manifest
         if: runner.os == 'Windows'
         shell: pwsh

@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  PDM MSI (WiX v3). Build from repo root:
-    candle.exe -dVersion=<version> -dSourceDir=<stage dir> installer\windows\pdm.wxs
-    light.exe -out pdm-<version>-windows-x86_64.msi pdm.wixobj
+  PDM MSI (WiX v3). Built by release.yml on both Windows legs; manual build
+  from the repo root (stage dir must hold pdm.exe, pdm-native-host.exe and
+  pdm-cli.exe):
+    candle.exe -arch x64   -dVersion=<version> -dSourceDir=<stage dir> installer\windows\pdm.wxs
+    candle.exe -arch arm64 -dVersion=<version> -dSourceDir=<stage dir> installer\windows\pdm.wxs
+    light.exe -out pdm-<version>-windows-<arch>.msi pdm.wixobj
+  Some WiX 3.14 builds reject -arch arm64; CI then falls back to -arch x64
+  for the ARM64 package (same ARM64 payload binaries, x64-declared package).
   Per-user install (no admin), MajorUpgrade, Start Menu shortcut.
-  The Product/@UpgradeCode matches the Inno Setup AppId so both
-  installers are treated as the same product line.
+  The Product/@UpgradeCode is stable across versions so MSI installs
+  upgrade in place. It is not the Inno Setup AppId: the two installers are
+  separate product registrations installing to the same per-user folder.
   Component GUIDs are fixed: MainFiles carries several versioned files,
   so an auto-generated Guid="*" is rejected (LGHT0368).
 -->
@@ -26,6 +32,7 @@
             <Component Id="MainFiles" Guid="B7E1C9A4-3F25-4D8E-A6B0-91C2D5E7F304">
               <File Id="PdmExe" Name="pdm.exe" Source="$(var.SourceDir)\pdm.exe" />
               <File Id="HostExe" Name="pdm-native-host.exe" Source="$(var.SourceDir)\pdm-native-host.exe" />
+              <File Id="CliExe" Name="pdm-cli.exe" Source="$(var.SourceDir)\pdm-cli.exe" />
               <!-- Per-user components must key off HKCU, not a file (ICE38). -->
               <RegistryValue Root="HKCU" Key="Software\PDM" Name="InstallPath"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />

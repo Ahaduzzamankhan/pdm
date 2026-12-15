@@ -127,6 +127,7 @@ function renderAllDownloads(): void {
   };
   const kindOf = (name: string): string => {
     if (/setup/i.test(name)) return "Setup";
+    if (/\.msi$/i.test(name)) return "MSI installer";
     if (/portable.*\.zip$/i.test(name)) return "Portable zip";
     if (/\.deb$/i.test(name)) return "Debian package";
     if (/\.rpm$/i.test(name)) return "RPM";
@@ -233,6 +234,18 @@ function renderDownloads(): void {
         /arm64/i.test(a.name) &&
         /portable/i.test(a.name),
     ),
+    windowsMsi: find(
+      (a) =>
+        /windows/i.test(a.name) &&
+        /x86_64/i.test(a.name) &&
+        /\.msi$/i.test(a.name),
+    ),
+    windowsMsiArm: find(
+      (a) =>
+        /windows/i.test(a.name) &&
+        /arm64/i.test(a.name) &&
+        /\.msi$/i.test(a.name),
+    ),
     linux:
       find((a) => /linux/i.test(a.name) && /\.deb$/i.test(a.name)) ||
       find((a) => /linux/i.test(a.name) && /x86_64/i.test(a.name)),
@@ -274,6 +287,8 @@ function renderDownloads(): void {
     addOther("Windows installer (ARM64)", byKey.windowsSetupArm);
     addOther("Windows portable (x86_64)", byKey.windowsPortable);
     addOther("Windows portable (ARM64)", byKey.windowsPortableArm);
+    addOther("Windows MSI (x86_64)", byKey.windowsMsi);
+    addOther("Windows MSI (ARM64)", byKey.windowsMsiArm);
     addOther("macOS (Apple silicon)", byKey.macosArm);
     addOther("macOS (Intel)", byKey.macosIntel);
   } else if (os === "macos") {
@@ -291,6 +306,8 @@ function renderDownloads(): void {
     );
     addOther("Windows installer (x86_64)", byKey.windowsSetup);
     addOther("Windows installer (ARM64)", byKey.windowsSetupArm);
+    addOther("Windows MSI (x86_64)", byKey.windowsMsi);
+    addOther("Windows MSI (ARM64)", byKey.windowsMsiArm);
     addOther("Linux", byKey.linux);
   } else {
     // Windows, and the safe default for unknown platforms. Prefer the
@@ -319,6 +336,10 @@ function renderDownloads(): void {
     if (byKey.windowsPortableArm && byKey.windowsPortableArm !== primaryAsset) {
       addOther("Windows portable (ARM64)", byKey.windowsPortableArm);
     }
+    addOther(
+      arm ? "Windows MSI (x86_64)" : "Windows MSI (ARM64)",
+      arm ? byKey.windowsMsi : byKey.windowsMsiArm,
+    );
     addOther("Linux", byKey.linux);
     addOther("macOS (Apple silicon)", byKey.macosArm);
     addOther("macOS (Intel)", byKey.macosIntel);

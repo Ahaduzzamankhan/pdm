@@ -23,7 +23,7 @@
         build can never be mistaken for a signed release.
 
 .PARAMETER ArtifactDir
-    Directory holding dist-assets (pdm-<version>-<suffix>.exe, setup.exe, ...).
+    Directory holding dist-assets (pdm-<version>-<suffix>.exe, setup.exe, .msi, ...).
 
 .PARAMETER Version
     Release version without the leading "v".
@@ -58,7 +58,8 @@ function Get-PdmArtifacts {
         "pdm-$Version-$Suffix.exe",
         "pdm-native-host-$Suffix.exe",
         "pdm-cli-$Version-$Suffix.exe",
-        "pdm-$Version-$Suffix-setup.exe"
+        "pdm-$Version-$Suffix-setup.exe",
+        "pdm-$Version-$Suffix.msi"
     )
     $found = @()
     foreach ($name in $names) {
