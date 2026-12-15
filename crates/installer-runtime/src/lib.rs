@@ -1,12 +1,6 @@
-//! Installer runtime: apply a verified manifest into a target directory,
-//! register platform integration (shortcuts/uninstaller), write the
-//! uninstall record, and reverse all of it on uninstall.
-//!
-//! User data (the app-data directory with `pdm.db`, settings and history)
-//! is never touched by install/uninstall. Deleting user data is a separate
-//! explicit step: `uninstall_from_record` only removes a data directory
-//! when the caller passes it via `delete_user_data` (UI checkbox / CLI
-//! `--delete-user-data` flag).
+//! Installer runtime: apply verified manifest, platform integration,
+//! uninstall record; reverses on uninstall. User data untouched unless
+//! explicitly passed.
 
 pub mod embedded;
 
@@ -217,10 +211,8 @@ pub fn run_cli(args: &[String]) -> i32 {
     }
 }
 
-/// Online install (Windows setup flow): download the release manifest,
-/// checksums and portable payload zip for `version`, verify the zip hash,
-/// extract, then install. Progress callbacks report download bytes first
-/// (`on_download`), then installed files (`on_step`).
+/// Online install: download manifest/checksums/zip for version, verify
+/// hash, extract, install; progress via download/step callbacks.
 pub fn install_online(
     version: &str,
     target_dir: &Path,

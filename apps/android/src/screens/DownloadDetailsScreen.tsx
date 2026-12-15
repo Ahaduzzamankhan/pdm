@@ -27,10 +27,7 @@ type Navigation = NativeStackNavigationProp<RootStackParamList>;
 
 const HISTORY_LENGTH = 40;
 
-/**
- * A short local history of the speed readings the engine already sends.
- * Nothing is measured again; the chart only draws the reported speed.
- */
+/** Speed history chart reusing engine-reported readings; nothing re-measured, only drawn. */
 function useSpeedHistory(id: string, speed: number): number[] {
   const [samples, setSamples] = useState<number[]>([]);
   const speedRef = useRef(speed);

@@ -17,10 +17,7 @@ interface ProgressBarProps {
   indeterminate?: boolean;
 }
 
-/**
- * Animated progress bar. Only the width animates, so the layout never
- * reflows while a download reports progress four times a second.
- */
+/** Animated width-only progress bar; layout never reflows at 4 reports/sec. */
 export function ProgressBar({
   progress,
   height = 4,

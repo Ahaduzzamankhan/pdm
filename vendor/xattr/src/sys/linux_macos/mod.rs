@@ -43,9 +43,8 @@ impl Clone for XAttrs {
     }
 }
 
-// Yes, I could avoid these allocations on linux/macos. However, if we ever want to be freebsd
-// compatible, we need to be able to prepend the namespace to the extended attribute names.
-// Furthermore, borrowing makes the API messy.
+// Allocations kept: FreeBSD compat needs namespace prepending; borrowing
+// would mess API.
 impl Iterator for XAttrs {
     type Item = OsString;
     fn next(&mut self) -> Option<OsString> {

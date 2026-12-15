@@ -1,6 +1,5 @@
-//! Chaos-server tests for the speed paths: segment stealing, multi-mirror,
-//! and the stall watchdog. Each test compares a generous elapsed bound
-//! against what the un-fixed engine would need, plus byte-exact output.
+//! Chaos tests: stealing, multi-mirror, stall watchdog; generous elapsed
+//! bounds vs un-fixed engine, byte-exact output.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -259,8 +258,8 @@ async fn stealing_recovers_from_a_slow_first_segment() {
     assert_eq!(snapshot.status.as_str(), "completed", "{snapshot:?}");
     let downloaded = tokio::fs::read(&destination).await.expect("read result");
     assert_eq!(downloaded, expected_body(size));
-    // Without stealing, the 1 MiB first segment alone needs ~7.7s at
-    // 16 KiB per 120 ms. Splitting its tail in half bounds it near ~4s.
+    // Without stealing, 1MiB segment needs ~7.7s at 16KiB/120ms; halving
+    // tail bounds near ~4s.
     assert!(
         elapsed < Duration::from_secs(6),
         "stealing should bound the slow segment; took {elapsed:?}"

@@ -1,11 +1,5 @@
-//! Bandwidth by time of day.
-//!
-//! The user writes windows such as `22:00-06:00=2048, 09:00-18:00=512`
-//! (KB/s). While a window is active it replaces the plain global limit. A
-//! window that wraps midnight (`22:00-06:00`) covers both sides of the day
-//! boundary. `=0` means unlimited inside the window.
-//!
-//! Pure logic with unit tests: the service ticker only reads the result.
+//! Bandwidth by time: windows like 22:00-06:00=2048 KB/s replace global
+//! limit; =0 unlimited; midnight wraps.
 
 /// One time window and the limit it applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,8 +47,7 @@ impl BandwidthSchedule {
         Ok(Self { windows })
     }
 
-    /// Limit for the given minute of the day. `None` = no window applies and
-    /// the normal global limit stays in force.
+    /// Limit at minute-of-day; None means no window, normal global applies.
     pub fn limit_at(&self, minutes: u32) -> Option<Option<u64>> {
         self.windows
             .iter()

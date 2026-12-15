@@ -1,27 +1,5 @@
-//! PDM download engine.
-//!
-//! A transport-only, UI-agnostic download core: it knows how to probe a URL,
-//! split a transfer across connections, resume from a persisted segment map,
-//! and report progress through an [`EventSink`]. It never touches Tauri, never
-//! opens a database and never decides what should run next — that belongs to
-//! the application layer.
-//!
-//! ```no_run
-//! use std::sync::Arc;
-//! use download_engine::{Engine, EngineConfig, EngineEvent, EventSink};
-//!
-//! struct Console;
-//! impl EventSink for Console {
-//!     fn emit(&self, event: EngineEvent) {
-//!         println!("{} {:?}", event.snapshot.id, event.phase);
-//!     }
-//! }
-//!
-//! # async fn demo() -> download_engine::Result<()> {
-//! let engine = Engine::new(EngineConfig::default(), Arc::new(Console))?;
-//! # Ok(())
-//! # }
-//! ```
+//! PDM download engine: transport-only core (probe, split, resume,
+//! EventSink progress); no UI/DB/scheduling decisions.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -131,8 +109,8 @@ pub struct DownloadProbe {
     pub probe: RemoteProbe,
 }
 
-/// A point-in-time view of one download. This is the only shape that leaves
-/// the engine, which keeps the IPC layer simple and serializable.
+/// Point-in-time download view; only shape leaving engine (simple
+/// serializable IPC).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadSnapshot {

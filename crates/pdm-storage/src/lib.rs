@@ -1,9 +1,6 @@
-//! Protocol-independent storage for the Universal Protocol Engine.
-//!
-//! A transfer writes into a temporary part file at absolute offsets. Only a
-//! fully verified, fully written file is renamed to its final name. Resume
-//! state is written to a separate checkpoint file and must pass a validator
-//! check before any byte of it is trusted.
+//! Protocol-independent storage: temp part file at absolute offsets;
+//! only verified files rename final. Checkpoints need validator checks
+//! before trust.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,8 +33,8 @@ pub enum StorageError {
     Integrity(String),
 }
 
-/// A temporary file that accepts positioned writes. The file length is fixed
-/// up front when the resource size is known, so offsets are always valid.
+/// Temp file accepting positioned writes; length fixed upfront when size
+/// known, so offsets always valid.
 pub struct PartFile {
     file: Arc<Mutex<File>>,
     path: PathBuf,
@@ -45,8 +42,8 @@ pub struct PartFile {
 }
 
 impl PartFile {
-    /// Open or create a part file. When `total` is known the file is sized to
-    /// it, which preserves already written bytes on resume.
+    /// Open/create part file; known total sizes it, preserving written
+    /// bytes on resume.
     pub async fn open(path: impl Into<PathBuf>, total: Option<u64>) -> Result<Self, StorageError> {
         let path = path.into();
         if let Some(parent) = path.parent() {
@@ -125,9 +122,8 @@ impl PartFile {
         Ok(self.len().await? == 0)
     }
 
-    /// Verify the final length and move the part file to its destination.
-    /// An existing destination is never overwritten. The file handle is
-    /// closed before the rename, which Windows requires.
+    /// Verify final length, rename part to destination (never overwriting);
+    /// close handle first (Windows requirement).
     pub async fn finalize(self, destination: &Path) -> Result<(), StorageError> {
         self.sync().await?;
         let actual = self.len().await?;
@@ -162,8 +158,8 @@ impl PartFile {
     }
 }
 
-/// On-disk shape of a checkpoint. The version lets a future format change
-/// reject old data instead of misreading it.
+/// On-disk checkpoint shape; version field lets future formats reject
+/// old data instead of misreading.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredCheckpoint {
@@ -225,8 +221,8 @@ pub async fn save_checkpoint(
         file.write_all(&text).await?;
         file.sync_all().await?;
     }
-    // Windows rename does not replace an existing file, so remove the old
-    // checkpoint first. A crash in this window only loses one checkpoint.
+    // Windows rename won't replace existing file: remove old checkpoint
+    // first; crash window loses only one checkpoint.
     match tokio::fs::remove_file(path).await {
         Ok(()) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}

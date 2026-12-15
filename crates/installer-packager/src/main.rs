@@ -1,16 +1,5 @@
-//! `pdm-packager`: generate and verify installer manifests.
-//!
-//! ```text
-//! pdm-packager manifest --stage <dir> --out <manifest.json> \
-//!   [--product PDM] --version <v> --os <windows|linux|macos> --arch <x86_64|aarch64> \
-//!   [--executable <relpath,relpath>]
-//! pdm-packager verify --manifest <manifest.json> --stage <dir>
-//! ```
-//!
-//! The manifest command walks the staging tree, hashes every file, and
-//! writes a portable `installer-core` manifest. Release workflows call this
-//! per architecture, then archive the same staging tree (zip/tar/Inno/…)
-//! and publish the manifest next to the checksums.
+//! pdm-packager: generate/verify installer manifests by walking staging
+//! tree, hashing files, writing portable installer-core manifest.
 
 use std::path::{Path, PathBuf};
 

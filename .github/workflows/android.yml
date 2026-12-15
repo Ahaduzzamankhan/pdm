@@ -1,9 +1,7 @@
 name: Android
 
-# Builds the Android app entirely in CI. The React Native UI is typechecked,
-# the shared Rust engine (pdm-android-bridge) is cross-compiled with cargo-ndk,
-# UniFFI Kotlin bindings are generated from it, and Gradle assembles the APK.
-# Nothing is built on a developer machine.
+# Android CI only: RN typecheck, cargo-ndk bridge build, UniFFI Kotlin
+# generation, Gradle APK.
 
 on:
   push:
@@ -66,10 +64,8 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # The GitHub runner image already ships the Android SDK; install the
-      # exact packages we need with sdkmanager directly (the
-      # android-actions/setup-android v3 action currently fails on the
-      # removed legacy `tools` package).
+      # Runner ships Android SDK; install exact packages via sdkmanager
+      # (setup-android v3 fails on removed legacy tools).
       - name: Install SDK packages and NDK
         run: |
           export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -92,9 +88,8 @@ jobs:
         with:
           tool: cargo-ndk
 
-      # NOTE: dev profile on purpose — the workspace release profile strips
-      # binaries (strip = true), and UniFFI library-mode discovery reads the
-      # ELF symbol table of the host library to find components.
+      # Dev profile deliberate: release strips binaries, breaking UniFFI
+      # symbol-table discovery.
       - name: Build host library for UniFFI bindings
         run: cargo build -p pdm-android-bridge
 
@@ -163,9 +158,8 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; uploading APKs."
           else
-            # --latest=false: an Android-only release must never become GitHub's
-            # "Latest" — the website and the desktop updater read releases/latest
-            # for the desktop binaries, and an APK-only latest hides them all.
+            # --latest=false: Android-only release must not become GitHub
+            # Latest (desktop updater/site read it).
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
               --title "PDM Android v${version}" --verify-tag --latest=false \
               --notes "PDM for Android v${version}. Shared Rust download engine build. These APKs are debug-signed for direct install; allow install from your file manager or browser when Android asks."

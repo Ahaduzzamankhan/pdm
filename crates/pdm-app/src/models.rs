@@ -160,8 +160,7 @@ pub struct AppSettings {
     pub window_y: Option<i64>,
     pub window_width: Option<i64>,
     pub window_height: Option<i64>,
-    /// Hiding the main window on close keeps the process and the engine
-    /// running. Turn off to make the close button exit PDM.
+    /// Hiding on close keeps process/engine running; off makes close exit PDM.
     pub minimize_to_tray: bool,
     /// Start with only the tray icon visible.
     pub start_minimized_to_tray: bool,

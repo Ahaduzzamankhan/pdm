@@ -1,13 +1,5 @@
-//! Production auto-updater for PDM.
-//!
-//! Pipeline: check GitHub Releases metadata -> compare versions -> download
-//! the platform asset to a staging directory with progress -> verify
-//! SHA-256 and (when the build embeds a trusted key and the release is
-//! signed) Ed25519 signature -> install via a safe platform handoff that
-//! never overwrites the running executable in place -> restart.
-//!
-//! This module is independent of the download engine; it only talks to
-//! GitHub over HTTPS through reqwest.
+//! Auto-updater pipeline: GitHub check → version compare → staged download
+//! → SHA-256/Ed25519 verify → safe install → restart.
 
 pub mod checker;
 pub mod downloader;

@@ -1,8 +1,5 @@
-//! End-to-end transfer tests against a local HTTP/1.1 server.
-//!
-//! The server is deliberately small but honest: it honours or ignores `Range`
-//! on purpose, so the fallback, validation and retry paths are exercised the
-//! same way a real server would exercise them.
+//! E2E transfer tests vs local HTTP/1.1 server honouring/ignoring Range
+//! deliberately to exercise fallback/validation/retry paths.
 
 use std::net::SocketAddr;
 use std::path::Path;

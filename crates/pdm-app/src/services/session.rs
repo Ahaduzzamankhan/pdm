@@ -1,9 +1,5 @@
-//! Application session: the single owner of shared runtime state.
-//!
-//! The background command loop and the engine-event dispatcher both hold a
-//! reference to this object, so persistence, live progress and settings all
-//! flow through one place. Engine events are forwarded to the UI over a
-//! std mpsc channel (`UiEvent::Engine`); the view coalesces repaints.
+//! App session: single owner of runtime state; command loop and event
+//! dispatcher share it, so persistence/progress/settings flow through one place.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -74,10 +70,8 @@ impl AppSession {
         if settings.download_directory.trim().is_empty() {
             settings.download_directory = paths.download_dir.display().to_string();
         }
-        // One-time defaults migration: installs saved under the old defaults
-        // (8 per file / 24 total) move to the faster 32/64 defaults unless
-        // the user has already seen this migration. A marker key prevents
-        // re-bumping values the user deliberately sets back.
+        // One-time migration 8/24 → 32/64 defaults unless already migrated;
+        // marker key prevents re-bumping user values.
         let migrated: Option<String> =
             sqlx::query_scalar("SELECT value FROM settings WHERE key = 'speed_defaults_v2'")
                 .fetch_optional(&db)
@@ -106,9 +100,8 @@ impl AppSession {
                 default_connections: settings.max_connections,
                 min_connections: 8,
                 max_connections: settings.max_connections.max(1),
-                // Hill-climbing worker count: starts at the requested count,
-                // bursts to the cap after the first throughput sample, then
-                // probes while throughput keeps improving.
+                // Hill-climbing workers: start at requested count, burst to
+                // cap after first throughput sample, probe while improving.
                 adaptive_connections: true,
                 global_speed_limit: settings.global_speed_limit,
                 http: download_engine::HttpClientConfig {
@@ -230,9 +223,8 @@ impl AppSession {
             .collect())
     }
 
-    /// Lightweight rows for the recovery watchdog: only active, queued and
-    /// failed downloads, with no segment map. The watchdog runs every 10 s
-    /// even while idle, so it must not scan completed history.
+    /// Watchdog rows: active/queued/failed only, no segment map; watchdog
+    /// runs every 10s even idle, must not scan history.
     pub async fn watchdog_dtos(&self) -> Result<Vec<DownloadDto>, AppError> {
         let rows = repo::list_watchdog(&self.db).await?;
         let live = self.live.read().await;
@@ -361,8 +353,8 @@ impl AppSession {
         }
     }
 
-    /// Single entry point for engine events: update the live cache, persist
-    /// when appropriate, forward to the UI and react to terminal states.
+    /// Single engine-event entry: update cache, persist, forward to UI,
+    /// react to terminal states.
     pub async fn apply_engine_event(self: &Arc<Self>, event: &EngineEvent) {
         let snapshot = &event.snapshot;
         self.update_live(snapshot).await;
@@ -454,9 +446,8 @@ impl AppSession {
                 downloaded: segment.downloaded as i64,
             })
             .collect();
-        // One transaction, one UPDATE and a bulk segment upsert: a checkpoint
-        // used to cost a separate statement per segment (up to 256 inserts)
-        // every two seconds on a 32-connection download.
+        // One transaction: single UPDATE + bulk upsert, replacing up to
+        // 256 per-segment inserts every two seconds.
         let started_at = snapshot.status.is_active().then(now_iso);
         repo::persist_checkpoint(
             &self.db,

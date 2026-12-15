@@ -1,19 +1,5 @@
-//! Release manifest parsing, validation, asset selection, and version rules.
-//!
-//! The release workflow publishes `update-manifest.json` next to the assets:
-//!
-//! ```json
-//! {
-//!   "version": "0.2.0",
-//!   "tag": "v0.2.0",
-//!   "prerelease": false,
-//!   "notes": "…",
-//!   "assets": [
-//!     { "name": "pdm-0.2.0-windows-x86_64-setup.exe", "sha256": "…", "size": 123, "download_url": "https://…" }
-//!   ],
-//!   "signature": "optional hex Ed25519 signature over signing_payload"
-//! }
-//! ```
+//! Release manifest: version/tag/prerelease/notes/assets(name,sha256,size,url),
+//! optional Ed25519 signature over signing payload.
 
 use serde::Deserialize;
 
@@ -91,8 +77,7 @@ pub fn is_newer(current: &str, latest: &str) -> Result<bool> {
     Ok(parse_version(latest)? > parse_version(current)?)
 }
 
-/// Select the release asset for a platform. Prefers the custom setup
-/// installer on Windows, then bare binaries matching OS and architecture.
+/// Pick platform asset: prefer Windows setup, then bare OS/arch binaries.
 pub fn select_asset<'a>(
     manifest: &'a ReleaseManifest,
     os: &str,
@@ -130,10 +115,8 @@ pub fn select_asset<'a>(
         })
 }
 
-/// Canonical payload covered by the optional Ed25519 signature: one
-/// `{name} {sha256} {size}` line per asset, sorted by name. The release
-/// workflow signs exactly this string; the verifier rebuilds it from the
-/// parsed manifest, so metadata tampering breaks the signature.
+/// Signed payload: {name} {sha256} {size} lines sorted by name; workflow
+/// signs, verifier rebuilds.
 pub fn signing_payload(manifest: &ReleaseManifest) -> String {
     let mut assets: Vec<&ManifestAsset> = manifest.assets.iter().collect();
     assets.sort_by(|a, b| a.name.cmp(&b.name));

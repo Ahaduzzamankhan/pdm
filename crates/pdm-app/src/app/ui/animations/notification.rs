@@ -1,9 +1,5 @@
-//! Toast (notice) lifecycle timing: entrance, idle, exit.
-//!
-//! Pure phase calculation so the render path stays declarative and the
-//! timing rules are unit-testable. Wall-clock ages come from the app's
-//! 120 ms poll tick; the visual interpolation itself runs through GPUI
-//! animations keyed per notice (see `render_notices`).
+//! Toast lifecycle timing (entrance/idle/exit): pure phase calc on 120ms
+//! tick ages; GPUI per-notice interpolation.
 
 use std::time::Duration;
 

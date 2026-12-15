@@ -1,8 +1,5 @@
-//! Concurrency admission for queued downloads.
-//!
-//! The scheduler owns no I/O: it answers "may another download start right
-//! now?" and "which queued item is next?". The queue itself lives in the
-//! application layer.
+//! Concurrency admission: answers may-start/which-next; owns no I/O,
+//! queue lives in app layer.
 
 use crate::segments::MAX_CONNECTIONS;
 

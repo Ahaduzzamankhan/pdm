@@ -1,16 +1,5 @@
-//! Android bridge: exposes the shared PDM download engine to Kotlin via
-//! UniFFI. The desktop engine (`download-engine`) is UI-independent, so the
-//! Android app gets the exact same probe / segment / resume machinery as the
-//! desktop build. React Native draws the UI; Kotlin owns only the platform
-//! glue (foreground service, notifications, storage choices).
-//!
-//! All exported calls are synchronous from Kotlin's point of view; async
-//! engine work runs on an internal multi-thread Tokio runtime. Call these
-//! from a background dispatcher, never the main thread.
-//!
-//! Progress reaches Kotlin as engine events through [`EngineObserver`], so the
-//! UI does not poll the engine. The API is versioned with
-//! [`BRIDGE_API_VERSION`]; bump it when a record gains or loses a field.
+//! Android bridge: engine to Kotlin via UniFFI; RN draws UI, Kotlin owns
+//! glue. Call off main thread; events via EngineObserver.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -25,12 +14,12 @@ use download_engine::{
 
 uniffi::setup_scaffolding!();
 
-/// Bump when a record or method changes shape. Kotlin checks it at startup and
-/// refuses to run against a mismatched native library.
+/// Bump when record/method shape changes; Kotlin refuses mismatched
+/// native library at startup.
 pub const BRIDGE_API_VERSION: u32 = 2;
 
-/// Structured error surface. Kotlin gets one exception type per variant, so
-/// the UI can show a specific message instead of matching on text.
+/// Structured errors: Kotlin gets one exception per variant, UI shows
+/// specific message not text matching.
 #[derive(Debug, uniffi::Error)]
 pub enum BridgeError {
     InvalidUrl(String),
@@ -133,8 +122,8 @@ pub struct BridgeEvent {
     pub snapshot: SnapshotInfo,
 }
 
-/// Receives engine events on a Tokio worker thread. Implementations must
-/// return quickly; Kotlin posts each event to the main thread.
+/// Engine events arrive on Tokio worker; implementations must return
+/// quickly (Kotlin posts to main thread).
 #[uniffi::export(callback_interface)]
 pub trait EngineObserver: Send + Sync {
     fn on_event(&self, event: BridgeEvent);
@@ -211,9 +200,8 @@ impl EventBridge {
     }
 
     fn deliver(&self, event: BridgeEvent) {
-        // Clone the Arc and release the lock before calling into Kotlin: the
-        // callback may take arbitrary time and must never block event
-        // delivery for other downloads.
+        // Clone Arc, release lock before Kotlin callback: it may take
+        // arbitrary time and must not block other downloads.
         let listener = {
             let slot = self.listener.lock().expect("event listener poisoned");
             slot.clone()
@@ -289,10 +277,8 @@ impl PdmEngine {
         self.events.set_listener(None);
     }
 
-    /// Probe a URL with the real engine: filename, size, range support.
-    /// HTTP(S) uses the segmented client's probe; other schemes go through
-    /// the protocol-adapter layer. Magnet, torrent and local torrent files
-    /// have no cheap probe, so they return the name taken from the source.
+    /// Probe URL with real engine (filename, size, ranges); magnet/torrent
+    /// files return source-derived name.
     pub fn probe_url(&self, url: String) -> Result<ProbeInfo, BridgeError> {
         let trimmed = url.trim().to_string();
         if trimmed.is_empty() {
@@ -337,9 +323,8 @@ impl PdmEngine {
         result.map_err(BridgeError::from)
     }
 
-    /// Start a real download into `destination` (a full file path chosen by
-    /// Kotlin). The engine refuses to overwrite an existing file.
-    /// `speed_limit_kbps` of 0 means unlimited.
+    /// Start download into Kotlin-chosen destination; engine refuses
+    /// overwriting existing files. Speed 0 = unlimited.
     pub fn start_download(
         &self,
         id: String,
@@ -373,8 +358,8 @@ impl PdmEngine {
         }
     }
 
-    /// Continue a paused, failed or canceled download from its saved segment
-    /// map. The part file keeps every byte already on disk.
+    /// Continue paused/failed/canceled download from saved segment map;
+    /// part file keeps downloaded bytes.
     pub fn resume_download(&self, id: String) -> Result<SnapshotInfo, BridgeError> {
         let spec = {
             let specs = self.specs.lock().expect("spec map poisoned");
@@ -390,8 +375,8 @@ impl PdmEngine {
             etag: None,
             segments: snapshot.segments.clone(),
         };
-        // The finished runtime keeps the id in the registry. Release it so the
-        // same id can start again with the saved progress.
+        // Finished runtime keeps id registered; release it so same id
+        // restarts with saved progress.
         self.engine.release(&id);
         let mut spec = spec;
         spec.resume = Some(record);
@@ -468,8 +453,8 @@ fn speed_limit_kbps_to_bytes(speed_limit_kbps: u64) -> Option<u64> {
     }
 }
 
-/// Best-effort display name for a magnet link, a `torrent:` URL or a local
-/// `.torrent` path. The real name arrives when the torrent metadata loads.
+/// Best-effort display name for magnet/torrent/local `.torrent` paths;
+/// real name arrives with metadata.
 fn torrent_display_name(url: &str) -> String {
     if url.to_ascii_lowercase().starts_with("magnet:") {
         for pair in url.split('&') {

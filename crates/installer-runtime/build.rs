@@ -1,9 +1,5 @@
-//! Embedded-payload generation for the `pdm-setup` stub binary.
-//!
-//! When `PDM_PAYLOAD_DIR` is set (release workflow), every file under it is
-//! zlib-compressed into a single blob referenced by `payload::PAYLOAD_BLOB`.
-//! The stub stays tiny (no GPUI); the wizard binary rides inside the
-//! payload and is launched after extraction. Dev builds embed nothing.
+//! Embed payload for pdm-setup stub: PDM_PAYLOAD_DIR files zlib-blobbed
+//! when set; dev builds embed nothing.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

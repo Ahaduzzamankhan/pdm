@@ -1,5 +1,4 @@
-//! Lucide-style line icons (ISC licensed, see LICENSE-LUCIDE in the
-//! gpui-kit-assets crate these were taken from) rendered via gpui `img`.
+//! Lucide-style line icons (ISC, see LICENSE-LUCIDE) rendered via gpui img.
 
 use gpui::prelude::*;
 use gpui::*;

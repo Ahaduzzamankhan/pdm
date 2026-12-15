@@ -1,6 +1,5 @@
-//! Hand-written single-line text input on upstream gpui primitives
-//! (pattern follows gpui's own `examples/input.rs`): an `InputState`
-//! entity with full keyboard/IME handling plus a styled `Input` wrapper.
+//! Hand-written single-line input on gpui primitives: InputState entity
+//! (keyboard/IME) plus styled Input wrapper.
 
 use std::ops::Range;
 
@@ -124,8 +123,8 @@ impl InputState {
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         self.marked_range = None;
-        // Clearing must also reset horizontal scroll, or an empty field can
-        // keep drawing as if scrolled past the (now missing) text.
+        // Clearing must reset horizontal scroll, or empty field draws as
+        // if scrolled past missing text.
         self.scroll_offset = px(0.0);
         self.last_layout = None;
         cx.emit(InputEvent::Change);
@@ -193,8 +192,8 @@ impl InputState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // `track_focus` only registers the handle; it does not focus on a
-        // click. Without this, the box could not be clicked into at all.
+        // track_focus only registers handle, doesn't focus on click;
+        // without this box couldn't be clicked into.
         window.focus(&self.focus_handle);
         cx.notify();
         self.is_selecting = true;
@@ -554,10 +553,8 @@ impl Element for TextElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
-        // The text is 13px. Using the window's (larger) line height here
-        // pushed the baseline to the bottom of a 32px input box and clipped
-        // the glyphs. A fixed 18px line box keeps the text vertically
-        // centered.
+        // Text is 13px; window line height pushed baseline low, clipping
+        // glyphs in 32px box. Fixed 18px line box centers it.
         style.size.height = px(18.0).into();
         (window.request_layout(style, [], cx), ())
     }

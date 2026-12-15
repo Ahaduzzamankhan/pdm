@@ -80,8 +80,8 @@ const GET_SQL: &str = "SELECT d.id, d.url, d.final_url, d.file_name, d.destinati
      d.status, d.error, d.created_at, d.started_at, d.completed_at, c.name AS category, d.mirrors, d.headers, d.speed_limit \
      FROM downloads d LEFT JOIN categories c ON c.id = d.category_id WHERE d.id = ?";
 
-/// Only the rows the recovery watchdog cares about: active, queued and
-/// failed downloads. Completed history is never loaded on its tick.
+/// Watchdog rows only: active, queued, failed downloads; completed
+/// history never loaded on its tick.
 const WATCHDOG_SQL: &str = "SELECT d.id, d.url, d.final_url, d.file_name, d.destination, d.category_id, \
      d.total_bytes, d.downloaded_bytes, d.etag, d.supports_ranges, d.connections, \
      d.status, d.error, d.created_at, d.started_at, d.completed_at, c.name AS category, d.mirrors, d.headers, d.speed_limit \
@@ -214,10 +214,9 @@ pub async fn mark_completed(pool: &SqlitePool, id: &str, at: &str) -> Result<(),
     .map(|_| ())
 }
 
-/// Replace a download's segment map inside an existing transaction. Uses a
-/// bulk upsert (150 rows per statement, below SQLite's 999-parameter floor)
-/// so a 32-connection / 256-segment checkpoint is a few queries instead of
-/// one DELETE plus one INSERT per segment.
+/// Replace segment map in existing transaction via bulk upsert (150
+/// rows/statement): 256-segment checkpoint in few queries, not per-segment
+/// delete+insert.
 pub async fn replace_segments_in(
     tx: &mut sqlx::Transaction<'_, Sqlite>,
     id: &str,
@@ -267,9 +266,8 @@ pub async fn replace_segments(
     tx.commit().await
 }
 
-/// Write one durable save point (progress, status, segments) in a single
-/// transaction and a single UPDATE. Called on every checkpoint of a live
-/// download, so statement count matters more here than anywhere else.
+/// One durable save point (progress, status, segments): single
+/// transaction, single UPDATE; called every checkpoint, statement count critical.
 #[allow(clippy::too_many_arguments)]
 pub async fn persist_checkpoint(
     pool: &SqlitePool,
@@ -386,8 +384,8 @@ pub async fn delete(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
         .map(|_| ())
 }
 
-/// Downloads that were in flight when the process exited are not running any
-/// more; surface them as paused so they can be resumed deliberately.
+/// In-flight downloads at exit aren't running; surface as paused for
+/// deliberate resume.
 pub async fn recover_interrupted(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(
         "UPDATE downloads SET status = 'paused', \

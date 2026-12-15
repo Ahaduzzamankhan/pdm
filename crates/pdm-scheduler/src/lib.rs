@@ -1,12 +1,5 @@
-//! Scheduling independent of any transport.
-//!
-//! * [`AdaptiveConcurrency`] adjusts the stream count from measured
-//!   throughput.
-//! * [`RetryPolicy`] produces bounded backoff delays.
-//! * [`HostLimiter`] enforces a global and a per-host socket ceiling.
-//!
-//! None of these types know whether bytes come from HTTP, FTP, SFTP or a
-//! torrent swarm.
+//! Transport-independent scheduling: AdaptiveConcurrency, RetryPolicy,
+//! HostLimiter. None know HTTP/FTP/SFTP/torrent source.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -40,11 +33,8 @@ pub enum Decision {
     Shrink(u32),
 }
 
-/// Hill-climbing concurrency controller.
-///
-/// Throughput is measured per window. A window that beats the best known rate
-/// by 5% allows growth. A window 10% below it retires one stream and lowers
-/// the ceiling, so a bad high count is never probed again.
+/// Hill-climbing concurrency: +5% throughput grows, −10% retires stream
+/// and lowers ceiling permanently.
 pub struct AdaptiveConcurrency {
     config: AdaptiveConfig,
     current: u32,
@@ -196,8 +186,8 @@ pub struct HostPermit {
     _host: OwnedSemaphorePermit,
 }
 
-/// Global and per-host connection ceiling. Fair enough for downloads: each
-/// caller waits on its own host queue rather than blocking every host.
+/// Global + per-host connection ceiling; callers wait on own host queue,
+/// never blocking other hosts.
 pub struct HostLimiter {
     global: Arc<Semaphore>,
     per_host: usize,
@@ -221,8 +211,8 @@ impl HostLimiter {
             .clone()
     }
 
-    /// Wait for a slot on `host`. The global slot is taken first, so a host
-    /// with no capacity cannot consume the global budget.
+    /// Wait for host slot; global slot taken first so saturated host
+    /// cannot consume global budget.
     pub async fn acquire(&self, host: &str) -> Result<HostPermit, ScheduleError> {
         let host_semaphore = self.host_semaphore(host);
         let global = Arc::clone(&self.global)

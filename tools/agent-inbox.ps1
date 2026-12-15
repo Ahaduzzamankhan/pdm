@@ -169,8 +169,8 @@ foreach ($req in $requests) {
         Write-Host "[dry-run] $name -> $target"
         Write-Host "          $json"
     } else {
-        # Atomic drop: write under a .tmp name (watcher only reads .json),
-        # then rename into place so PDM never sees a partial file.
+        # Atomic drop: write .tmp (watcher reads only .json), rename into
+        # place—PDM never sees partials.
         $tmp = Join-Path $inboxDir ('.agent-' + [guid]::NewGuid().ToString('N') + '.tmp')
         [IO.File]::WriteAllText($tmp, $json)
         Move-Item -LiteralPath $tmp -Destination $target

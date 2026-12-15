@@ -45,9 +45,8 @@ pub(crate) fn toggle_maximize(window: &Window) {
     window.zoom_window();
 }
 
-/// The window's normal (un-maximized) bounds in logical pixels from Win32
-/// `WINDOWPLACEMENT.rcNormalPosition`. GPUI reports the maximized rect
-/// while maximized, which must not be persisted as the restore size.
+/// Normal un-maximized bounds from Win32 rcNormalPosition; GPUI maximized
+/// rect must not persist as restore size.
 #[cfg(windows)]
 pub(crate) fn normal_window_bounds(window: &Window) -> Option<Bounds<Pixels>> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT};
@@ -73,11 +72,8 @@ pub(crate) fn normal_window_bounds(window: &Window) -> Option<Bounds<Pixels>> {
     })
 }
 
-/// Clamp a windowed window fully inside its monitor's work area.
-///
-/// Saved/restored placements can come from a larger or disconnected display;
-/// without this the titlebar caption buttons (right edge) end up off-screen
-/// and the window cannot be closed from its own titlebar.
+/// Clamp windowed window inside monitor work area; saved placements from
+/// larger/disconnected displays strand captions off-screen.
 #[cfg(windows)]
 pub(crate) fn clamp_window_to_work_area(window: &Window) {
     use windows_sys::Win32::Foundation::RECT;
@@ -193,13 +189,9 @@ impl PdmApp {
                         }
                     })
                     .child(icon_element(icon, palette.text, px(15.0)))
-                    // All caption buttons are plain client-area controls with
-                    // click handlers (no WindowControlArea classification).
-                    // The platform caption hit-test path proved unreliable:
-                    // clicks were swallowed or double-acted depending on
-                    // GPUI's NC mouse handling. Client clicks take the same
-                    // proven path as every other button in the app, and
-                    // stop_propagation keeps the platform out of it.
+                    // Caption buttons are plain client controls: platform
+                    // NC hit-test swallowed/double-acted clicks;
+                    // stop_propagation keeps platform out.
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         match id {

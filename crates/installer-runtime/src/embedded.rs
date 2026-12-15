@@ -1,8 +1,5 @@
-//! Embedded-payload blob parsing/extraction shared by the setup stub.
-//!
-//! Blob format (written by `build.rs` when `PDM_PAYLOAD_DIR` is set), per
-//! entry: name_len u32 LE, name bytes, orig_len u64 LE, comp_len u64 LE,
-//! zlib-compressed bytes. Empty blob means a dev build without payload.
+//! Payload blob parsing (build.rs format: name_len/name/orig_len/comp_len/
+//! zlib per entry); empty blob = dev build.
 
 use std::io::Read as _;
 use std::path::PathBuf;

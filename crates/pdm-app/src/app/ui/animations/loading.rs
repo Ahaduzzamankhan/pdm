@@ -1,10 +1,5 @@
-//! Loading indicators: shared decisions + element builders.
-//!
-//! Reuses the existing entity-isolated pulse/indeterminate views (see
-//! `widgets.rs`) and the `pdm-ui` circular spinner so loaders never create
-//! per-row frame loops in the root view. When a loader is hidden the
-//! caller simply does not render it — GPUI then stops requesting frames
-//! for it automatically.
+//! Loading indicators reusing isolated pulse/indeterminate views +
+//! pdm-ui spinner; hidden loaders simply unrendered (GPUI stops frames).
 
 use gpui::prelude::*;
 use gpui::*;

@@ -1,19 +1,6 @@
-//! Loopback benchmark for the download engine.
-//!
-//! It serves a local file over HTTP/1.1 and downloads it with a fixed number of
-//! connections, measuring wall time, average and peak throughput, and checking
-//! every byte against the source. The numbers describe this machine and this
-//! server, not the internet and not another product.
-//!
-//! Run with:
-//!
-//! ```text
-//! cargo run --release -p download-engine --bin bench
-//! cargo run --release -p download-engine --bin bench -- compare
-//! ```
-//!
-//! `compare` runs adaptive against fixed counts several times each on a capped
-//! server, which is the only way to judge the adaptive controller.
+//! Loopback bench: local HTTP server, fixed-connection downloads,
+//! throughput measured, bytes verified. `compare` judges adaptive vs
+//! fixed on capped server.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -41,8 +28,8 @@ fn filler(size: usize) -> Arc<Vec<u8>> {
     Arc::new(body)
 }
 
-/// Optional cap per socket, to imitate a network where one connection cannot
-/// saturate the link. `None` measures raw loopback throughput.
+/// Optional per-socket cap imitating unsaturable links; None measures
+/// raw loopback.
 #[derive(Clone, Copy)]
 struct Throttle {
     chunk: usize,
@@ -174,8 +161,8 @@ fn parse_range(value: &str) -> Option<(u64, Option<u64>)> {
     }
 }
 
-/// Records the highest speed and the highest live worker count the engine
-/// reported, so both are measured and not estimated after the fact.
+/// Records peak speed and live worker count engine reported — measured,
+/// not estimated after the fact.
 #[derive(Default)]
 struct PeakSink {
     peak: Mutex<u64>,
@@ -317,9 +304,8 @@ fn print_table(title: &str, rows: &[Result]) {
     }
 }
 
-/// Adaptive against fixed, several runs each, same file and same server.
-/// A controller that is worth its complexity must beat the best fixed count
-/// and must not lose to a plain fixed count of the same size.
+/// Adaptive vs fixed, several runs each, same file/server: controller
+/// must beat best fixed and not lose to same-size fixed.
 async fn compare_cases() {
     let source = filler(COMPARE_SIZE);
     let directory = std::env::temp_dir().join(format!("pdm-compare-{}", std::process::id()));
@@ -343,9 +329,8 @@ async fn compare_cases() {
         "mode", "conns", "cap", "runs", "min", "median", "max", "workers", "ok"
     );
 
-    // `cap` is the engine's maximum worker count. `adaptive 8 cap 8` is what
-    // the app asks for today; `adaptive 8 cap 16` is the same start with room
-    // to grow.
+    // cap is engine max workers: adaptive 8 cap 8 = app today; cap 16 =
+    // same start, room to grow.
     let configs: [(&str, u32, u32, bool); 6] = [
         ("fixed", 2, 2, false),
         ("fixed", 4, 4, false),

@@ -1,12 +1,5 @@
-//! Safe installation handoff.
-//!
-//! The running executable is never overwritten in place:
-//!
-//! - Windows setup assets are launched (Inno Setup closes the running app
-//!   itself) and PDM then quits.
-//! - Bare executables (Windows fallback, Linux, macOS) are installed by
-//!   moving the current binary aside, moving the staged binary into place,
-//!   and launching the new binary; every failure restores the backup.
+//! Install handoff: never overwrite running exe in place. Setups launch
+//! then quit; bare exes swap via backup, restoring on failure.
 
 use std::path::{Path, PathBuf};
 
@@ -25,8 +18,8 @@ pub fn check_disk_space(dir: &Path, needed_bytes: u64) -> Result<()> {
     Ok(())
 }
 
-/// Install a verified staged update and launch the new version. The caller
-/// (the view) quits the old process once this returns Ok.
+/// Install verified staged update, launch new version; caller (view)
+/// quits old process on Ok.
 pub fn install(staged: &StagedUpdate) -> Result<()> {
     #[cfg(windows)]
     {
@@ -38,9 +31,8 @@ pub fn install(staged: &StagedUpdate) -> Result<()> {
     }
 }
 
-/// Shared executable-swap primitive: stage beside `exe`, move the current
-/// binary to `backup`, move the staged binary into place, and restore the
-/// backup if the second move fails. Returns the backup path on success.
+/// Exe-swap primitive: stage beside exe, current→backup, staged→place;
+/// restore backup if second move fails. Returns backup path.
 pub fn replace_executable(staged: &Path, exe: &Path, backup: &Path) -> Result<PathBuf> {
     let dir = exe
         .parent()
@@ -255,9 +247,8 @@ fn install_dmg(staged: &StagedUpdate) -> Result<()> {
     )))
 }
 
-/// Remove `pdm-old-*.exe` backups left beside the executable by a previous
-/// bare-exe update (Windows cannot delete a just-replaced running binary,
-/// so the old one is cleaned up on the next start).
+/// Remove pdm-old-*.exe backups from previous bare-exe updates; cleaned
+/// next start (Windows locks just-replaced running binary).
 pub fn cleanup_stale_backups() {
     #[cfg(windows)]
     {

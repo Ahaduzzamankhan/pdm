@@ -1,7 +1,5 @@
-//! Filesystem locations used by the application.
-//!
-//! The data-directory identity (`app.pdm.desktop`) is preserved from the
-//! Tauri build so an existing `pdm.db` is picked up in place.
+//! App filesystem locations; data-dir identity app.pdm.desktop preserved
+//! from Tauri so existing pdm.db picked up.
 
 use std::path::PathBuf;
 

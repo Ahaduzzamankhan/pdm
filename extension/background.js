@@ -1,5 +1,5 @@
-// PDM background worker: capture browser downloads and hand them to the
-// PDM native host (app.pdm.desktop), which queues them in the desktop app.
+// PDM background worker: capture browser downloads, hand to native host
+// (app.pdm.desktop) for desktop queueing.
 const api = globalThis.browser || chrome;
 const HOST = "app.pdm.desktop";
 
@@ -38,9 +38,8 @@ async function capture(url, filename, referer, partialBytes) {
   const payload = {
     type: "capture",
     url: url,
-    // Chrome reports item.filename as a full local path; PDM needs just the
-    // final component or it mangles paths into names like
-    // "C__Users_name_Downloads_file.exe".
+    // Chrome filename is full local path; PDM needs final component or
+    // paths mangle into names.
     filename: filename ? baseName(filename) : null,
     referer: referer || null,
     cookies: await cookiesFor(url),
@@ -56,11 +55,9 @@ async function capture(url, filename, referer, partialBytes) {
   return false;
 }
 
-// Capture baseline: only downloads started after this browser session
-// began are auto-captured. Chrome re-fires downloads.onCreated for
-// restored/interrupted downloads after a restart — without this guard
-// every one of those would be imported into PDM. The 30-second grace
-// keeps the download that woke this worker capturable.
+// Capture baseline: only downloads started after session began
+// auto-capture; guards Chrome restore re-fires. 30s grace keeps waking
+// download capturable.
 async function initCaptureBaseline() {
   try {
     if (!api.storage.session) return;
@@ -145,9 +142,8 @@ try {
   }
 } catch (e) { /* alarms unavailable; fallback polling disabled */ }
 
-// Auto-capture: give the download to PDM, and only cancel the browser's
-// copy once PDM accepted it. If PDM is unreachable the browser download
-// simply continues (legacy fallback).
+// Auto-capture: hand to PDM; cancel browser copy only after PDM
+// accepts. Unreachable PDM leaves browser download continuing.
 api.downloads.onCreated.addListener(async (item) => {
   try {
     const stored = await api.storage.local.get({ autoCapture: true });
@@ -191,9 +187,8 @@ api.runtime.onInstalled.addListener(() => {
   });
 });
 
-// Shared with popup.js (keep the two copies identical). Classifies each
-// hit (video/audio/image/file) and carries a filename hint + page referer
-// for the capture payload.
+// Shared with popup.js (keep identical): classify hits, carry filename
+// hint + page referer for capture.
 function collectMedia() {
   var out = [];
   var seen = {};

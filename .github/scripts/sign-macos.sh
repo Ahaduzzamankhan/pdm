@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# Sign, package and notarize the macOS build.
-#
-# Usage: sign-macos.sh <app-bundle> <dmg-output>
-#
-# Inputs (all optional; missing credentials produce an unsigned build):
-#   MACOS_CERTIFICATE_P12      base64 Developer ID Application certificate (.p12)
-#   MACOS_CERTIFICATE_PASSWORD password for the .p12
-#   MACOS_SIGNING_IDENTITY     e.g. "Developer ID Application: Name (TEAMID)"
-#   MACOS_NOTARY_KEY_P8        base64 App Store Connect API key (.p8)
-#   MACOS_NOTARY_KEY_ID        key id for the API key
-#   MACOS_NOTARY_ISSUER        issuer UUID for the API key
-#   MACOS_SIGNING_REQUIRED     "true" fails the build instead of shipping an
-#                              unsigned artifact. Anything else is a warning.
-#
-# Nothing here runs on a developer machine: this script is called from
-# .github/workflows/release.yml only. Secrets never reach the repository or
-# the build log.
+# Sign/package/notarize macOS build (release workflow only). Usage:
+# sign-macos.sh <app> <dmg>; optional cert/notary envs, missing = unsigned.
 
 set -euo pipefail
 

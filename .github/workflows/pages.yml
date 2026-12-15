@@ -1,7 +1,7 @@
 name: Pages
 
-# Builds the Astro site in website/ and publishes it to GitHub Pages.
-# One-time repo setup: Settings -> Pages -> Source: "GitHub Actions".
+# Builds Astro site (website/) to GitHub Pages. One-time setup:
+# Settings→Pages→GitHub Actions.
 
 on:
   push:

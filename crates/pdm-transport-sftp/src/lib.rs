@@ -1,9 +1,5 @@
-//! SFTP adapter over SSH.
-//!
-//! Host keys are checked against the user's OpenSSH `known_hosts` file. An
-//! unknown or changed host key is rejected; there is no "accept anything"
-//! mode. Password authentication is supported. Reads use arbitrary offsets,
-//! so resume and parallel ranges work.
+//! SFTP adapter: known_hosts verified (unknown/changed rejected, no
+//! accept-anything), password auth, offset reads for resume/ranges.
 
 use std::pin::Pin;
 use std::sync::Arc;

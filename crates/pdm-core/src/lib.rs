@@ -1,9 +1,6 @@
-//! Protocol-neutral vocabulary for the PDM Universal Protocol Engine.
-//!
-//! Nothing in this crate performs I/O. It defines how a transfer is described,
-//! what a protocol can promise, and how failures are classified. Transport
-//! crates map their own details onto these types so the scheduler and the
-//! storage layer never need to know which protocol is in use.
+//! Protocol-neutral vocabulary: describes transfers, promises, failures;
+//! no I/O here. Transports map onto these types; scheduler/storage stay
+//! protocol-agnostic.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -11,8 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// A transfer protocol. The scheme identifies the protocol; it never by
-/// itself implies a capability.
+/// Transfer protocol; scheme identifies it, never implies capability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
@@ -46,10 +42,8 @@ impl Protocol {
     }
 }
 
-/// What a protocol can safely do for one resource.
-///
-/// Values come from the protocol handshake or response headers, never from
-/// the URL scheme. A conservative value is the safe default.
+/// What protocol can safely do for one resource, from handshake/headers
+/// never URL scheme; conservative is safe default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
@@ -138,8 +132,8 @@ impl ByteRange {
     }
 }
 
-/// One reported segment. `downloaded` is the byte count inside the range,
-/// never an absolute file offset.
+/// One reported segment; downloaded counts bytes inside range, never
+/// absolute offset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SegmentProgress {
@@ -155,8 +149,8 @@ impl SegmentProgress {
     }
 }
 
-/// Persisted resume state. A checkpoint is only trusted when its validators
-/// still match the live resource.
+/// Persisted resume state; checkpoint trusted only when validators still
+/// match live resource.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumeCheckpoint {
@@ -167,8 +161,8 @@ pub struct ResumeCheckpoint {
 }
 
 impl ResumeCheckpoint {
-    /// True when the resource still looks like the one that produced this
-    /// checkpoint. A missing validator on either side is not proof.
+    /// True when resource still matches checkpoint source; missing
+    /// validator either side is not proof.
     pub fn compatible(&self, total_bytes: Option<u64>, etag: Option<&str>) -> bool {
         if self.total_bytes != total_bytes {
             return false;

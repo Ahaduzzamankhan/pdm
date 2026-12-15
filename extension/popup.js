@@ -62,9 +62,8 @@ document.getElementById("open-pdm").addEventListener("click", async () => {
   }
 });
 
-// Shared with background.js (context-menu "download all media"): keep the
-// two copies identical. Classifies each hit (video/audio/image/file) and
-// carries a filename hint + page referer for the capture payload.
+// Shared with background.js (keep identical): classify hits, carry
+// filename hint + referer for capture.
 function collectMedia() {
   var out = [];
   var seen = {};

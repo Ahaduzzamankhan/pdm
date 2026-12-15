@@ -1,9 +1,5 @@
-//! The adapter seam between the engine and each transport.
-//!
-//! An adapter identifies its protocol, inspects a resource, reports the
-//! capabilities it actually observed, authenticates, opens a byte stream and
-//! classifies errors. Scheduling and storage sit above this trait and never
-//! depend on a concrete transport.
+//! Engine-transport adapter seam: identify, probe, capabilities, auth,
+//! stream, classify errors; engine stays transport-agnostic.
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -168,9 +164,8 @@ pub trait ProtocolAdapter: Send + Sync {
     /// Inspect a resource and report only capabilities the server proved.
     async fn inspect(&self, target: &TransferTarget) -> Result<ResourceInfo, ProtocolError>;
 
-    /// Open a byte stream for the whole resource or a range. A range request
-    /// must fail if the server ignores it; writing a whole body at a range
-    /// offset would corrupt the file.
+    /// Open whole/range stream; ignored range must fail, else
+    /// whole-body-at-offset corrupts file.
     async fn open(
         &self,
         target: &TransferTarget,

@@ -1,10 +1,5 @@
-//! Segment planning and live per-segment progress accounting.
-//!
-//! A download is described by a set of disjoint inclusive byte ranges. Each
-//! range is owned by exactly one worker at a time, so every slot has a single
-//! writer and can be advanced with a plain atomic store (no read-modify-write
-//! races). Ownership is claimed with a compare-and-swap, which lets workers
-//! pick up work dynamically instead of being pinned to a fixed range.
+//! Segment planning/progress: disjoint inclusive ranges, one owner writer
+//! per slot (plain atomic advance), CAS claiming for dynamic pickup.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -16,8 +11,8 @@ pub const MIN_PARALLEL_BYTES: u64 = 256 * 1024;
 /// Largest number of connections a single download may use.
 pub const MAX_CONNECTIONS: u32 = 32;
 
-/// Smallest remainder worth splitting off a slow segment for another
-/// worker. Below this the extra request costs more than it saves.
+/// Smallest remainder worth splitting for another worker; below this
+/// extra request costs more than saves.
 pub const MIN_STEAL_BYTES: u64 = 512 * 1024;
 
 /// Smallest number of connections an adaptive download keeps open.
@@ -98,16 +93,8 @@ pub fn split(total: u64, parts: usize) -> Vec<SegmentRange> {
     ranges
 }
 
-/// Decide how to fetch a resource. Parallel downloads are only used when the
-/// server advertised range support and the resource is large enough.
-///
-/// The file is split into roughly eight times as many segments as there are
-/// connections (segment size at least ~512 KiB). Workers claim segments
-/// dynamically, so a fast worker picks up more ranges while a slow range
-/// only holds back its own small slice instead of capping the whole
-/// transfer at one connection's speed for a quarter of the file. Finer
-/// segments also keep the tail short: at the end of a download there is
-/// simply less work left stranded on the slowest connection.
+/// Planning: parallel only with advertised Range, enough size; ~8×
+/// connections split (≥512KiB) limits slow-range damage, shortens tail.
 pub fn plan(total: Option<u64>, connections: u32) -> Vec<SegmentRange> {
     let connections = connections.clamp(1, MAX_CONNECTIONS) as usize;
     match total {
@@ -129,11 +116,8 @@ pub fn plan(total: Option<u64>, connections: u32) -> Vec<SegmentRange> {
     }
 }
 
-/// Plan a transfer with the server's range support taken into account.
-///
-/// A server that does not honour `Range` gets exactly one open-ended segment:
-/// one request, one writer, no finite ranges that a `200` response could
-/// corrupt. This is the only safe shape for such a server.
+/// Plan with server Range support: non-Range servers get exactly one
+/// open-ended segment — only safe shape, no 200 corruption risk.
 pub fn plan_for(total: Option<u64>, connections: u32, supports_ranges: bool) -> Vec<SegmentRange> {
     if supports_ranges {
         return plan(total, connections);
@@ -176,10 +160,8 @@ impl SegmentSlot {
         self.end - self.start + 1
     }
 
-    /// Bytes held contiguously from the slot start. A stolen tail only
-    /// extends the contiguous prefix once the owner reached `limit`, so
-    /// a paused owner with a finished tail never reports a false prefix
-    /// (which would corrupt a later resume).
+    /// Contiguous bytes from slot start; stolen tail extends prefix only
+    /// after owner reached limit, preventing false prefix corrupting resume.
     fn contiguous(&self) -> u64 {
         let len = self.len();
         let downloaded = self.downloaded.load(Ordering::Relaxed);
@@ -198,9 +180,8 @@ impl SegmentSlot {
         self.end != u64::MAX && self.contiguous() >= self.len()
     }
 
-    /// Bytes physically on disk for this slot (owner + stolen tail),
-    /// regardless of contiguity. Used for progress totals; completion
-    /// still requires the contiguous prefix to reach the end.
+    /// Bytes on disk for slot (owner + stolen tail) regardless contiguity;
+    /// progress totals use it, completion needs full prefix.
     fn physical(&self) -> u64 {
         let len = self.len();
         let downloaded = self.downloaded.load(Ordering::Relaxed);
@@ -220,11 +201,8 @@ pub struct StealClaim {
     pub end: u64,
 }
 
-/// A hedged duplicate range: `[start, end]` inclusive file offsets that a
-/// second worker re-downloads in parallel with the slot's owner. Both
-/// writers produce identical bytes at identical offsets, and progress is
-/// merged with a monotonic max, so whichever request finishes first wins
-/// and the loser simply stops noticing the slot is complete.
+/// Hedged duplicate `[start,end]`: second worker re-downloads parallel to
+/// owner; identical bytes/offsets, monotonic merge, first finisher wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HedgeClaim {
     pub index: usize,
@@ -266,8 +244,8 @@ impl SegmentTable {
         }
     }
 
-    /// Rebuild a table from persisted progress. Out-of-range values are clamped
-    /// so a corrupted database row can never ask for bytes it does not own.
+    /// Rebuild table from persisted progress; clamp out-of-range so
+    /// corrupted rows never claim unowned bytes.
     pub fn from_states(states: &[SegmentState], total: Option<u64>) -> Self {
         Self {
             total,
@@ -347,10 +325,8 @@ impl SegmentTable {
         }
     }
 
-    /// Monotonically advance a slot's downloaded counter (hedged writers
-    /// race the owner, so progress must never move backwards). The value
-    /// is clamped to the owner's current limit, exactly like an owner
-    /// store, so resume accounting stays within the slot.
+    /// Monotonic slot advance (hedged writers race owner; never backwards),
+    /// clamped to owner limit like owner stores.
     pub fn advance_downloaded(&self, index: usize, absolute: u64) {
         if let Some(slot) = self.slots.get(index) {
             let len = slot.len();
@@ -399,11 +375,9 @@ impl SegmentTable {
             .unwrap_or(true)
     }
 
-    /// Hand a partially-stolen slot back to the normal claim pool: restore
-    /// the full owner limit, forget stolen progress (those bytes are simply
-    /// re-downloaded), and clear the steal claim. Called when a stealer
-    /// stops before finishing its tail — otherwise the slot could never be
-    /// claimed again and the download would hang incomplete forever.
+    /// Return partially-stolen slot to claim pool: restore owner limit,
+    /// forget stolen progress (re-downloaded), clear steal claim or slot
+    /// hangs forever.
     pub fn abandon_steal(&self, index: usize) {
         if let Some(slot) = self.slots.get(index) {
             slot.limit.store(slot.len(), Ordering::Relaxed);
@@ -478,8 +452,8 @@ impl SegmentTable {
         self.active_workers()
     }
 
-    /// Pending slots that no worker owns right now. The adaptive controller
-    /// uses this to know whether a new worker would find work at once.
+    /// Pending unowned slots; adaptive controller checks whether new
+    /// worker finds work immediately.
     pub fn unclaimed(&self) -> u32 {
         self.slots
             .iter()
@@ -507,11 +481,8 @@ impl SegmentTable {
         })
     }
 
-    /// Split the largest stealable remainder in half and hand the tail to
-    /// a new worker. The owner keeps downloading up to the lowered limit,
-    /// so the two writers always own disjoint byte ranges. Returns `None`
-    /// when no slot has at least [`MIN_STEAL_BYTES`] unclaimed tail bytes
-    /// or every candidate was already stolen.
+    /// Split largest stealable remainder into new worker; owner keeps
+    /// lowered-limit range (disjoint). None without MIN_STEAL_BYTES unclaimed tail.
     pub fn try_steal(&self) -> Option<StealClaim> {
         let mut best: Option<(usize, u64)> = None;
         for (index, slot) in self.slots.iter().enumerate() {
@@ -557,16 +528,8 @@ impl SegmentTable {
         }
     }
 
-    /// Claim a hedged duplicate of the largest in-flight segment remainder.
-    /// An idle worker that found no unclaimed slot and no stealable tail
-    /// races a second request against the slowest owned segment instead
-    /// of exiting: both writers fetch identical bytes at identical
-    /// offsets, progress merges monotonically, and whichever finishes
-    /// first completes the slot while the other observes the limit (or
-    /// completion) and stops. Returns `None` when every in-flight slot
-    /// is already hedged, complete, or has less than
-    /// [`MIN_STEAL_BYTES`] remaining — hedging tiny tails costs more in
-    /// duplicate requests than it saves.
+    /// Claim hedged duplicate of largest in-flight remainder: idle worker
+    /// races slowest segment; first finisher wins. None if all hedged/complete/tiny.
     pub fn try_hedge(&self) -> Option<HedgeClaim> {
         let mut best: Option<(usize, u64)> = None;
         for (index, slot) in self.slots.iter().enumerate() {
@@ -597,9 +560,8 @@ impl SegmentTable {
         {
             return None;
         }
-        // Snapshot the owner limit consistently: if a steal lowers it
-        // while we look, recompute against the fresh limit so the hedge
-        // range never extends past the seam.
+        // Snapshot owner limit consistently; if steal lowers it mid-look,
+        // recompute so hedge never crosses seam.
         for _ in 0..8 {
             let limit = slot.limit.load(Ordering::Relaxed);
             let current = slot.downloaded.load(Ordering::Relaxed);
@@ -714,8 +676,8 @@ mod tests {
 
     #[test]
     fn parallel_plan_subdivides_for_load_balancing() {
-        // 8 MiB at ~512 KiB per segment: more segments than connections so
-        // workers can claim additional ranges as fast ones finish.
+        // 8 MiB at ~512 KiB/segment: more segments than connections so
+        // fast finishers claim more ranges.
         let ranges = plan(Some(8 * 1024 * 1024), 6);
         assert_eq!(ranges.len(), 16);
         // Ranges still cover the file exactly.
@@ -809,8 +771,8 @@ mod tests {
 
         table.abandon_steal(claim.index);
 
-        // The slot is whole again: full limit, no stolen progress, and a
-        // worker can claim it instead of the download hanging forever.
+        // Slot whole again: full limit, no stolen progress, claimable
+        // instead of hanging forever.
         assert_eq!(table.slot_limit(claim.index), 2 * 1024 * 1024);
         assert_eq!(table.stolen_downloaded(claim.index), 0);
         assert!(!table.slot_is_complete(claim.index));
@@ -845,16 +807,15 @@ mod tests {
         table.set_downloaded(0, 512 * 1024);
         table.set_downloaded(1, 1024 * 1024);
 
-        // Slot 0 has 1.5 MiB left, slot 1 has 1 MiB: slot 0 is hedged,
-        // spanning the owner's whole range (the hedge resumes from the
-        // owner's current offset inside that range).
+        // Slot0 1.5MiB left, slot1 1MiB: slot0 hedged across owner range
+        // (hedge resumes from owner offset).
         let claim = table.try_hedge().expect("hedge available");
         assert_eq!(claim.index, 0);
         assert_eq!(claim.start, 0);
         assert_eq!(claim.end, 2 * 1024 * 1024 - 1);
 
-        // One hedge per slot at a time; slot 1 can still be hedged, then
-        // every in-flight slot is taken and hedging reports none.
+        // One hedge per slot at a time; slot1 still hedgeable, then all
+        // in-flight taken and hedging reports none.
         let second = table.try_hedge().expect("second slot hedgeable");
         assert_eq!(second.index, 1);
         assert!(table.try_hedge().is_none());

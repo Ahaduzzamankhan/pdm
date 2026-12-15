@@ -1,9 +1,6 @@
-//! Passive FTP adapter.
-//!
-//! Supports the plain `ftp://` scheme: anonymous or user/password login,
-//! binary mode, `SIZE`, `MDTM`, `REST` resume and passive data connections.
-//! FTPS is not advertised by this adapter; an `ftps://` URL therefore fails
-//! as unsupported instead of silently sending credentials in the clear.
+//! FTP adapter (ftp:// only): anonymous/password login, binary mode,
+//! SIZE/MDTM/REST resume, passive data. FTPS unsupported: fails rather
+//! than sending cleartext credentials.
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -22,8 +19,8 @@ use tokio_util::io::ReaderStream;
 use url::Url;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// A dead control socket must not hang the transfer forever. Every reply is
-/// bounded, so a dropped link surfaces as a retryable timeout.
+/// Dead control socket must not hang transfer; every reply bounded,
+/// dropped link surfaces as retryable timeout.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct FtpAdapter {
@@ -201,8 +198,8 @@ impl ProtocolAdapter for FtpAdapter {
         let mut control = self.control(&target.url, &target.auth).await?;
 
         if let Some(range) = range {
-            // FTP has no byte-range request. RESUME can start at an offset,
-            // but the stream must run to the end of the file.
+            // FTP has no byte-range request: RESUME starts at offset,
+            // stream runs to EOF.
             if range.end != u64::MAX {
                 return Err(ProtocolError::RangeUnsupported);
             }
@@ -230,8 +227,8 @@ impl ProtocolAdapter for FtpAdapter {
             });
         }
 
-        // The server sends 226 once the data connection closes. Read it on a
-        // background task so the data stream is not blocked by control I/O.
+        // Server sends 226 when data closes; read it on background task
+        // so data stream isn't blocked by control I/O.
         let mut control = control;
         tokio::spawn(async move {
             let _ = control.read_reply().await;
@@ -356,9 +353,8 @@ impl Control {
 }
 
 async fn passive(control: &mut Control) -> Result<SocketAddr, ProtocolError> {
-    // Prefer EPSV: it has no address fields, so it cannot be used for an FTP
-    // bounce. Fall back to PASV for older servers, but always connect to the
-    // control peer's address, never to the address the server names.
+    // Prefer EPSV (no address fields, no FTP bounce); fallback PASV, but
+    // always connect to control peer's address, never server-named.
     let reply = control.command("EPSV").await?;
     if reply.0 == 229 {
         if let Some(port) = parse_epsv_port(&reply.1) {

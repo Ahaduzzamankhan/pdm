@@ -1,7 +1,5 @@
-//! Entrance/exit transitions shared by dialogs, panels, menus and content
-//! swaps. All of them are GPUI `with_animation` wrappers: GPUI requests
-//! frames only while the animation runs, so a finished transition costs
-//! zero repaints and idle views never redraw for motion.
+//! Entrance/exit GPUI with_animation wrappers for dialogs/panels/menus/swaps;
+//! finished transitions cost zero repaints.
 
 use std::time::Duration;
 
@@ -51,8 +49,8 @@ where
     )
 }
 
-/// One-shot opacity pulse around an arbitrary child (e.g. the completion
-/// flash on a progress bar). Reduced motion renders the child unchanged.
+/// One-shot opacity pulse around child (e.g. completion flash); reduced
+/// motion unchanged.
 pub(crate) fn pulse_once(
     child: AnyElement,
     key: SharedString,

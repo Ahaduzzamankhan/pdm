@@ -1,10 +1,5 @@
-//! `pdm-setup`: the small native stub shipped as `PDM-Setup*.exe`.
-//!
-//! It carries the compressed embedded payload (the app, native host, and
-//! the GPUI wizard). With no arguments it extracts the payload to a temp
-//! staging dir and launches the wizard from there. With CLI arguments it
-//! forwards to the installer runtime, injecting the extracted manifest and
-//! payload for silent `install` runs (used by the in-app updater).
+//! pdm-setup stub: carries embedded payload (app+native host+wizard); no
+//! args extracts+launches wizard, args forward silent install.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

@@ -1,10 +1,5 @@
-//! Network safety helpers shared by every transport.
-//!
-//! Rules enforced here:
-//! * Only transfer schemes are accepted.
-//! * TLS certificate verification is always on; there is no opt-out.
-//! * Redirects are limited and cannot silently turn HTTPS into HTTP.
-//! * Credentials in URLs and sensitive header values are redacted in logs.
+//! Network safety helpers: transfer schemes only, TLS always verified,
+//! bounded same-scheme redirects, credential redaction in logs.
 
 use std::time::Duration;
 
@@ -56,9 +51,8 @@ impl Default for NetworkConfig {
     }
 }
 
-/// Validate a URL and return it in normalized form. Credentials are allowed
-/// only when the caller will use them as authentication; they are never
-/// logged in the clear.
+/// Validate URL, return normalized; credentials allowed only as auth,
+/// never logged clear.
 pub fn validate_url(raw: &str) -> Result<Url, NetworkError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -87,8 +81,8 @@ pub fn validate_url(raw: &str) -> Result<Url, NetworkError> {
     Ok(url)
 }
 
-/// Replace a URL password with a fixed marker. The user name is kept so the
-/// log still identifies the account without exposing the secret.
+/// Replace URL password with fixed marker; keep username so logs identify
+/// account without exposing secret.
 pub fn redact_url(raw: &str) -> String {
     let Ok(mut url) = Url::parse(raw) else {
         return "<invalid URL>".to_string();
@@ -128,8 +122,8 @@ pub fn same_origin(a: &Url, b: &Url) -> bool {
         && a.port_or_known_default() == b.port_or_known_default()
 }
 
-/// Build the shared HTTP client. TLS verification stays enabled. Redirects
-/// that leave the original scheme, or that exceed the limit, are refused.
+/// Build shared HTTP client; TLS stays on; cross-scheme or over-limit
+/// redirects refused.
 pub fn build_http_client(config: &NetworkConfig) -> Result<reqwest::Client, NetworkError> {
     let redirects = config.max_redirects;
     let mut builder = reqwest::Client::builder()

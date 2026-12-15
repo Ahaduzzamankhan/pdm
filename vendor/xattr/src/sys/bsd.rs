@@ -235,9 +235,8 @@ pub fn list_fd(fd: RawFd) -> io::Result<XAttrs> {
                 len as size_t,
             )
         });
-        // On FreeBSD, system attributes require root privileges to view. However,
-        // to mimic the behavior of listxattr in linux and osx, we need to query
-        // them anyway and return empty results if we get EPERM
+        // FreeBSD system attrs need root; query anyway (mimic Linux/macOS),
+        // return empty on EPERM.
         match res {
             Ok(v) => v,
             Err(err) => {
@@ -329,9 +328,8 @@ pub fn list_path(path: &Path) -> io::Result<XAttrs> {
                 len as size_t,
             )
         });
-        // On FreeBSD, system attributes require root privileges to view. However,
-        // to mimic the behavior of listxattr in linux and osx, we need to query
-        // them anyway and return empty results if we get EPERM
+        // FreeBSD system attrs need root; query anyway (mimic Linux/macOS),
+        // return empty on EPERM.
         match res {
             Ok(v) => v,
             Err(err) => {

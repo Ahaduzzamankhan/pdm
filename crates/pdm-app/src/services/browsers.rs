@@ -1,30 +1,13 @@
-//! Zero-configuration browser integration.
-//!
-//! PDM ships a Manifest V3 extension and a native-messaging host. This module
-//! is the part that makes that work without the user editing JSON or registry
-//! keys:
-//!
-//! * it detects which supported browsers are installed (program files only,
-//!   never browser profiles);
-//! * it reports, per browser, whether PDM's host is registered and whether
-//!   the registration still points at the running build;
-//! * it repairs missing or stale registrations by rewriting the host
-//!   manifest through [`native_host::install_native_host`], which happens at
-//!   startup after an update moved the binaries.
-//!
-//! What it never does: modify browser binaries, browser profiles, extension
-//! state or security settings, and bypass a browser's own installation rules.
-//! Everything PDM writes is per-user configuration that the browser reads on
-//! its own terms (registry values under `HKCU`, or JSON manifests inside the
-//! browser's native-messaging directory).
+//! Zero-configuration browser integration: detects browsers, reports
+//! registration, repairs stale hosts. Never touches browser
+//! binaries/profiles/security; writes only per-user config.
 
 use std::path::{Path, PathBuf};
 
 use crate::services::native_host;
 
-/// Manual-install page on the PDM website. Used when the extension cannot be
-/// loaded into a browser automatically (a running browser, an unsupported
-/// browser, or Chrome 137+, which blocks the launch flag).
+/// Manual-install website page, used when automatic extension loading
+/// fails (running browser, unsupported, Chrome 137+).
 pub const EXTENSION_FALLBACK_URL: &str = "https://ahaduzzamankhan.github.io/pdm/#extension";
 
 /// Supported browser families. Brave and Chromium use the Chromium
@@ -57,8 +40,8 @@ impl BrowserKind {
         }
     }
 
-    /// Browser-specific loading instructions, shown in Settings next to the
-    /// status so a failure is always explained with a concrete next step.
+    /// Per-browser loading instructions shown in Settings with concrete
+    /// next step on failure.
     pub fn hint(self) -> &'static str {
         match self {
             Self::Firefox => {
@@ -114,8 +97,8 @@ impl BrowserKind {
         }
     }
 
-    /// Whether a browser process is already running. A running browser keeps
-    /// its original command line, so PDM cannot add the extension flag to it.
+    /// Whether browser process already runs; running browsers keep
+    /// original command line, so flag cannot be added.
     fn is_running(self) -> bool {
         #[cfg(windows)]
         {
@@ -164,9 +147,8 @@ impl BrowserKind {
         }
     }
 
-    /// Launch a Chromium-family browser with PDM's unpacked extension loaded.
-    /// Returns a short note for the install summary, or an explanation when
-    /// automatic loading is not possible.
+    /// Launch Chromium browser with unpacked PDM extension loaded; returns
+    /// summary note or impossibility explanation.
     fn inject_extension(self, extension: &Path) -> Result<String, String> {
         if self == Self::Firefox {
             return Err(
@@ -410,9 +392,8 @@ pub struct BrowserStatus {
     pub label: &'static str,
     pub installed: bool,
     pub registered: bool,
-    /// True when no native-host binary sits beside this exe (single-file
-    /// portable copy): registration can never succeed from this copy, so
-    /// the row reports "Host missing" instead of a misleading repair loop.
+    /// No native-host beside exe (single-file copy): registration can
+    /// never succeed; row says Host missing, not Needs repair.
     pub host_missing: bool,
     /// Registration location or, when the browser was not found, its hint.
     pub location: String,
@@ -433,9 +414,8 @@ impl BrowserStatus {
         }
     }
 
-    /// True when PDM can do something for this browser. A missing host
-    /// binary cannot be repaired by re-registering — it needs the full
-    /// build (installer/portable zip) instead.
+    /// True when repairable here. Missing host binary needs full build,
+    /// not re-registration.
     pub fn needs_repair(&self) -> bool {
         self.installed && !self.registered && !self.host_missing
     }
@@ -449,10 +429,8 @@ pub fn host_binary_missing() -> bool {
         .is_none()
 }
 
-/// True when this exe runs from a temporary folder (e.g. an archive tool
-/// extracted the portable zip into `%TEMP%`). Such folders change every
-/// launch, so browser registration pointing into them breaks as soon as
-/// the temp folder is cleaned — repair writes there are churn, not fixes.
+/// True when exe runs from temp folder: paths change every launch,
+/// registration breaks on cleanup; repair writes are churn.
 pub fn running_from_temp() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
@@ -486,9 +464,8 @@ fn chrome_major_version(exe: &Path) -> Option<u32> {
     best
 }
 
-/// Detection + registration state for every supported browser. Cheap enough
-/// for the Settings dialog (a handful of path checks and, on Windows, one
-/// `reg query` per installed browser).
+/// Detection + registration state per browser; cheap enough for Settings
+/// (path checks, one reg query per browser).
 pub fn statuses() -> Vec<BrowserStatus> {
     let host = native_host::host_exe_path().filter(|path| path.exists());
     let host_missing = host.is_none();
@@ -512,11 +489,8 @@ pub fn statuses() -> Vec<BrowserStatus> {
         .collect()
 }
 
-/// Full browser integration install: registers the native host, extracts
-/// the bundled extension, and launches installed Chromium-family browsers
-/// with the extension loaded. When the extension cannot be loaded (running
-/// browser, unsupported Firefox, Chrome 137+ or no browser), the PDM website
-/// extension page opens for a manual download.
+/// Full install: register host, extract extension, launch Chromium with
+/// it loaded; else website manual-install fallback.
 pub fn install_browser_integration() -> Result<String, String> {
     let base = native_host::install_native_host()?;
     let extension = native_host::ensure_embedded_extension()?;
@@ -554,20 +528,15 @@ pub fn install_browser_integration() -> Result<String, String> {
     Ok(format!("{base} {}", notes.join("; ")))
 }
 
-/// Repair registrations for installed browsers that are missing or stale.
-///
-/// Returns the labels of the browsers that were repaired. Called from the
-/// service thread at startup (after an app update can have moved the host
-/// binary) and after a manual install. Registration rewrites every supported
-/// browser, which is idempotent and needs no extra privileges.
+/// Repair missing/stale registrations at startup/after install; returns
+/// repaired labels. Registration rewrite is idempotent, no extra privileges.
 pub fn ensure_registered() -> Vec<&'static str> {
     let Some(host) = native_host::host_exe_path().filter(|path| path.exists()) else {
         return Vec::new();
     };
     if running_from_temp() {
-        // The temp folder changes every launch and is cleaned up behind
-        // us; rewriting registration into it only creates a dangling host
-        // path. The Settings panel explains instead.
+        // Temp folder changes every launch; rewriting registration there
+        // only creates dangling host path. Settings explains instead.
         tracing::warn!(
             "skipping browser registration repair: PDM is running from a temporary folder"
         );
@@ -611,8 +580,8 @@ fn windows_registry_value(key: &str) -> Option<String> {
     reg_sz_from_output(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Pull the `REG_SZ` value out of `reg query <key> /ve` output. The value may
-/// contain spaces, so it is everything after the type marker.
+/// Extract `REG_SZ` value from `reg query /ve` output; value may contain
+/// spaces, so take everything after type marker.
 #[cfg(any(windows, test))]
 fn reg_sz_from_output(text: &str) -> Option<String> {
     text.lines().rev().find_map(|line| {
@@ -622,9 +591,8 @@ fn reg_sz_from_output(text: &str) -> Option<String> {
     })
 }
 
-/// True when a manifest names this host binary and allows both extension
-/// IDs. A manifest written by an older build (different install path) fails
-/// this test, which is what makes repair-after-update work.
+/// True when manifest names this host and allows both extension IDs;
+/// older-build manifests fail, enabling repair-after-update.
 fn manifest_matches(text: &str, host: &Path) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         return false;

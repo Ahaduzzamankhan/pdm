@@ -1,15 +1,5 @@
-//! Install plans and their application.
-//!
-//! A plan is built from a validated manifest plus a staging directory and a
-//! target (program) directory. Applying a plan copies each file to a
-//! temporary sibling, verifies its hash, backs up any existing destination,
-//! and renames it into place. Any failure rolls the journal back: created
-//! files are removed and backups restored, so a failed install never leaves
-//! a half-updated program behind. Plans can only write under the target
-//! directory — user data (databases, settings, downloads) lives outside it
-//! and is never touched here; uninstall removes exactly the recorded files
-//! and likewise never touches user data without an explicit separate step
-//! owned by the caller.
+//! Install plans from validated manifest: temp-copy, verify hash, backup,
+//! rename; failures roll back, never touching user data.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -68,8 +58,8 @@ impl InstallPlan {
     }
 }
 
-/// Files installed by a successful apply; pass to `uninstall` to remove
-/// exactly those files (and prune directories they leave empty).
+/// Files from successful apply; pass to uninstall to remove exactly
+/// those, pruning emptied dirs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InstallRecord {
     pub files: Vec<PathBuf>,
@@ -118,9 +108,8 @@ pub fn apply(plan: &InstallPlan, overwrite: bool) -> Result<InstallRecord> {
     apply_with_progress(plan, overwrite, &mut |_, _| true)
 }
 
-/// Apply with a progress callback invoked after each installed file as
-/// `on_step(completed, total)`. Returning `false` aborts the install and
-/// rolls back everything installed so far (`InstallerError::Cancelled`).
+/// Apply with on_step(completed,total) callback; false aborts and
+/// rolls back (Cancelled).
 pub fn apply_with_progress(
     plan: &InstallPlan,
     overwrite: bool,
@@ -219,9 +208,8 @@ fn apply_one(
     Ok(())
 }
 
-/// Remove exactly the recorded files under `target_dir`, then prune any
-/// directories they leave empty (never above `target_dir` itself). Returns
-/// the paths that could not be removed, if any.
+/// Remove recorded files under target_dir, prune emptied dirs (never
+/// above target); return failures.
 pub fn uninstall(record: &InstallRecord, target_dir: &Path) -> Result<Vec<PathBuf>> {
     let root = absolutize(target_dir);
     let mut failed = Vec::new();

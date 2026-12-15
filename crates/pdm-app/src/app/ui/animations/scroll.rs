@@ -1,18 +1,5 @@
-//! Smooth scrolling: an exponentially damped offset controller per scroll
-//! container.
-//!
-//! GPUI applies wheel deltas instantly. This controller instead accumulates
-//! wheel/trackpad deltas into a target offset and eases the displayed offset
-//! toward it, which gives mouse wheels a short glide and keeps trackpad
-//! input responsive (events keep retargeting while moving). Movement is
-//! monotonic — the offset never overshoots either bound — and the
-//! controller reports "settled" so callers stop requesting frames.
-//!
-//! Offsets follow GPUI's convention: `0` at the top, increasingly negative
-//! when scrolled down. External offset changes (scrollbar drags, keyboard
-//! navigation, resizes) are handled by [`SmoothScroll::sync`] from the
-//! wheel handler whenever the controller is idle, so the animation never
-//! fights the user.
+//! Smooth scrolling: damped offset per container (0 top, negative down);
+//! wheel deltas accumulate, display eases without overshoot.
 
 use std::time::{Duration, Instant};
 
@@ -28,13 +15,12 @@ pub enum ScrollKind {
     Details,
 }
 
-/// Damping time constant for scroll easing. ~90 ms feels native for both
-/// wheel glides and trackpad follow-through without long trailing motion.
+/// Scroll easing time constant; ~90ms feels native for wheel glides
+/// and trackpad follow-through.
 const TAU: Duration = Duration::from_millis(90);
 
-/// Maximum distance (px) the target may lead the current offset. Bounds the
-/// glide after a burst of rapid wheel events so the view never feels like
-/// it is chasing a far-away destination.
+/// Max px target may lead current offset; bounds glide after rapid wheel
+/// bursts so view never chases far destination.
 const MAX_LEAD_PX: f32 = 1800.0;
 
 #[derive(Debug, Clone)]
@@ -79,10 +65,8 @@ impl SmoothScroll {
         }
     }
 
-    /// Fold one wheel delta (already converted to pixels) into the target.
-    /// `max_scroll` is the maximum positive scroll amount, so the target is
-    /// clamped to `-max_scroll..=0`. Returns `true` when the event was
-    /// consumed (the caller then applies the animated offset itself).
+    /// Fold pixel wheel delta into target, clamped to -max_scroll..=0.
+    /// Returns true when consumed.
     pub fn on_wheel(&mut self, delta_y: f32, max_scroll: f32, sensitivity: f32) -> bool {
         if !delta_y.is_finite() || max_scroll <= 0.0 {
             return false;
@@ -94,10 +78,8 @@ impl SmoothScroll {
             next = self.current + lead.signum() * MAX_LEAD_PX;
         }
         self.target = next.clamp(-max_scroll, 0.0);
-        // NOTE: intentionally do not reset last_tick here. Wheel events can
-        // arrive faster than frames; resetting the clock per event made
-        // dt ≈ 0 (frozen offset) followed by a catch-up jump — visible
-        // shaking. tick() alone owns the clock.
+        // NOTE: don't reset last_tick per wheel event — dt≈0 freezes
+        // offset, then catch-up jumps (visible shaking). tick() owns clock.
         self.active = (self.target - self.current).abs() >= 0.5;
         true
     }
@@ -111,10 +93,8 @@ impl SmoothScroll {
         }
     }
 
-    /// Adopt GPUI's actual offset when it diverges from ours (its layout
-    /// clamp, scrollbar drags, keyboard scrolling), keeping the target
-    /// clamped. Prevents the easing loop fighting GPUI's own clamping,
-    /// which otherwise oscillates as a shake near the scroll bounds.
+    /// Adopt GPUI's actual offset when diverged (layout clamp, drags,
+    /// keyboard), target clamped; prevents loop fighting its clamp.
     pub fn reconcile(&mut self, actual: f32, max_scroll: f32) {
         if actual.is_finite() && (actual - self.current).abs() > 2.0 {
             self.current = actual;
@@ -130,9 +110,7 @@ impl SmoothScroll {
         self.tick_dt(dt, reduced_motion)
     }
 
-    /// Advance toward the target by an explicit `dt` (used by tests for
-    /// deterministic stepping). With reduced motion the offset snaps and
-    /// animation stops.
+    /// Advance by explicit dt (tests); reduced motion snaps and stops.
     pub fn tick_dt(&mut self, dt: Duration, reduced_motion: bool) -> bool {
         if !self.active {
             return false;

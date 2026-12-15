@@ -1,9 +1,5 @@
-//! Automatic recovery for downloads: retry failures with backoff and restart
-//! transfers that stop moving bytes.
-//!
-//! Runs on the service runtime, next to the engine dispatcher. It never
-//! deletes anything: a retry goes through the same `resume` path the user
-//! triggers, so the segment map and `.part` bytes are reused.
+//! Automatic recovery: backoff retries, restart stalled transfers; never
+//! deletes, reuses resume path/segment map/.part.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -87,8 +83,8 @@ impl Watcher {
         if !settings.auto_retry && settings.stall_timeout_secs == 0 {
             return Ok(());
         }
-        // Only rows that can need watchdog work are loaded; completed
-        // downloads (and their segment maps) stay out of this 10-second tick.
+        // Load only watchdog-needing rows; completed downloads/segment maps
+        // stay out of 10s tick.
         let downloads = session.watchdog_dtos().await?;
         let mut seen: Vec<String> = Vec::with_capacity(downloads.len());
         for item in &downloads {

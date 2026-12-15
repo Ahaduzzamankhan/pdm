@@ -1,7 +1,4 @@
-//! Error surface for the download engine.
-//!
-//! Errors are classified so the retry policy can make a decision without
-//! string matching.
+//! Engine errors, classified so retry policy decides without string matching.
 
 use thiserror::Error;
 
@@ -27,8 +24,8 @@ pub enum EngineError {
     #[error("server error: {0}")]
     Server(String),
 
-    /// A segment made no progress for a long interval; the request is
-    /// dropped and the remainder retried (watchdog).
+    /// Segment stalled (no progress, long interval): request dropped,
+    /// remainder retried by watchdog.
     #[error("segment stalled: {0}")]
     Stalled(String),
 
@@ -71,8 +68,8 @@ impl EngineError {
         }
     }
 
-    /// True when the server rejected the request itself, not the transfer.
-    /// These never succeed on retry, so the UI can say what to fix.
+    /// True when server rejected request itself, not transfer; never
+    /// succeeds on retry, UI can say what to fix.
     pub fn is_permanent(&self) -> bool {
         match self {
             EngineError::Url(_) | EngineError::UnsupportedScheme(_) => true,

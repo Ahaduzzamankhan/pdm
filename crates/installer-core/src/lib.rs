@@ -1,9 +1,5 @@
-//! Shared installer logic for PDM: manifests, hashing, install plans,
-//! atomic apply with rollback, and uninstall of exactly the recorded files.
-//!
-//! This crate has no GPUI or application dependencies so any installer
-//! front-end (future GPUI wizard, silent CLI, or a packaged native
-//! installer) can reuse the same engine. See `docs/INSTALLER_PLAN.md`.
+//! Shared installer logic: manifests, hashing, atomic plans/rollback,
+//! exact-file uninstall; no GPUI deps, front-end agnostic.
 
 pub mod error;
 pub mod hash;

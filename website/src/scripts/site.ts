@@ -1,10 +1,4 @@
-/**
- * Landing-page behaviour, bundled by Astro (loaded as a module script):
- * 1. Theme toggle (stored choice wins, otherwise follow the OS).
- * 2. Product Hunt banner (appears after 2s, dismissible).
- * 3. OS/arch-aware download buttons driven by the latest GitHub release.
- * Element ids are part of the contract with the .astro components.
- */
+/** Landing-page behaviour: theme toggle, Product Hunt banner, OS/arch-aware downloads. Element ids contract with .astro components. */
 
 const REPO = "Ahaduzzamankhan/pdm";
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
@@ -32,9 +26,8 @@ document.getElementById("theme-toggle")?.addEventListener("click", () => {
   applyTheme(next);
 });
 
-// ------------------------------------------------------- Product Hunt
-// Show only after the visitor has scrolled past the hero (or after 20s) so
-// it never covers the download buttons, and never again once dismissed.
+// Show after scrolling past hero (or 20s); never covers download
+// buttons, never again once dismissed.
 const phBanner = document.getElementById("ph-banner");
 const phDismissed = ((): boolean => {
   try {
@@ -106,10 +99,8 @@ function fmtSize(bytes: number | undefined): string {
   return ` · ${value.toFixed(value >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
-// ------------------------------------------------- all-variants download grid
-// Fills the Downloads section cards from the latest release assets so every
-// binary variant (installers, portable archives, raw executables for all
-// platforms/architectures) is downloadable straight from the page.
+// Fill Downloads cards from latest release assets so every binary
+// variant is downloadable from page.
 function renderAllDownloads(): void {
   const host = document.getElementById("all-downloads");
   const assets = releaseData?.assets ?? [];
@@ -207,9 +198,8 @@ function renderDownloads(): void {
   const find = (test: (a: ReleaseAsset) => boolean): ReleaseAsset | null =>
     assets.find(test) ?? null;
   const byKey = {
-    // Architecture must be part of every Windows match: the release ships
-    // both x86_64 and ARM64 installers, and a bare /setup/ match returns
-    // whichever the API lists first (arm64) for everyone.
+    // Windows matches must include architecture: bare /setup/ returns
+    // first-listed (arm64) for everyone.
     windowsSetup: find(
       (a) =>
         /windows/i.test(a.name) &&
@@ -311,9 +301,8 @@ function renderDownloads(): void {
     addOther("Windows MSI (ARM64)", byKey.windowsMsiArm);
     addOther("Linux", byKey.linux);
   } else {
-    // Windows, and the safe default for unknown platforms. Prefer the
-    // visitor's detected architecture; default to x86_64. The label always
-    // reflects the asset actually selected.
+    // Windows/default: prefer detected architecture, default x86_64;
+    // label always reflects selected asset.
     const arm = arch === "aarch64";
     primaryAsset = arm
       ? byKey.windowsSetupArm || byKey.windowsSetup
@@ -390,8 +379,7 @@ function applyVersion(tag: string | undefined): void {
   }
 }
 
-// Show the last known latest version instantly (cached), then refresh
-// from the GitHub API so the page always tracks the newest release.
+// Show cached latest version instantly, then refresh from GitHub API.
 try {
   const cachedTag = localStorage.getItem("pdm-latest-version");
   if (cachedTag) applyVersion(cachedTag);
@@ -437,9 +425,8 @@ function fetchLatest(): void {
       return res.json() as Promise<Release>;
     })
     .then(async (release) => {
-      // A non-desktop release (e.g. an Android-only release) marked
-      // "Latest" must not hide the desktop binaries: fall back to the
-      // newest full release that actually carries them.
+      // Non-desktop Latest must not hide desktop binaries: fall back to
+      // newest full release carrying them.
       if (!hasDesktopBinaries(release)) {
         try {
           const res = await fetch(
@@ -471,10 +458,8 @@ function fetchLatest(): void {
 }
 fetchLatest();
 
-// ------------------------------------------- development-build warning
-// PDM is pre-1.0, so every app download (primary button, other-platform
-// links, and the all-variants grid) first shows a warning popup. Proceed
-// replays the original click; Cancel / Esc / overlay dismisses it.
+// Pre-1.0 warning popup before every app download; Proceed replays
+// click, Cancel/Esc/overlay dismisses.
 const DEV_WARN_SELECTOR = "#dl-primary, #dl-others a, .dl-file";
 let devWarnOverlay: HTMLDivElement | null = null;
 let devWarnAnchor: HTMLAnchorElement | null = null;
@@ -600,13 +585,12 @@ document.addEventListener("click", (event) => {
   openDevWarn(anchor);
 });
 
-// ------------------------------------------------------ scroll reveal
-// .reveal elements fade/slide in once when they enter the viewport.
-// (CSS hides them only under .js, set pre-paint in the head.)
+// Scroll reveal: .reveal elements fade/slide in once on entering
+// viewport (CSS hides only under .js).
 const revealEls = document.querySelectorAll<HTMLElement>(".reveal");
 if ("IntersectionObserver" in window) {
-  // Stagger: reveal queued elements one by one (cascade effect) instead of
-  // all at once, so grids like the ten feature cards appear sequentially.
+  // Stagger queued reveals one-by-one instead of all at once, so grids
+  // cascade sequentially.
   const queue: HTMLElement[] = [];
   let timer: number | undefined;
   const flush = () => {
@@ -635,12 +619,8 @@ if ("IntersectionObserver" in window) {
   for (const el of revealEls) el.classList.add("in");
 }
 
-// ------------------------------------------------- feature showcase
-// Scroll-driven pinned sequence: the sticky stage shows one primary card
-// at a time; scroll progress interpolates opacity / translateY / scale
-// between neighbouring cards — smooth in both directions, tied to scroll
-// position (no slideshow timing). Skipped under reduced-motion, where the
-// section falls back to a plain stacked list (see global.css).
+// Pinned scroll showcase: one primary card at a time, crossfaded by
+// scroll position both directions. Skipped under reduced motion.
 const showcase = document.getElementById("feat-showcase");
 if (
   showcase &&

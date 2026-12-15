@@ -1,20 +1,6 @@
-//! Download manager: task registry, transfer workers and lifecycle control.
-//!
-//! State transitions are serialized through a per-download mutex and a
-//! completion signal, so a pause that races with a natural completion can
-//! never leave the record half-updated.
-//!
-//! Transfer shape is decided once, at start time:
-//!
-//! * A server that honours `Range` gets a segmented plan and several workers
-//!   that claim segments dynamically.
-//! * A server that does not honour `Range` gets exactly one open-ended segment
-//!   and one worker, because a `200` body can only be written linearly.
-//!
-//! Response validation is strict: a `206` must start at the requested offset,
-//! end where the plan says, and agree with the recorded total. A `200` for a
-//! finite range is an error, never a write, because writing it would corrupt
-//! every other segment.
+//! Download manager lifecycle: serialized transitions; segmented workers
+//! for Range servers, one linear worker otherwise; strict 206 validation,
+//! 200-for-range is error.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -45,19 +31,17 @@ use crate::{
     DEFAULT_CHECKPOINT_INTERVAL, DEFAULT_PROGRESS_INTERVAL,
 };
 
-/// What the caller wants downloaded. Built by the application from a database
-/// row, so a restart can hand back the exact same request plus saved progress.
+/// Caller-requested download, built from DB row so restart replays exact
+/// request plus saved progress.
 #[derive(Debug, Clone)]
 pub struct DownloadSpec {
     pub id: DownloadId,
     pub url: String,
-    /// Additional mirror URLs serving the same file. Each is probed at
-    /// start and kept only if size/etag match the primary; segment
-    /// requests then rotate across all mirrors.
+    /// Mirror URLs for same file; probed at start, kept only on size/etag
+    /// match; requests rotate across kept mirrors.
     pub urls: Vec<String>,
-    /// Extra request headers (e.g. Cookie/Referer from a browser capture).
-    /// Applied to probes and segment requests; `Cookie` is only sent to
-    /// the primary URL, never to mirrors.
+    /// Extra headers (e.g. capture Cookie/Referer); Cookie only to
+    /// primary URL, never mirrors.
     pub headers: Vec<(String, String)>,
     /// Final path. The engine refuses to start if it already exists.
     pub destination: std::path::PathBuf,
@@ -164,10 +148,8 @@ impl SpeedLimiter {
     }
 }
 
-/// One HTTP range transfer: a full segment (owner), the stolen tail of a
-/// segment (stolen), or a hedged duplicate of an owner's whole range
-/// (hedged; races the owner and writes identical bytes at identical
-/// offsets). `start`/`end` are inclusive file offsets.
+/// One range transfer: full segment (owner), stolen tail, or hedged
+/// duplicate racing owner's identical bytes. Offsets inclusive.
 #[derive(Debug, Clone, Copy)]
 struct SegmentRequest {
     index: usize,
@@ -264,8 +246,8 @@ impl Runtime {
         self.cancel.load(Ordering::SeqCst) || self.pause.load(Ordering::SeqCst)
     }
 
-    /// Pick the least-loaded mirror and take an in-flight slot on it.
-    /// The permit releases the slot on drop, including error returns.
+    /// Pick least-loaded mirror, take in-flight slot; permit releases on
+    /// drop including errors.
     fn acquire_mirror(&self) -> MirrorPermit<'_> {
         if self.mirrors.is_empty() {
             return MirrorPermit {
@@ -307,14 +289,12 @@ impl Runtime {
 
 type WorkerList = Vec<(Arc<AtomicBool>, JoinHandle<Result<()>>)>;
 
-/// Buffered write size per connection. 1 MiB per connection meant 32 MiB of
-/// write buffers for a 32-connection download; 128 KiB keeps the same few
-/// large disk writes while cutting that to ~4 MiB and reusing OS cache.
+/// Per-connection write buffer: 128 KiB keeps few large writes, cutting
+/// 32-connection buffers ~32MiB→~4MiB reusing OS cache.
 const WRITE_BUFFER_BYTES: usize = 128 * 1024;
 
-/// One download's live worker set. The controller spawns and retires workers;
-/// each worker claims segments from the shared table and writes only to its
-/// own claimed range.
+/// One download's live worker set; controller spawns/retires workers
+/// claiming shared segments, writing only own ranges.
 struct WorkerPool {
     running: AtomicU32,
     next_id: AtomicU32,
@@ -345,9 +325,8 @@ impl WorkerPool {
     }
 
     fn spawn(self: &Arc<Self>, engine: &Arc<Engine>, runtime: &Arc<Runtime>) {
-        // Count the worker before spawning it: a worker that finishes
-        // instantly must not decrement below zero (u32 wrap) before the
-        // increment lands.
+        // Count worker before spawning: instant-finish worker must not
+        // decrement below zero before increment lands.
         self.running.fetch_add(1, Ordering::SeqCst);
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let retire = Arc::new(AtomicBool::new(false));
@@ -380,12 +359,12 @@ impl WorkerPool {
         ));
     }
 
-    /// Ask one worker to stop at the next chunk boundary. A retired worker
-    /// releases its segment so another worker can continue it.
+    /// Ask worker stop at next chunk boundary; retired worker releases
+    /// segment for another worker.
     fn retire_one(&self) {
         let mut list = self.workers.lock().expect("worker pool poisoned");
-        // Finished workers keep their flag unset forever; pruning them keeps
-        // retirement targeted at a live worker (and bounds the handle list).
+        // Finished workers keep flag unset; pruning keeps retirement
+        // targeted at live workers, bounds handle list.
         list.retain(|(_, handle)| !handle.is_finished());
         if let Some((flag, _)) = list.iter().find(|(flag, _)| !flag.load(Ordering::SeqCst)) {
             flag.store(true, Ordering::SeqCst);
@@ -592,16 +571,15 @@ impl Engine {
         let connections = spec
             .connections
             .clamp(1, self.config.max_connections.min(MAX_CONNECTIONS));
-        // An adaptive download starts at the requested count but must have
-        // spare segments to hand to workers it adds later. Without that
-        // headroom the pool can shrink but never grow, which is not adaptive.
+        // Adaptive starts at requested count but needs spare segments for
+        // later workers; without headroom pool shrinks, never grows.
         let plan_parts = if self.config.adaptive_connections {
             self.config.max_connections.clamp(1, MAX_CONNECTIONS)
         } else {
             connections
         };
-        // A non-range server can only be read as one stream. Planning finite
-        // ranges there would make every worker reject its own `200` response.
+        // Non-range server reads as one stream; finite ranges would make
+        // every worker reject its own 200.
         let ranges = plan_for(probe.total_bytes, plan_parts, probe.supports_ranges);
         let table = if resume_segments.is_empty() {
             Arc::new(SegmentTable::new(&ranges, probe.total_bytes))
@@ -656,9 +634,8 @@ impl Engine {
         Ok(Self::snapshot_of(&runtime))
     }
 
-    /// Start a non-HTTP download through its protocol adapter. The transfer
-    /// is one stream; `transfer_stream` resumes it with byte offsets when the
-    /// protocol proved random access.
+    /// Start non-HTTP download via protocol adapter as one stream;
+    /// transfer_stream resumes by offset when random access proven.
     async fn start_adapter(
         self: &Arc<Self>,
         spec: DownloadSpec,
@@ -689,9 +666,8 @@ impl Engine {
             Arc::new(SegmentTable::from_states(&resume_segments, total))
         };
 
-        // A torrent can lose every peer (mobile handover, Wi-Fi cut, sleeping
-        // laptop) and find them again a minute later. Give it many more
-        // reconnect attempts than a plain HTTP transfer needs.
+        // Torrents lose/regain peers (handover, Wi-Fi cuts, sleep); grant
+        // many more reconnects than plain HTTP needs.
         let max_retries = match adapter.protocol() {
             Protocol::BitTorrent => spec.max_retries.max(20),
             _ => spec.max_retries.max(1),
@@ -767,10 +743,9 @@ impl Engine {
     /// Abort the transfer, keeping partial data on disk so it can be resumed.
     pub async fn cancel(&self, id: &str) -> Result<DownloadSnapshot> {
         let runtime = self.runtime(id)?;
-        // Signal first, judge second: setting the flag before the status
-        // check closes the race where the status flips between the check
-        // and the signal, which could leave a worker running unstoppably
-        // after its registry entry was dropped.
+        // Signal first, judge second: setting flag before status check
+        // closes race where status flips between check and signal,
+        // stranding worker.
         runtime.cancel.store(true, Ordering::SeqCst);
         let current = runtime.status();
         if !current.is_active() {
@@ -780,8 +755,8 @@ impl Engine {
         Ok(Self::snapshot_of(&runtime))
     }
 
-    /// Drop a finished runtime from the registry so a new worker may start.
-    /// Returns false while the download is still active.
+    /// Drop finished runtime from registry so new worker may start; false
+    /// while still active.
     pub fn release(&self, id: &str) -> bool {
         let mut guard = self.downloads.write().expect("engine registry poisoned");
         if let Some(runtime) = guard.get(id) {
@@ -969,8 +944,8 @@ impl Engine {
             }
         }
 
-        // Not truncated: an existing part file holds the bytes recorded in the
-        // segment table, and its length is fixed by set_len below.
+        // Not truncated: existing part file holds segment-table bytes;
+        // length fixed by set_len below.
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -1011,8 +986,8 @@ impl Engine {
         self.finalize(runtime, &temp).await
     }
 
-    /// Run the worker pool for one download and adapt its size to measured
-    /// throughput. A single-range transfer never grows past one worker.
+    /// Run worker pool for one download, adapting size to measured
+    /// throughput; single-range never exceeds one worker.
     async fn run_workers(self: &Arc<Self>, runtime: &Arc<Runtime>) -> Result<()> {
         let segments = runtime.table.len();
         if segments == 0 {
@@ -1044,19 +1019,16 @@ impl Engine {
 
         let mut last_bytes = runtime.table.downloaded();
         let mut last_sample = Instant::now();
-        // Hill climbing state. `best_rate` is the settled throughput at
-        // `best_count`; every decision compares against that point, never
-        // against the previous one-second window. Comparing window to window
-        // makes one retirement cause the next and the pool collapse.
+        // Hill-climbing state: best_rate at best_count is comparison point,
+        // never previous window (window-to-window causes collapse cascades).
         let mut best_rate = 0.0f64;
         let mut best_count = initial;
         let mut cooldown = 0u32;
         // A count that already lost against the best rate. Growth never
         // probes above it again.
         let mut ceiling = u32::MAX;
-        // TCP slow start makes the first seconds look slow. Do not judge a
-        // worker count until the ramp-up has settled, otherwise the pool
-        // retires connections it just opened and the download crawls.
+        // TCP slow start makes early seconds look slow; don't judge count
+        // until ramp-up settles, or pool retires just-opened connections.
         let mut grace = 3u32;
 
         loop {
@@ -1094,15 +1066,12 @@ impl Engine {
                 } else if best_rate == 0.0 {
                     best_rate = rate;
                     best_count = running;
-                    // First measurement done: burst straight to the cap so
-                    // the download reaches full speed within about a second
-                    // instead of probing upward one worker at a time. The
-                    // retirement path below still backs off if too many
-                    // workers make throughput worse.
+                    // First measurement: burst to cap for full speed in ~1s,
+                    // not worker-by-worker probing; retirement still backs
+                    // off if throughput worsens.
                     if running < cap && runtime.table.unclaimed() > 0 {
-                        // Spawn a fixed deficit computed up front: rechecking
-                        // the live counter here could churn spawns while
-                        // workers that find no claimable segment exit at once.
+                        // Spawn fixed deficit computed upfront; rechecking live
+                        // counter could churn spawns as claimless workers exit.
                         let deficit = cap - running;
                         for _ in 0..deficit {
                             pool.spawn(self, runtime);
@@ -1110,9 +1079,8 @@ impl Engine {
                         cooldown = 1;
                     }
                 } else if rate > best_rate * 1.05 {
-                    // The last change paid for itself: keep the new point and
-                    // try one more if the plan has spare work and the server
-                    // has not asked us to slow down.
+                    // Last change paid off: keep new point, try one more if
+                    // spare work exists and server hasn't asked slowdown.
                     best_rate = rate;
                     best_count = running;
                     let has_room =
@@ -1127,10 +1095,9 @@ impl Engine {
                         cooldown = 1;
                     }
                 } else if grace == 0 && rate < best_rate * 0.90 {
-                    // Slower than the best known point. If we grew past it,
-                    // give the extra worker back once and stop probing that
-                    // high. Never walk down one worker per window, and never
-                    // below the count the user asked for.
+                    // Slower than best: past it, return extra worker once,
+                    // stop probing high; never decline per-window or below
+                    // requested.
                     if running > best_count && running > initial.max(min_workers) {
                         pool.retire_one();
                         ceiling = running - 1;
@@ -1161,9 +1128,8 @@ impl Engine {
         ))
     }
 
-    /// Single-stream transfer through a protocol adapter. Each attempt resumes
-    /// at the current offset when the protocol proved random access; a stream
-    /// without that proof restarts from zero instead of appending blindly.
+    /// Single-stream adapter transfer; attempts resume at offset only with
+    /// proven random access, else restart zero.
     async fn transfer_stream(self: &Arc<Self>, runtime: &Arc<Runtime>) -> Result<()> {
         let adapter = runtime
             .adapter
@@ -1184,9 +1150,8 @@ impl Engine {
         runtime.table.set_downloaded(0, offset);
         let mut writer = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
         let mut attempt = 0u32;
-        // A BitTorrent stream waits for peers, not for a socket read. A 30 s
-        // idle cut would kill a healthy torrent during peer discovery, so the
-        // watchdog is protocol-aware.
+        // BitTorrent waits for peers, not socket reads; 30s idle cut would
+        // kill healthy discovery, so watchdog is protocol-aware.
         let idle_timeout = match runtime.adapter.as_ref().map(|adapter| adapter.protocol()) {
             Some(Protocol::BitTorrent) => Duration::from_secs(180),
             _ => Duration::from_secs(60),
@@ -1351,8 +1316,8 @@ impl Engine {
                 }
             }
             None => {
-                // No size was ever advertised: the only proof of completeness
-                // is that the stream ended and the file matches the byte count.
+                // No advertised size: completeness proof is stream ended
+                // and byte count matches file.
                 let metadata = tokio::fs::metadata(temp).await?;
                 if metadata.len() != downloaded {
                     return Err(EngineError::Incomplete {
@@ -1461,24 +1426,18 @@ impl Engine {
                 // owned segment instead of idling until it crawls home.
                 if let Some(claim) = runtime.table.try_steal() {
                     let result = self.transfer_stolen(runtime, claim, retire).await;
-                    // Only abandon when the stolen tail itself is incomplete
-                    // (stealer retired/stopped mid-tail). A completed tail must
-                    // stay claimed until the owner finishes its half — resetting
-                    // then would churn steal/abandon cycles forever.
+                    // Abandon only when stolen tail incomplete (stealer
+                    // stopped mid-tail); completed tails stay claimed until
+                    // owner finishes, else steal/abandon churns forever.
                     let tail_len = claim.end - claim.start + 1;
                     if result.is_ok() && runtime.table.stolen_downloaded(claim.index) < tail_len {
                         runtime.table.abandon_steal(claim.index);
                     }
                     result?;
                 } else if let Some(claim) = runtime.table.try_hedge() {
-                    // Hedged duplicate: race a second request against the
-                    // slowest in-flight segment's remaining range instead
-                    // of idling. Both writers fetch identical bytes at
-                    // identical offsets and progress merges monotonically,
-                    // so whichever finishes first completes the slot and
-                    // the other stops. A hedge failure is never fatal —
-                    // the owner is unaffected — and each slot is hedged
-                    // at most once, so this cannot loop.
+                    // Hedge races slowest segment remainder with identical
+                    // bytes/offsets; progress merges monotonically, first
+                    // finisher wins. Failure never fatal; once per slot.
                     if let Err(err) = self.transfer_hedged(runtime, claim, retire).await {
                         warn!(
                             download = %runtime.id,
@@ -1590,10 +1549,9 @@ impl Engine {
             match outcome {
                 Ok(()) => return Ok(()),
                 Err(err) => {
-                    // Bytes arrived before the drop, so the endpoint is alive:
-                    // this is a fresh transient cut, not a dead server. Reset
-                    // the budget, or a flaky link fails a long download after
-                    // a handful of unrelated hiccups.
+                    // Bytes arrived pre-drop means live endpoint, fresh
+                    // transient cut: reset budget or flaky links fail long
+                    // downloads on unrelated hiccups.
                     if after > before {
                         attempt = 0;
                     }
@@ -1658,8 +1616,8 @@ impl Engine {
         Duration::from_millis(raw.saturating_sub(spread).saturating_add(offset))
     }
 
-    /// One HTTP request covering the remaining bytes of a range: a full
-    /// segment for its owner, or the stolen tail for a stealing worker.
+    /// One HTTP request for range remainder: full segment (owner) or
+    /// stolen tail (stealer).
     async fn download_range(
         self: &Arc<Self>,
         runtime: &Arc<Runtime>,
@@ -1689,8 +1647,8 @@ impl Engine {
         let temp = part_path(&runtime.destination);
         let mut file = OpenOptions::new().write(true).open(&temp).await?;
         file.seek(SeekFrom::Start(position)).await?;
-        // One buffered writer per request turns thousands of small blocking
-        // writes into a few large ones. Every seek happens before this point.
+        // One buffered writer per request coalesces thousands of small
+        // writes into few large ones; seeks all happened before.
         let mut file = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
 
         // Finite ranges are only requested when the server proved support.
@@ -1713,14 +1671,14 @@ impl Engine {
             // Best effort on a single stream; a `200` means "start again".
             request = request.header(RANGE, format!("bytes={position}-"));
         }
-        // If-Range makes a `206` trustworthy: a changed validator turns it into
-        // a full `200`, which the code below restarts instead of splicing.
+        // If-Range makes 206 trustworthy: changed validator yields full
+        // 200, restarted below instead of spliced.
         if let Some(validator) = runtime.etag.as_deref().or(runtime.last_modified.as_deref()) {
             request = request.header(IF_RANGE, validator);
         }
 
-        // The watchdog covers header wait too: a server that accepts the
-        // connection but never answers is stalled before the first chunk.
+        // Watchdog covers header wait too: accepted-but-silent server is
+        // stalled before first chunk.
         let response = match tokio::time::timeout(Duration::from_secs(10), request.send()).await {
             Ok(response) => response?,
             Err(_) => {
@@ -1811,8 +1769,8 @@ impl Engine {
                         }
                     }
                 }
-                // The remaining bytes do not exist: the segment is complete
-                // only if we already hold every byte, which is checked above.
+                // Remaining bytes don't exist: segment complete only if
+                // every byte already held (checked above).
                 return Err(EngineError::Server(
                     "server rejected the byte range; the file may have changed".into(),
                 ));
@@ -1845,19 +1803,16 @@ impl Engine {
         let mut stopped = false;
         let mut reached_eof = false;
 
-        // Watchdog: a connection that produces no chunk for this long is
-        // stalled; dropping it lets the retry loop resume the remainder
-        // (possibly from a different mirror) instead of crawling.
-        // One reusable timer is reset per chunk instead of allocating a new
-        // timeout future for every network chunk (which happens thousands of
-        // times per second at high throughput).
+        // Watchdog: chunkless connection is stalled; drop and resume
+        // remainder (maybe other mirror). One reusable timer per chunk,
+        // no per-chunk allocation.
         const CHUNK_STALL_TIMEOUT: Duration = Duration::from_secs(10);
         let mut stall_timer = Box::pin(tokio::time::sleep(CHUNK_STALL_TIMEOUT));
         let mut limited = false;
 
         while remaining > 0 {
-            // Owners stop at a steal seam: `slot_limit` shrinks when a
-            // stealer took the tail, and the owner must not write past it.
+            // Owners stop at steal seam: slot_limit shrinks when stealer
+            // took tail; owner must not write past it.
             let effective_remaining = if seg.stolen || length.is_none() {
                 remaining
             } else {
@@ -1965,8 +1920,7 @@ fn map_protocol_error(error: ProtocolError) -> EngineError {
     }
 }
 
-/// Sleep that wakes up early when the download is paused, canceled, or when
-/// this worker is retired by the adaptive controller.
+/// Sleep waking early on pause/cancel/adaptive retirement.
 async fn sleep_interruptible(runtime: &Runtime, retire: &AtomicBool, total: Duration) -> bool {
     let deadline = Instant::now() + total;
     loop {

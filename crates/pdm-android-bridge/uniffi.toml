@@ -1,6 +1,5 @@
-# UniFFI binding configuration, read by uniffi-bindgen in CI.
-# Pins the Kotlin package so generated sources land in
-# uniffi/pdm_android_bridge/ and match the imports in RustBridge.kt.
+# UniFFI config (CI bindgen): pins Kotlin package to
+# uniffi.pdm_android_bridge matching RustBridge.kt imports.
 [bindings.kotlin]
 package_name = "uniffi.pdm_android_bridge"
 cdylib_name = "pdm_android_bridge"

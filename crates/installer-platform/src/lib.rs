@@ -1,17 +1,5 @@
-//! Platform integration for the PDM installer: shortcuts and uninstaller
-//! registration, following each OS's conventions instead of forcing one
-//! behavior everywhere.
-//!
-//! - Windows: Start Menu (and optional Desktop) `.lnk` via WScript.Shell,
-//!   uninstall entry under `HKCU\...\Uninstall\PDM` (per-user, no admin).
-//! - Linux: `~/.local/share/applications/pdm.desktop` (XDG), optional
-//!   Desktop copy and hicolor icon. No registry equivalent: uninstall runs
-//!   from the recorded manifest / package manager.
-//! - macOS: installing the `.app` bundle itself is the integration (see
-//!   `install_app_bundle`); aliases/registrations are no-ops.
-//!
-//! All child processes run with `CREATE_NO_WINDOW` on Windows so installs
-//! never flash a console.
+//! Installer platform integration per OS: Windows shortcuts/uninstall
+//! (per-user), Linux XDG desktop, macOS bundle. Windows: CREATE_NO_WINDOW.
 
 use std::path::{Path, PathBuf};
 
@@ -110,9 +98,8 @@ fn remove_files(paths: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-/// Copy an application bundle (`.app` directory tree) into an applications
-/// directory, replacing any previous copy. Used on macOS; plain std::fs so
-/// it also works for staging verification on any platform.
+/// Copy .app bundle into applications dir, replacing prior copy
+/// (macOS; std::fs, any platform).
 pub fn install_app_bundle(source_app: &Path, applications_dir: &Path) -> Result<PathBuf> {
     let name = source_app
         .file_name()
@@ -295,8 +282,7 @@ impl PlatformIntegrator for WindowsIntegrator {
 #[cfg(target_os = "linux")]
 pub struct LinuxIntegrator;
 
-/// Build the `.desktop` entry content (pure helper; unit-tested everywhere
-/// it is compiled — on LinuxCI/production, and via the shared test below).
+/// Build .desktop entry content (pure helper, unit-tested Linux CI).
 pub fn desktop_entry_content(exe: &Path, description: &str) -> String {
     let comment = description.replace(['\n', '\r'], " ");
     format!(

@@ -1,12 +1,5 @@
-//! Smart clipboard detection.
-//!
-//! Decides whether text copied to the clipboard is a single download link that
-//! PDM may offer to add. The decision uses the user's rules (host allowlist and
-//! file-extension allowlist), and ignores anything that is not one plain link.
-//!
-//! Privacy: the text stays in memory. Nothing is stored, uploaded or logged,
-//! and the caller only keeps a short set of comparison keys to avoid offering
-//! the same link twice.
+//! Clipboard detection: decide if text is single allowed download link.
+//! In-memory only; nothing stored/logged.
 
 use std::collections::HashSet;
 
@@ -77,8 +70,8 @@ pub fn classify(text: &str, rules: &ClipboardRules, offered: &HashSet<String>) -
     if trimmed.is_empty() || trimmed.len() > MAX_LENGTH {
         return ClipboardHit::Ignore;
     }
-    // One link only: any whitespace or control character means this is a
-    // copied paragraph or list, which belongs in Batch, not a suggestion.
+    // One link only: whitespace/control means paragraph/list for Batch,
+    // not suggestion.
     if trimmed
         .chars()
         .any(|character| character.is_whitespace() || character.is_control())
@@ -107,9 +100,8 @@ pub fn classify(text: &str, rules: &ClipboardRules, offered: &HashSet<String>) -
     }
 }
 
-/// Stable comparison key: scheme, lowercase host, port and path, plus the
-/// query (it often selects the file). The fragment is dropped because it only
-/// changes the page position.
+/// Comparison key: scheme+lowercase host+port+path+query; fragment
+/// dropped (page position only).
 pub fn normalize(url: &Url) -> String {
     let mut key = String::new();
     key.push_str(url.scheme());

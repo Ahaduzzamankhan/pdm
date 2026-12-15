@@ -18,10 +18,7 @@ interface PressableScaleProps {
 
 const SPRING = { damping: 20, stiffness: 340, mass: 0.6 };
 
-/**
- * Press feedback in one place: a small spring scale instead of a ripple
- * overlay. The spring is short enough for low-end devices.
- */
+/** Press feedback: spring scale instead of ripple; short spring suits low-end devices. */
 export function PressableScale({
   onPress,
   onLongPress,

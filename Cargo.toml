@@ -29,10 +29,8 @@ edition = "2021"
 license = "MIT"
 
 [patch.crates-io]
-# gpui 0.2.2 -> zed-async-tar -> xattr 0.2.3 uses libc::ENOATTR, removed
-# from libc >= 0.2.190 on Linux/Android (ENODATA is the real constant
-# there). Vendored xattr resolves ENOATTR to ENODATA on those targets.
-# Remove when the gpui dep chain upgrades xattr.
+# gpui→zed-async-tar→xattr uses removed libc::ENOATTR; vendored xattr maps
+# to ENODATA (Linux/Android). Remove on upgrade.
 xattr = { path = "vendor/xattr" }
 
 [profile.release]

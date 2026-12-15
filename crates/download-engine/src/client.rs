@@ -1,8 +1,5 @@
-//! HTTP probing and header parsing.
-//!
-//! The probe answers three questions before a byte is written to disk: what is
-//! the real filename, how large is the resource, and can it be fetched in
-//! parallel ranges. Servers are never trusted beyond what they advertise.
+//! HTTP probing/parsing: filename, size, range support before any disk
+//! write; server claims never trusted beyond advertised.
 
 use std::time::Duration;
 
@@ -22,8 +19,8 @@ pub struct HttpClientConfig {
     pub user_agent: String,
     pub connect_timeout: Duration,
     pub read_timeout: Duration,
-    /// Idle sockets kept per host so a retry or the next segment reuses a
-    /// warm connection instead of a new TCP (and TLS) handshake.
+    /// Idle sockets kept per host: retries/next segments reuse warm
+    /// connection, skipping TCP+TLS handshake.
     pub pool_max_idle_per_host: usize,
     pub pool_idle_timeout: Duration,
     /// TCP keep-alive probes catch half-open sockets from NAT or a dropped
@@ -39,9 +36,8 @@ impl Default for HttpClientConfig {
         Self {
             user_agent: "PDM/0.1 (Windows 10.0; Win64; x64)".to_string(),
             connect_timeout: Duration::from_secs(15),
-            // A server may legitimately pause between body chunks (large
-            // ranges, overloaded CDN edge). 30 s cut healthy transfers; a
-            // truly dead socket is still caught by the 30 s TCP keep-alive.
+            // Servers may pause between chunks (large ranges/CDN); 30s read
+            // cut healthy transfers; dead sockets still caught by 30s TCP keep-alive.
             read_timeout: Duration::from_secs(120),
             pool_max_idle_per_host: 64,
             pool_idle_timeout: Duration::from_secs(90),
@@ -216,11 +212,8 @@ pub struct HttpClient {
 impl HttpClient {
     pub fn new(config: &HttpClientConfig) -> Result<Self> {
         let mut builder = Client::builder()
-            // Segmented downloads need one TCP connection per range request.
-            // HTTP/2 would multiplex them onto a single connection, putting
-            // every stream behind the same per-connection server throttle —
-            // exactly the browser's speed. HTTP/1.1 keeps ranges parallel
-            // on separate connections (the IDM model).
+            // Segmented downloads need one TCP per range; HTTP/2 multiplexes
+            // onto throttled single connection. HTTP/1.1 keeps ranges parallel (IDM model).
             .http1_only()
             .user_agent(config.user_agent.clone())
             .connect_timeout(config.connect_timeout)
@@ -281,8 +274,8 @@ impl HttpClient {
         let status = response.status();
         let final_url = response.url().to_string();
         let headers = response.headers().clone();
-        // The response body is intentionally dropped: only headers matter here
-        // and a dropped response aborts the transfer instead of downloading it.
+        // Body intentionally dropped: only headers matter; dropping aborts
+        // transfer instead of downloading it.
         drop(response);
 
         if status == StatusCode::RANGE_NOT_SATISFIABLE {
@@ -332,8 +325,8 @@ impl HttpClient {
             content_length
         };
 
-        // A compressed body has no stable byte offsets: ranges and resume are
-        // unsafe. Fall back to one stream when the server ignored identity.
+        // Compressed body offsets unstable: ranges/resume unsafe. Fall
+        // back to one stream when server ignored identity.
         let identity = headers
             .get(CONTENT_ENCODING)
             .and_then(|value| value.to_str().ok())
@@ -358,9 +351,8 @@ impl HttpClient {
                 .and_then(|v| v.to_str().ok())
                 .map(|v| v.to_string()),
             total_bytes,
-            // A 206 proves range support. `Accept-Ranges: bytes` is trusted for
-            // 200 responses, which is how most static file servers answer a
-            // zero-length range probe.
+            // 206 proves ranges; Accept-Ranges: bytes trusted on 200
+            // (typical static-server zero-range probe answer).
             supports_ranges: identity && (partial || accept_ranges),
             etag: headers
                 .get(ETAG)

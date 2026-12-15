@@ -1,11 +1,5 @@
-//! Browser native-messaging host.
-//!
-//! The browser extension talks to `pdm --native-host` over stdio using
-//! Chrome's length-prefixed JSON framing. The host itself only writes a
-//! capture request into `<data-dir>/inbox/` (atomically) and makes sure
-//! the GUI is running; the background service watches the inbox and turns
-//! each request into a real download. Nothing else about the download
-//! path changes.
+//! Browser native-messaging host: extension talks over stdio
+//! (length-prefixed JSON); host writes captures to inbox, ensures GUI running.
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -17,21 +11,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::services::paths::AppPaths;
 
-/// Chrome extension ID derived from the public key pinned in
-/// `extension/manifest.json` (`key` field). The native host allowlist and
-/// the extension must agree or Chrome refuses the connection.
+/// Chrome extension ID from pinned `key` in `extension/manifest.json`;
+/// host allowlist and extension must agree.
 pub const EXTENSION_ID: &str = "gknaoeiegfefelnoiojnmmjejlafmiam";
 /// Firefox add-on ID (`browser_specific_settings.gecko.id`).
 pub const FIREFOX_EXTENSION_ID: &str = "download@pdm.app";
 pub const HOST_NAME: &str = "app.pdm.desktop";
-/// Internal marker header stored on downloads that came from the browser
-/// extension. It is stripped before any request leaves the machine; its
-/// presence in the stored row identifies captured downloads (used for the
-/// browser-restart fallback when a captured download fails).
+/// Internal marker on extension-captured downloads: stripped before
+/// requests leave; identifies captures for browser-restart fallback.
 pub const CAPTURE_SOURCE_HEADER: &str = "X-PDM-Source";
 
-/// The browser extension, embedded so the app can extract it without a
-/// separate download. Keep in sync with `extension/` at the repo root.
+/// Embedded browser extension, extracted by app; keep in sync with
+/// repo-root `extension/`.
 const EMBEDDED_EXTENSION: &[(&str, &[u8])] = &[
     (
         "manifest.json",
@@ -94,10 +85,8 @@ pub fn write_pid_file() {
     }
 }
 
-/// Command builder that never flashes a console window: the app and host
-/// are GUI-subsystem processes, so console children (reg, tasklist) would
-/// otherwise pop a black cmd window on screen. Windows-only: every caller
-/// is in a `#[cfg(windows)]` block.
+/// Console-free command builder: GUI-subsystem app/host must not flash
+/// cmd windows for reg/tasklist children. Windows-only.
 #[cfg(windows)]
 pub(crate) fn quiet_command(program: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
@@ -148,9 +137,8 @@ pub fn gui_running() -> bool {
     }
 }
 
-/// Path of the dedicated native-host binary sitting next to this exe.
-/// Browsers launch it directly with no arguments, so it cannot be the
-/// GUI binary (which would need a `--native-host` flag Chrome never sends).
+/// Dedicated native-host binary beside this exe; browsers launch it
+/// argument-free, unlike GUI binary.
 pub(crate) fn host_exe_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let name = if cfg!(windows) {
@@ -182,9 +170,8 @@ pub fn extension_dir() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("browser-extension"))
 }
 
-/// Write the embedded extension files to the data directory, overwriting
-/// any previous copy so upgraded builds ship upgraded extension code.
-/// Returns the folder to load unpacked in the browser.
+/// Write embedded extension to data dir (overwrite upgrades); returns
+/// unpacked-load folder.
 pub fn ensure_embedded_extension() -> Result<PathBuf, String> {
     let dir = extension_dir()
         .ok_or_else(|| "could not determine the application data directory".to_string())?;
@@ -207,9 +194,8 @@ fn recorded_failure_keys() -> &'static Mutex<HashSet<String>> {
     KEYS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// Remember a captured download that PDM could not deliver, so the browser
-/// extension can restart it as a plain browser download (legacy fallback).
-/// Deduplicated per key for the life of this process.
+/// Record undeliverable captures so extension restarts them as browser
+/// downloads (legacy fallback), deduplicated per process.
 pub fn record_capture_failure(key: &str, url: &str, filename: Option<&str>) {
     if url.trim().is_empty() {
         return;
@@ -242,8 +228,8 @@ pub fn take_capture_failures() -> Vec<serde_json::Value> {
     let Some(path) = failures_path() else {
         return Vec::new();
     };
-    // Take the file by renaming it aside first: truncating in place could
-    // lose a failure appended between the read and the truncate.
+    // Rename file aside first; in-place truncate could lose failures
+    // appended mid-read.
     let taken = path.with_extension("taken.jsonl");
     let _ = std::fs::remove_file(&taken);
     if std::fs::rename(&path, &taken).is_err() {
@@ -265,17 +251,14 @@ pub fn take_capture_failures() -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Canonical native-host manifest written by PDM. Windows registry values
-/// point at this file; on Linux and macOS each browser directory gets a
-/// copy, because those browsers only read a manifest inside their own
-/// native-messaging folder.
+/// Canonical manifest PDM writes: Windows registry points here;
+/// Linux/macOS browsers need per-browser copies.
 pub(crate) fn manifest_path() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("native-host").join(format!("{HOST_NAME}.json")))
 }
 
-/// Whether a manifest file allows our pinned extension ID. A stale
-/// manifest with a wrong origin (written by an older buggy build) must
-/// count as not registered so startup rewrites it.
+/// True when manifest allows pinned extension ID; stale wrong-origin
+/// manifests count unregistered for rewrite.
 fn manifest_allows_extension(path: &Path) -> bool {
     std::fs::read_to_string(path)
         .map(|text| text.contains(EXTENSION_ID))
@@ -295,8 +278,8 @@ pub fn native_host_registered() -> bool {
         if !manifest.exists() {
             return false;
         }
-        // The manifest file alone is not enough: the registry key Chrome
-        // actually reads must point at it (it can be deleted independently).
+        // Manifest alone insufficient: Chrome's registry key must point
+        // at it (deletable independently).
         let output = quiet_command("reg")
             .args([
                 "query",
@@ -349,8 +332,8 @@ fn enqueue_capture(request: &CaptureRequest) {
     }
 }
 
-/// Serve native-messaging requests on stdio until EOF. Returns a process
-/// exit code. Stdout is reserved for the protocol — never print elsewhere.
+/// Serve native-messaging requests on stdio until EOF; stdout
+/// protocol-only; never print elsewhere.
 pub fn run_native_host() -> i32 {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
@@ -409,9 +392,8 @@ fn native_host_manifest(exe: &std::path::Path) -> String {
     .to_string()
 }
 
-/// Write the native-messaging manifest(s) and register them with the
-/// installed browsers. Returns a human-readable summary of what was
-/// written (shown as a toast in Settings).
+/// Write manifest(s), register with installed browsers; returns
+/// human-readable summary for Settings toast.
 pub fn install_native_host() -> Result<String, String> {
     let exe = host_exe_path()
         .filter(|path| path.exists())
@@ -479,8 +461,8 @@ pub fn install_native_host() -> Result<String, String> {
         notes.push(format!("Manifest: {}", manifest_path.display()));
     }
 
-    // Keep a canonical copy on Linux and macOS too, so the integration state
-    // can be inspected and compared after an update.
+    // Keep canonical copy on Linux/macOS too, for post-update state
+    // inspection/comparison.
     #[cfg(not(windows))]
     if let Some(path) = manifest_path() {
         if let Some(parent) = path.parent() {

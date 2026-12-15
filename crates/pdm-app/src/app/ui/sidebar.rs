@@ -616,8 +616,7 @@ impl PdmApp {
                             .child("Added"),
                     )
                 })
-                // Reserve the row action buttons' width so the captions line
-                // up with the rows below (the rows end with these buttons).
+                // Reserve row action-button width so captions align with rows below.
                 .child(div().w(px(72.0)).flex_shrink_0()),
         )
         .into_any_element()

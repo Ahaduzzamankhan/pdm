@@ -1,29 +1,5 @@
-//! A pure-Rust library to manage extended attributes.
-//!
-//! It provides support for manipulating extended attributes
-//! (`xattrs`) on modern Unix filesystems. See the `attr(5)`
-//! manpage for more details.
-//!
-//! An extension trait [`FileExt`](::FileExt) is provided to directly work with
-//! standard `File` objects and file descriptors.
-//!
-//! NOTE: In case of a symlink as path argument, all methods
-//! in this library work on the symlink itself **without**
-//! de-referencing it.
-//!
-//! ```rust
-//! let mut xattrs = xattr::list("/").unwrap().peekable();
-//!
-//! if xattrs.peek().is_none() {
-//!     println!("no xattr set on root");
-//!     return;
-//! }
-//!
-//! println!("Extended attributes:");
-//! for attr in xattrs {
-//!     println!(" - {:?}", attr);
-//! }
-//! ```
+//! Extended attributes (xattrs) on Unix filesystems; FileExt trait works
+//! directly on File objects/descriptors, symlinks not dereferenced.
 
 extern crate libc;
 
@@ -67,10 +43,7 @@ where
     sys::remove_path(path.as_ref(), name.as_ref())
 }
 
-/// List extended attributes attached to the specified file.
-///
-/// Note: this may not list *all* attributes. Speficially, it definitely won't list any trusted
-/// attributes unless you are root and it may not list system attributes.
+/// List xattrs for file; trusted/system attrs may be omitted without root.
 pub fn list<P>(path: P) -> io::Result<XAttrs>
 where
     P: AsRef<Path>,
@@ -104,10 +77,7 @@ pub trait FileExt: AsRawFd {
         sys::remove_fd(self.as_raw_fd(), name.as_ref())
     }
 
-    /// List extended attributes attached to the specified file.
-    ///
-    /// Note: this may not list *all* attributes. Speficially, it definitely won't list any trusted
-    /// attributes unless you are root and it may not list system attributes.
+    /// List xattrs for file; trusted/system attrs may be omitted without root.
     fn list_xattr(&self) -> io::Result<XAttrs> {
         sys::list_fd(self.as_raw_fd())
     }

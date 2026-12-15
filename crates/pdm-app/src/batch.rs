@@ -1,18 +1,5 @@
-//! Batch URL intake.
-//!
-//! Turns pasted text, `.txt` lists and `.csv` files into candidate download
-//! URLs, flagging invalid entries and duplicates. Pure logic: no network, no
-//! UI, no database. The view uses it to build the preview list and the
-//! service uses the same rules when it starts the batch.
-//!
-//! Supported input, one entry per line:
-//!   * a bare URL;
-//!   * a line with extra text, where the first URL-looking token is used;
-//!   * CSV rows (comma, semicolon or tab separated), where the first field
-//!     that contains a URL is used. A header row with a `url`/`link` column
-//!     is skipped.
-//!
-//! Blank lines and lines starting with `#` are comments.
+//! Batch intake: pasted/.txt/.csv → candidate URLs, flagging invalid/dupes;
+//! pure logic, view+service share rules.
 
 use std::collections::HashSet;
 

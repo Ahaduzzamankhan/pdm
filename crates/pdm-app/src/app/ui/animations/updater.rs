@@ -1,10 +1,5 @@
-//! Update-checker animation decisions.
-//!
-//! The checker itself stays fully asynchronous (service commands only);
-//! these helpers map each [`UpdateUiState`] to its motion treatment so the
-//! states are visually distinct: spinner while checking/verifying,
-//! indeterminate bar while installing, smoothed determinate progress while
-//! downloading (the smoothing value lives in `AppAnimations::update`).
+//! Update-checker motion mapping: spinner checking/verifying,
+//! indeterminate installing, smoothed determinate downloading.
 
 use crate::app::UpdateUiState;
 

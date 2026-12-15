@@ -1,7 +1,5 @@
-//! PDM desktop application: a native GPUI shell over `download-engine`.
-//!
-//! The engine and application services run on a background Tokio runtime
-//! (see `services`); this crate owns only the window and the view state.
+//! PDM desktop app: native GPUI shell over download-engine; engine/services
+//! run on background Tokio, this crate owns window + view state.
 
 pub mod app;
 pub mod batch;
@@ -55,8 +53,8 @@ impl AssetSource for AppAssets {
     }
 }
 
-/// Record panics (especially startup ones, which are invisible in release
-/// builds with no console) to `panic.log` next to the rotating app log.
+/// Record panics (esp. startup, invisible in release) to panic.log
+/// beside rotating log.
 fn install_panic_hook(log_dir: PathBuf) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -82,11 +80,8 @@ fn install_panic_hook(log_dir: PathBuf) {
     }));
 }
 
-/// Run the application. Blocks until every window closes.
-/// Read saved settings synchronously so the first frame can be painted in
-/// the right theme and at the restored window geometry (no light flash or
-/// repositioning while settings load async). Best-effort: any failure
-/// falls back to defaults.
+/// Run app until windows close. Read settings synchronously for correct
+/// first-frame theme/geometry; failures fall back to defaults.
 fn saved_startup_settings() -> Option<crate::models::AppSettings> {
     let paths = services::paths::AppPaths::resolve().ok()?;
     if !paths.database.exists() {
@@ -113,9 +108,8 @@ pub fn run() {
     if std::env::args().any(|arg| arg == "--native-host") {
         std::process::exit(services::native_host::run_native_host());
     }
-    // Single instance: a second launch would race the downloads DB and
-    // open a duplicate window. Restore the existing window instead, so a
-    // hidden or buried window is always recoverable from the app icon.
+    // Single instance: second launch would race DB and duplicate window;
+    // restore existing window instead (recoverable from app icon).
     if services::native_host::gui_running() {
         #[cfg(windows)]
         {
@@ -123,8 +117,8 @@ pub fn run() {
                 tracing::info!("restored the window of the running PDM instance");
                 return;
             }
-            // The recorded process has no window (a stale or broken run).
-            // Start a fresh instance rather than leaving the user with no UI.
+            // Recorded process has no window (stale/broken run): start
+            // fresh instance rather than leaving no UI.
             tracing::warn!("running PDM instance has no window; starting a new one");
         }
         #[cfg(not(windows))]
@@ -162,13 +156,11 @@ pub fn run() {
             bind_keys(cx);
             let saved_settings = saved_startup_settings();
             let saved_theme = saved_settings.as_ref().map(|s| s.theme.clone());
-            // `init` starts the light theme; the view constructor applies
-            // the saved preference (read synchronously below) before the
-            // first frame so there is no light flash on dark installs.
+            // Init starts light theme; constructor applies saved preference
+            // before first frame, avoiding light flash on dark installs.
 
-            // Custom-drawn title bar (see `render_titlebar` in the view):
-            // native decorations are hidden; dragging is handled only on
-            // non-button areas so every control stays clickable.
+            // Custom-drawn title bar: native decorations hidden; dragging
+            // only on non-button areas, controls stay clickable.
             let mut options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("PDM".into()),
@@ -186,9 +178,8 @@ pub fn run() {
                     _ => None,
                 }
             });
-            // Clamp into the primary display: saved bounds may come from a
-            // larger or disconnected monitor, which would leave the window
-            // (and its caption buttons) partially off-screen.
+            // Clamp to primary display: saved bounds may come from
+            // larger/disconnected monitor, stranding window/captions off-screen.
             let saved_bounds = saved_bounds.map(|bounds| {
                 let Some(display) = cx.primary_display() else {
                     return bounds;

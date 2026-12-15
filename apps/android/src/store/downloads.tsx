@@ -21,11 +21,7 @@ interface DownloadsContextValue {
 
 const DownloadsContext = createContext<DownloadsContextValue | null>(null);
 
-/**
- * Cache of the Rust engine's task list. It never starts, pauses or resumes a
- * transfer by itself: every action is a bridge call, and the resulting state
- * comes back as an engine event.
- */
+/** Cache of engine task list; never acts alone—actions are bridge calls, state returns as engine events. */
 export function DownloadsProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [info, setInfo] = useState<EngineInfo | null>(null);

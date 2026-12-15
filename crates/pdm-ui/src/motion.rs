@@ -1,18 +1,5 @@
-//! Motion tokens: the durations, easing curves and pulse shape every PDM
-//! animation uses.
-//!
-//! Durations are deliberately short. Motion only smooths a surface that has
-//! already rendered; it must never delay a click, a download or a repaint of
-//! live progress. Callers pass the user's reduced-motion preference to
-//! [`duration`], which collapses a transition to a single frame.
-//!
-//! Two animation mechanisms exist, by design:
-//! - GPUI [`Animation`](gpui::Animation) via `with_animation` for one-shot
-//!   entrances and looping indicators. GPUI only requests frames while the
-//!   animation runs, so idle views cost nothing.
-//! - [`AnimatedValue`] for state-driven interpolation (download progress,
-//!   speeds, scroll offsets) where the target changes continuously and the
-//!   displayed value must chase real engine data without ever inventing any.
+//! Motion tokens: short durations/easing/pulse; reduced-motion collapses
+//! via duration(). GPUI Animation + AnimatedValue mechanisms.
 
 use std::time::Duration;
 
@@ -93,13 +80,8 @@ pub fn duration(ms: u64, reduced: bool) -> Duration {
     Duration::from_millis(if reduced { 1 } else { ms })
 }
 
-/// Exponentially damped scalar used for progress/speed/scroll smoothing.
-///
-/// The value always chases a real target set by the caller (engine data,
-/// wheel input); it never extrapolates or invents data. Movement is
-/// monotonic — the value never overshoots the target — and it snaps to the
-/// target once close enough, after which [`tick`](Self::tick) reports
-/// "settled" so callers can stop requesting repaints entirely.
+/// Damped scalar chasing real caller target; monotonic, never
+/// overshoots/invents, snaps settled so repaints stop.
 #[derive(Debug, Clone)]
 pub struct AnimatedValue {
     current: f32,
@@ -108,8 +90,7 @@ pub struct AnimatedValue {
 }
 
 impl AnimatedValue {
-    /// A settled value at `value` with the default 90 ms time constant
-    /// (reaches ~95% of a step change in ~270 ms).
+    /// Settled at value, default 90ms constant (~95% step in ~270ms).
     pub fn new(value: f32) -> Self {
         Self {
             current: value,

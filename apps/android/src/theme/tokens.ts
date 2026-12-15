@@ -1,9 +1,6 @@
 import type { TextStyle } from 'react-native';
 
-/**
- * PDM mobile tokens — the same obsidian/daylight family as the desktop app.
- * Flat by design: hairline separators, small radii, no gradients, no glow.
- */
+/** PDM mobile tokens: same obsidian/daylight family as desktop; flat hairlines, small radii, no gradients/glow. */
 
 export interface Palette {
   bg: string;

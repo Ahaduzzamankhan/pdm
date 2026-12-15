@@ -1,17 +1,5 @@
-//! pdm-cli — full command-line control of PDM (Public Download Manager).
-//!
-//! How it talks to the running app (same trust boundary as the browser
-//! extension: the per-user data dir):
-//! - `add` drops capture JSON into `<data-dir>/inbox/` (imported by PDM
-//!   within ~2s; queued if PDM is closed).
-//! - `pause`/`resume`/`cancel`/`remove`/`open`/`reveal`/`settings set`/
-//!   `quit` write `<data-dir>/commands/<uuid>.json`; the app's service
-//!   thread executes them through the normal command handlers and writes
-//!   `<data-dir>/results/<uuid>.result.json`.
-//! - `list`/`status`/`history`/`settings` (view) read `pdm.db` read-only.
-//!
-//! Output is colorized on TTY (disable with `--no-color` or `NO_COLOR=1`);
-//! `--json` switches list/status/history/settings to machine-readable JSON.
+//! pdm-cli: full PDM control via data-dir inbox/commands/results +
+//! read-only DB. TTY color (--no-color/NO_COLOR), --json output.
 
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
@@ -316,8 +304,8 @@ fn pad(text: &str, width: usize) -> String {
     }
 }
 
-/// (filled cells, empty cells, percent label) for the row's bar.
-/// Kept as plain parts so column padding never counts ANSI escapes.
+/// Bar parts (filled, empty, percent) as plain strings; padding
+/// ignores ANSI escapes.
 fn progress_parts(row: &Row) -> (usize, usize, String) {
     let frac = match row.total_bytes {
         Some(total) if total > 0 => (row.downloaded_bytes as f64 / total as f64).clamp(0.0, 1.0),

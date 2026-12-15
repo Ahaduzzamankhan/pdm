@@ -11,10 +11,7 @@ import type {
   ProbeResult,
 } from '../types/engine';
 
-/**
- * The bridge. It only converts JSON and promises; every decision about bytes,
- * connections, retries and resume belongs to the Rust engine.
- */
+/** JSON/promise bridge only; all byte/connection/retry/resume decisions belong to Rust engine. */
 
 type NativePdmEngine = {
   initialize(): Promise<string>;

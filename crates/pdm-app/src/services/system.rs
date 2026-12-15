@@ -1,13 +1,12 @@
-//! OS integration: open a file with its default app, reveal it in the file
-//! manager. Spawned child processes are never waited on.
+//! OS integration: open files in default app, reveal in file manager.
+//! Spawned children never waited on.
 
 use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
 
-/// Shell commands resolve a relative path against the process working
-/// directory, which is not the folder the user expects. Always hand the
-/// shell an absolute path.
+/// Shell resolves relative paths against process cwd, not user's folder;
+/// always hand shell absolute paths.
 fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
@@ -21,9 +20,8 @@ pub fn reveal(path: &Path) -> Result<(), AppError> {
     let path = path.as_path();
     #[cfg(windows)]
     {
-        // Pass the switch and the path as separate arguments. Embedding
-        // quotes in one argument makes Explorer ignore /select on some
-        // systems and open its default folder (often Desktop) instead.
+        // Pass switch and path as separate args; embedded quotes make
+        // Explorer ignore /select on some systems (opens Desktop).
         std::process::Command::new("explorer.exe")
             .arg("/select,")
             .arg(path)
@@ -84,8 +82,8 @@ pub fn open_path(path: &Path) -> Result<(), AppError> {
     }
 }
 
-/// Open a URL in the user's default browser. Returns once the launcher
-/// process is spawned; the browser itself is not waited on.
+/// Open URL in default browser; returns once launcher spawned, browser
+/// not waited on.
 pub fn open_url(url: &str) -> Result<(), AppError> {
     #[cfg(windows)]
     {

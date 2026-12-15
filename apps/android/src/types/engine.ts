@@ -1,9 +1,4 @@
-/**
- * Typed contract between the React Native UI and the shared Rust engine.
- * Shapes mirror the UniFFI records in `crates/pdm-android-bridge`; the JSON
- * parser in `services/engine.ts` validates every field, so a mismatch shows as
- * a clear error instead of an undefined crash.
- */
+/** RN↔Rust typed contract mirroring UniFFI records; parser validates fields, mismatches error clearly. */
 
 export type DownloadStatus =
   | 'queued'

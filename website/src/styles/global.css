@@ -1,6 +1,5 @@
-/* PDM landing page — mirrors the app's obsidian/daylight design tokens
-   (see pdm-ui Theme): flat colors, hairline borders, sans UI text with
-   Space Mono for technical/numeric values, 6px-radius buttons. */
+/* PDM landing: obsidian/daylight tokens (pdm-ui Theme), flat/hairline,
+   Space Mono numerics, 6px buttons. */
 :root, [data-theme="dark"] {
   --bg: #121317;
   --surface: #16181E;
@@ -497,10 +496,8 @@ h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -.01em; }
   .compat-cell:first-child { border-top: none; }
 }
 
-/* ---------- feature showcase: scroll-driven pinned cards ----------
-   Default (no JS / reduced motion): plain stacked list, all visible.
-   .on (JS, motion OK): tall track + sticky stage; scroll progress drives
-   opacity/translate/scale crossfades so one card is primary at a time. */
+/* Feature showcase: pinned scroll cards; default stacked visible,
+   .on crossfades one primary card. */
 .feat-showcase { --seg: 85vh; }
 .feat-track { height: auto; }
 .feat-stage { display: flex; flex-direction: column; gap: 12px; }
@@ -713,11 +710,8 @@ body:has(.cta-band) footer { margin-top: 0; }
   h1 { font-size: 34px; }
   .ph-banner { right: 12px; bottom: 12px; width: calc(100vw - 24px); }
 }
-/* =====================================================================
-   Zed-style theme layer
-   Warm paper background, near-black text, hairline borders, no drop
-   shadows, mono labels, large tight headlines, calm hover states.
-   ===================================================================== */
+/* Zed-style theme: warm paper, near-black text, hairlines, no shadows,
+   mono labels, tight headlines. */
 :root {
   --font-sans: "Inter Tight", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;

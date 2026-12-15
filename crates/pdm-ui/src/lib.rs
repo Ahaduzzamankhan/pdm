@@ -1,5 +1,5 @@
-//! Hand-written widgets for PDM on upstream gpui: theme tokens, button,
-//! text input, and Lucide icons. No premade component kit.
+//! Hand-written PDM widgets on gpui: theme, button, input, Lucide icons;
+//! no premade kit.
 
 pub mod assets;
 pub mod button;

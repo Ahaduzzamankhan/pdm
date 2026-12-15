@@ -1,9 +1,5 @@
-//! Circular loading spinner built on the custom `spinner-arc` SVG asset.
-//!
-//! Rotation uses GPUI's `with_animation` + `Transformation::rotate`, which
-//! only requests frames while the spinner is mounted. When `animate` is
-//! false (reduced motion or hidden), a static arc is rendered and no
-//! frames are requested at all.
+//! Circular spinner on spinner-arc SVG via GPUI rotation; animate=false
+//! renders static arc, zero frames.
 
 use std::time::Duration;
 
@@ -31,9 +27,8 @@ impl Spinner {
         }
     }
 
-    /// Element id scoping the rotation animation state. Multiple spinners
-    /// may share the default id (they rotate in sync); give distinct ids
-    /// when independent phases matter.
+    /// Animation element id; multiple spinners may share (in sync),
+    /// distinct for independent phases.
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.id = id.into();
         self

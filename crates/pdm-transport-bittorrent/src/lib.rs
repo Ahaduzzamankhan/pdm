@@ -1,15 +1,5 @@
-//! BitTorrent adapter.
-//!
-//! A magnet link or torrent URL is handed to a real BitTorrent session
-//! ([`librqbit`]) with DHT, trackers and peer connections. The selected file
-//! is streamed in order, so the engine's part file, progress, pause and cancel
-//! work exactly as they do for the other protocols.
-//!
-//! A torrent stream always starts at byte 0, so a reconnect asks the session
-//! for a fresh stream and skips the bytes already on disk. Pieces from the
-//! previous attempt stay in the per-source staging folder, so the skip reads
-//! local data instead of the swarm. Resume is therefore owned by the
-//! BitTorrent engine, which verifies piece hashes.
+//! BitTorrent adapter: magnet/torrent to librqbit session, file streamed
+//! in order. Reconnects reopen at 0, skip on-disk bytes from staging.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -63,8 +53,7 @@ impl BitTorrentAdapter {
             overwrite: true,
             ..Default::default()
         };
-        // A local `.torrent` file is read here; a magnet link or a torrent
-        // URL is handed to the session as is.
+        // Local .torrent read here; magnet/torrent URL handed to session as-is.
         let torrent = match local_torrent_path(&source)? {
             Some(path) => {
                 let bytes = tokio::fs::read(&path)
@@ -83,9 +72,8 @@ impl BitTorrentAdapter {
             .ok_or_else(|| ProtocolError::Protocol("torrent was not added".to_string()))?;
         match tokio::time::timeout(METADATA_TIMEOUT, handle.wait_until_initialized()).await {
             Ok(Ok(())) => Ok((session, handle)),
-            // A failed metadata fetch is usually a lost tracker or a dead
-            // peer, both of which a retry can recover. Report it as a network
-            // error so the engine reconnects instead of failing the task.
+            // Failed metadata fetch usually lost tracker/dead peer; retry
+            // can recover, so report network error for engine reconnect.
             Ok(Err(err)) => Err(ProtocolError::Network(format!(
                 "torrent metadata failed: {err}"
             ))),
@@ -147,8 +135,8 @@ impl ProtocolAdapter for BitTorrentAdapter {
         if cancel.is_cancelled() {
             return Err(ProtocolError::Canceled);
         }
-        // The folder is stable for a source, so a reconnect reuses the pieces
-        // already downloaded instead of starting the swarm from zero.
+        // Folder stable per source: reconnect reuses downloaded pieces
+        // instead of swarm restart.
         let folder = source_staging_folder(target.url.as_ref());
         let (session, handle) = self.add(target.url.as_ref(), &folder).await?;
         let stream = handle
@@ -274,8 +262,8 @@ impl Drop for TorrentDataStream {
     fn drop(&mut self) {
         if let Some(session) = self.cleanup.session.take() {
             let folder = self.cleanup.folder.clone();
-            // Keep the piece folder when the transfer stopped early: the next
-            // attempt resumes from it. Remove it only after every byte moved.
+            // Keep piece folder after early stop for resume; remove only
+            // after every byte moved.
             let complete = self.remaining == Some(0);
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn(async move {
@@ -308,8 +296,8 @@ fn normalize_source(url: &str) -> Result<String, ProtocolError> {
     Err(ProtocolError::Unsupported)
 }
 
-/// A `file:` URL that points at a local `.torrent` file, if that is what
-/// this source is. Everything else is left to the BitTorrent session.
+/// Local .torrent file path when source is file: URL; everything else
+/// left to BitTorrent session.
 fn local_torrent_path(source: &str) -> Result<Option<std::path::PathBuf>, ProtocolError> {
     let parsed = Url::parse(source)
         .map_err(|_| ProtocolError::Protocol("torrent source is not a URL".to_string()))?;
@@ -335,8 +323,8 @@ fn staging_folder(kind: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("pdm-bt-{kind}-{}-{stamp}", std::process::id()))
 }
 
-/// Stable staging folder for one torrent source. A reconnect reuses the
-/// pieces already on disk instead of re-downloading them from the swarm.
+/// Stable staging folder per torrent source; reconnect reuses on-disk
+/// pieces, not swarm re-download.
 fn source_staging_folder(source: &str) -> std::path::PathBuf {
     // FNV-1a: small, no dependency, stable across runs.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -347,8 +335,8 @@ fn source_staging_folder(source: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("pdm-bt-data-{hash:016x}"))
 }
 
-/// A torrent can only be resumed from the start of the file; the stream is
-/// opened at 0 and the bytes already on disk are skipped.
+/// Torrents resume only from file start: stream opened at 0, on-disk
+/// bytes skipped.
 fn resume_offset(range: Option<ByteRange>) -> Result<u64, ProtocolError> {
     match range {
         Some(range) if range.end != u64::MAX => Err(ProtocolError::RangeUnsupported),

@@ -1,8 +1,5 @@
-//! Small interaction-motion helpers: color interpolation for state-driven
-//! surfaces (checkboxes, nav indicators) whose colors change instantly in
-//! GPUI's style system. Lerping the color over the FAST token duration
-//! turns those flips into short, reversible transitions without any
-//! per-frame state in the view.
+//! Interaction motion: lerp state-driven colors (checkbox/nav) over FAST
+//! duration; short reversible transitions, no per-frame view state.
 
 use gpui::*;
 use pdm_ui::motion;

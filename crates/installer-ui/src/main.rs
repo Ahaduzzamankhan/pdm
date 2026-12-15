@@ -1,15 +1,6 @@
-//! PDM GPUI installer wizard.
-//!
-//! Visual identity mirrors the PDM application: same palette tokens
-//! (dark `#262426` / light `#e3dbc5`, steel-blue primary, Space Mono for
-//! technical text), gpui-kit buttons/inputs, 6 px radii. It drives
-//! `installer-runtime` on a background thread with progress + cancel.
-//!
-//! Any CLI arguments (`install`/`uninstall`/`verify`, `--silent`) are
-//! forwarded to `installer_runtime::run_cli` so this binary also works as
-//! the silent installer. With no arguments it opens the wizard. The
-//! payload (manifest + files) is expected next to this executable:
-//! `installer-manifest.json` or `pdm-installer-manifest-*.json`.
+//! GPUI installer wizard mirroring PDM palette/tokens; drives
+//! installer-runtime background. CLI args forward to silent mode;
+//! payload beside exe.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -32,9 +23,8 @@ mod payload {
     include!(concat!(env!("OUT_DIR"), "/payload.rs"));
 }
 
-/// Decompress the embedded payload blob (empty in dev builds without
-/// `PDM_PAYLOAD_DIR`). Format per entry: name_len u32, name, orig_len u64,
-/// comp_len u64, zlib bytes — written by `build.rs`.
+/// Decompress embedded payload (empty dev builds); per-entry
+/// name_len/name/lens/zlib format from build.rs.
 fn embedded_payload_entries() -> Vec<(String, Vec<u8>)> {
     let blob = payload::PAYLOAD_BLOB;
     let mut out = Vec::new();

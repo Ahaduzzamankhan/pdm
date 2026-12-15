@@ -1,29 +1,21 @@
-//! Native notification-area (system tray) controller.
-//!
-//! The controller owns one hidden Win32 message window on a dedicated
-//! thread. It does not depend on the GPUI view: it only needs the main
-//! window handle and a channel for commands that must reach the engine
-//! (pause all, resume all, exit). The UI thread never blocks on tray work.
-//!
-//! A single icon is created per process. Re-opening or restoring the main
-//! window reuses it, so duplicate icons cannot appear.
+//! Native tray controller on dedicated thread; needs main-window
+//! handle + command channel. One icon per process, reused on restore.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use crate::services::Command;
 
-/// Set by the tray "Exit" action and by a real close request when the
-/// close-to-tray preference is off. The view polls this and starts the
-/// orderly shutdown path (engine flush, then quit).
+/// Set by tray Exit or real close with close-to-tray off; view polls
+/// it and starts orderly shutdown.
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-/// Mirrors the "minimize to system tray on close" preference so the native
-/// close callback can read it without borrowing the view.
+/// Mirrors minimize-to-tray preference so native close callback reads
+/// it without borrowing view.
 static CLOSE_HIDES: AtomicBool = AtomicBool::new(true);
 
-/// True only after the tray icon was successfully created. Close-to-tray
-/// hiding must never engage without a tray (the window would be lost).
+/// True only after tray icon creation succeeded; close-to-tray must
+/// never engage without tray.
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 pub fn exit_requested() -> bool {
@@ -46,9 +38,8 @@ pub fn set_close_hides(value: bool) {
     CLOSE_HIDES.store(value, Ordering::SeqCst);
 }
 
-/// Handle a close request from any path (title-bar button, Alt+F4,
-/// taskbar). Hides when the preference says so; otherwise asks the view
-/// to exit in an orderly way.
+/// Handle close from any path (title bar, Alt+F4, taskbar): hide if
+/// preferred, else orderly exit request.
 pub fn handle_close_request() {
     if close_hides_to_tray() && INITIALIZED.load(Ordering::SeqCst) {
         hide_main();
@@ -200,9 +191,8 @@ mod win {
         }
     }
 
-    /// Bring the window of an already-running PDM process to the front.
-    /// A second launch uses this instead of exiting silently, so a hidden or
-    /// buried window can always be recovered.
+    /// Bring already-running PDM window front; second launch uses this
+    /// instead of silent exit, recovering hidden/buried windows.
     pub fn activate_existing() -> bool {
         let title: Vec<u16> = "PDM\0".encode_utf16().collect();
         unsafe {
@@ -215,10 +205,9 @@ mod win {
             } else {
                 ShowWindow(hwnd, SW_SHOW);
             }
-            // Windows can refuse SetForegroundWindow for a process that the
-            // user did not click. The topmost round-trip still lifts the
-            // window above the current foreground app, then returns it to a
-            // normal z-order at the top.
+            // Windows may refuse SetForegroundWindow for unclicked
+            // processes; topmost round-trip lifts window, then restores
+            // normal z-order.
             SetWindowPos(
                 hwnd,
                 HWND_TOPMOST,
@@ -574,8 +563,8 @@ pub fn show_main() {
     win::show_main();
 }
 
-/// Restore the main window of the process that already owns the single
-/// instance. Returns false when no PDM window exists (a stale process).
+/// Restore main window of existing single-instance process; false when
+/// no PDM window exists (stale process).
 pub fn activate_existing() -> bool {
     win::activate_existing()
 }
@@ -614,8 +603,8 @@ pub mod autostart {
         value.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// Register or remove PDM in the per-user Run key. Uses only the
-    /// current user's registry hive, so no elevation is needed.
+    /// Register/remove PDM in per-user Run key (current-user hive only,
+    /// no elevation).
     #[allow(dead_code)]
     pub fn set_start_with_windows(enabled: bool) -> Result<(), String> {
         let sub_key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");

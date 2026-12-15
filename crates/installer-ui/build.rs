@@ -1,10 +1,5 @@
-//! Embedded-payload generation for the custom PDM setup.
-//!
-//! When `PDM_PAYLOAD_DIR` is set (release workflow), every file under it is
-//! zlib-compressed into a single blob referenced by `payload::PAYLOAD_BLOB`,
-//! turning the wizard binary into a self-contained setup executable. Dev
-//! builds leave the env unset and embed nothing (the wizard then looks for
-//! a manifest next to the executable instead).
+//! Embed payload for setup wizard: PDM_PAYLOAD_DIR files zlib-blobbed when
+//! set; dev embeds nothing, wizard finds manifest beside exe.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

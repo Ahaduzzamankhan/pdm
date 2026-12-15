@@ -1,15 +1,5 @@
-//! Central animation state for the app view: smooth-scroll controllers,
-//! download display smoothing, updater progress smoothing, and the single
-//! shared frame loop that drives scroll easing.
-//!
-//! Performance contract:
-//! - The scroll frame loop runs only while a controller is animating and
-//!   stops itself when every controller settles (idle CPU stays ~zero).
-//! - Download/update smoothing ticks on the existing 120 ms poll loop and
-//!   reports "settled" so the view stops repainting for motion.
-//! - Reduced motion (Settings → Appearance, mirrored in
-//!   `AppSettings::reduce_motion`) snaps every value instantly; scroll
-//!   smoothing additionally requires `AppSettings::scroll_smoothing`.
+//! App animation state: scroll controllers, download/updater smoothing,
+//! shared frame loop. Idle loop stops; reduced motion snaps instantly.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -107,21 +97,8 @@ impl PdmApp {
         self.anims.update.value().clamp(0.0, 1.0)
     }
 
-    /// Wheel/trackpad handler for smooth containers.
-    ///
-    /// Containment first: this handler always stops propagation for
-    /// vertical deltas over its container, so wheel events can never bleed
-    /// through a dialog/panel to the main window scrollers underneath
-    /// (the settings-dialog bug). Within that containment:
-    /// - discrete mouse-wheel notches (`Lines`) ease through the
-    ///   `SmoothScroll` controller when smoothing is enabled;
-    /// - trackpad/high-res pixel deltas (`Pixels`), reduced motion, or
-    ///   smoothing disabled apply the delta immediately (native-equivalent,
-    ///   preserving trackpad momentum because the platform keeps sending
-    ///   momentum events and each is applied in full).
-    ///
-    /// Horizontal-only deltas fall through (the main list's horizontal
-    /// scroller owns them); elsewhere they are swallowed to stop bleed.
+    /// Wheel handler: always contain vertical deltas (no bleed-through);
+    /// Lines ease, Pixels/reduced-motion apply instantly.
     pub(crate) fn on_smooth_wheel(
         &mut self,
         kind: ScrollKind,
@@ -172,9 +149,8 @@ impl PdmApp {
         self.ensure_scroll_loop(cx);
     }
 
-    /// Start the shared scroll frame loop if it is not already running.
-    /// The loop ticks every controller at ~60 fps and stops itself (and
-    /// clears the flag) once all controllers settle.
+    /// Start shared scroll loop if not running; ~60fps ticks, stops
+    /// when all settle.
     fn ensure_scroll_loop(&mut self, cx: &mut Context<Self>) {
         if self.anims.scroll_loop_running {
             return;

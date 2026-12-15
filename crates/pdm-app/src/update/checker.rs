@@ -62,10 +62,8 @@ impl Checker {
         Self { client }
     }
 
-    /// Fetch the latest stable release and decide whether it is newer.
-    /// Prerelease manifests are treated as "no update" (the `/latest`
-    /// endpoint already excludes GitHub prereleases; this guards manifests
-    /// that flag themselves).
+    /// Fetch latest stable, decide newer; prerelease manifests count as
+    /// no update.
     pub async fn check(&self) -> Result<CheckOutcome> {
         let manifest = self.fetch_manifest().await?;
         if manifest.assets.is_empty()
@@ -143,9 +141,8 @@ impl Checker {
             return Ok(manifest);
         }
 
-        // Pre-updater releases carry neither asset. Report the tag with an
-        // empty asset list; `check` treats that as up to date rather than
-        // alarming the user with a metadata error.
+        // Pre-updater releases lack assets: report tag+empty list, treated
+        // up-to-date not metadata error.
         Ok(ReleaseManifest {
             version: release.tag_name.trim_start_matches('v').to_string(),
             tag: release.tag_name.clone(),

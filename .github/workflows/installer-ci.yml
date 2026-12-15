@@ -1,8 +1,7 @@
 name: Installer crates
 
-# Installer-only validation (core/platform/runtime tests + UI compile).
-# Kept separate from the main CI workflow so installer work can be checked
-# in isolation before it lands on main.
+# Installer-only validation (core/platform/runtime tests + UI compile),
+# separate for isolated checks.
 
 on:
   workflow_dispatch:

@@ -1,10 +1,5 @@
-//! Install manifests: thesigned-by-hash inventory of a staged application.
-//!
-//! A manifest lists every file of a staged install tree with its SHA-256
-//! and size. It is generated at packaging time (`pdm-packager manifest`),
-//! verified before anything is copied, and written into the install tree
-//! as the uninstall record. The on-disk app updater (`update-manifest.json`
-//! in GitHub releases) is a separate format and is not changed by this.
+//! Install manifests: hash-signed inventory of staged tree (file,
+//! SHA-256, size); packaging-generated, verified pre-copy, uninstall record.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -118,9 +113,8 @@ impl Manifest {
     }
 }
 
-/// A manifest path must be relative, portable, and incapable of escaping
-/// the install root: no leading `/`, no drive prefix (`C:`), no backslashes,
-/// no empty / `.` / `..` components, no NUL.
+/// Manifest paths: relative/portable, cannot escape root (no /, drive,
+/// backslashes, empty/./.., NUL).
 pub fn is_safe_relative_path(path: &str) -> bool {
     if path.is_empty() || path.contains('\\') || path.contains('\0') {
         return false;

@@ -1,9 +1,5 @@
-//! Download profiles: reusable connection, speed, folder and category
-//! settings, matched to a download by host.
-//!
-//! Stored as JSON in the `download_profiles` settings key. The first profile
-//! whose host list matches wins; a profile with an empty host list is a
-//! catch-all. Explicit choices in the add dialog always win.
+//! Download profiles: reusable connection/speed/folder/category per host,
+//! stored JSON; first match wins, empty hosts catch-all, dialog wins.
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -35,8 +31,8 @@ pub struct ProfileBook {
 
 impl Default for ProfileBook {
     fn default() -> Self {
-        // One catch-all profile so a fresh install has a real, visible entry
-        // instead of an empty page. Users add host-specific ones above it.
+        // One catch-all so fresh installs show real entry; host-specific
+        // profiles go above.
         Self {
             profiles: vec![Profile {
                 name: "Default".to_string(),

@@ -1,14 +1,5 @@
-//! Download-state animation: smoothed display values driven by real engine
-//! data.
-//!
-//! The engine reports progress/speed/status through `UiEvent`s on its own
-//! cadence. Rendering those raw values makes bars step and numbers jump.
-//! This animator keeps one exponentially damped value per download for the
-//! displayed fraction and speed, ticked from the app's existing 120 ms
-//! poll loop — no extra threads, no per-row repaint loops, and the values
-//! always converge to (never invent) the engine's numbers. It also tracks
-//! status-change times so rows can pulse briefly on transitions such as
-//! completion.
+//! Download animation: damped fraction/speed per download on 120ms poll;
+//! converges to engine data, pulses on status change.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -31,9 +22,8 @@ impl DownloadAnimator {
         Self::default()
     }
 
-    /// Advance every known download toward its current engine values.
-    /// Returns `true` while any displayed value is still converging.
-    /// Entries for downloads that no longer exist are pruned.
+    /// Advance all downloads toward engine values; true while converging;
+    /// prune vanished entries.
     pub fn tick(&mut self, items: &[DownloadDto], dt: Duration, reduced: bool) -> bool {
         let mut animating = false;
         let mut live: Vec<&str> = Vec::with_capacity(items.len());

@@ -1,8 +1,5 @@
-//! Structured logging setup.
-//!
-//! Logs go to a daily rolling file in the app log directory; stderr is kept for
-//! development runs. The non-blocking writer guard is stored for the lifetime
-//! of the process so buffered lines are never dropped silently.
+//! Logging: daily-rolling file (+stderr dev); non-blocking writer guard
+//! held for process lifetime, no silent drops.
 
 use std::path::Path;
 use std::sync::OnceLock;

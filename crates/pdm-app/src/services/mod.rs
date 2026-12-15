@@ -1,9 +1,5 @@
-//! Background service bridge between the GPUI view and the download engine.
-//!
-//! The view sends [`Command`]s over a std mpsc channel; a dedicated thread
-//! runs a Tokio runtime that owns the [`session::AppSession`]. Results and
-//! engine events flow back as [`UiEvent`]s on a second std mpsc channel,
-//! which the view drains on a timer so the UI thread never blocks.
+//! Service bridge: view sends Commands over mpsc to Tokio-owned
+//! AppSession; UiEvents return on second channel, drained on timer.
 
 pub mod browsers;
 pub mod logging;
@@ -214,10 +210,8 @@ pub fn spawn_service(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     std::thread::Builder::new()
         .name("pdm-service".to_string())
         .spawn(move || {
-            // Bundled browser extension: extract it and register the native
-            // host on first run so capture works out of the box. On later
-            // starts this also repairs registrations whose manifest points at
-            // a previous install path (for example after an update).
+            // First run: extract bundled extension, register native host.
+            // Later starts repair stale-path registrations (e.g. after updates).
             let _ = native_host::ensure_embedded_extension();
             let repaired = browsers::ensure_registered();
             if !repaired.is_empty() {
@@ -294,8 +288,8 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     let pending_update: Arc<StdMutex<Option<PendingUpdate>>> = Arc::new(StdMutex::new(None));
     let update_cancel = Arc::new(AtomicBool::new(false));
 
-    // Automatic update check: shortly after startup, at most once a day,
-    // and only when the user has not disabled it. Never auto-installs.
+    // Automatic update check: shortly after startup, at most daily,
+    // unless disabled. Never auto-installs.
     {
         let settings = session.settings_snapshot().await;
         if settings.auto_check_updates && update_check_due(settings.last_update_check.as_deref()) {
@@ -406,10 +400,8 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
         });
     }
 
-    // CLI command queue: pdm-cli writes <data-dir>/commands/<uuid>.json
-    // ({action, ids?, ...}); results land in <data-dir>/results/. Same
-    // trust boundary as the inbox (per-user data dir). Actions reuse the
-    // normal Command handlers so persistence + UI events stay consistent.
+    // CLI queue: commands/<uuid>.json in, results/ out; same per-user
+    // trust boundary as inbox; reuses normal Command handlers.
     {
         let data_dir = crate::services::paths::AppPaths::resolve()
             .ok()
@@ -535,8 +527,8 @@ async fn run(cmd_rx: Receiver<Command>, ui_tx: Sender<UiEvent>) {
     let _ = bridge.await;
 }
 
-/// Read an imported link list. The size guard keeps a huge or binary file
-/// from stalling the service or exhausting memory.
+/// Read imported link list; size guard prevents huge/binary files
+/// stalling service or exhausting memory.
 fn read_link_list(path: &Path) -> Result<String, String> {
     const MAX_BYTES: u64 = 8 * 1024 * 1024;
     let metadata = std::fs::metadata(path).map_err(|err| err.to_string())?;
@@ -629,8 +621,8 @@ async fn perform_check(
     }
 }
 
-/// Execute one pdm-cli command file (see the watcher in `run`). Returns
-/// Err with a user-facing message; the watcher turns it into a result JSON.
+/// Execute one pdm-cli command file; errors become user-facing result
+/// JSON via watcher.
 async fn execute_cli_command(
     session: &Arc<session::AppSession>,
     ui_tx: &Sender<UiEvent>,
@@ -696,8 +688,8 @@ async fn execute_cli_command(
     Ok(())
 }
 
-/// A readable name for a magnet link or a local torrent file, used by the
-/// add dialog before any metadata arrives.
+/// Readable name for magnet/local torrent files, shown in Add dialog
+/// before metadata arrives.
 fn torrent_display_name(url: &str) -> String {
     if url.starts_with("magnet:") {
         if let Some(query) = url.split_once('?').map(|(_, query)| query)
@@ -977,8 +969,8 @@ async fn handle(
             send_loaded(session, ui_tx).await;
         }
         Command::Exit => {
-            // Flush every worker and persist the latest segment map before
-            // the process goes away. The view quits when it sees the event.
+            // Flush workers and persist segment maps before exit; view
+            // quits on seeing event.
             session.engine.shutdown().await;
             crate::services::tray::shutdown();
             let _ = ui_tx.send(crate::services::UiEvent::ExitRequested);
@@ -1205,9 +1197,8 @@ async fn handle(
             let session = session.clone();
             let ui = ui_tx.clone();
             tokio::spawn(async move {
-                // Bound in-flight probes: a 500-link import must not open 500
-                // connections at once. The queue still limits how many
-                // downloads run.
+                // Bound in-flight probes: 500-link import must not open
+                // 500 connections; queue still limits running downloads.
                 let permits = Arc::new(tokio::sync::Semaphore::new(3));
                 let done = Arc::new(AtomicUsize::new(0));
                 let added = Arc::new(AtomicUsize::new(0));

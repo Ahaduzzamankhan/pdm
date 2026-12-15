@@ -31,10 +31,7 @@ interface IconProps {
 
 const STROKE = 1.8;
 
-/**
- * One hand-drawn geometric icon set. Every icon shares the same stroke weight
- * and box, so the UI stays visually consistent without an icon dependency.
- */
+/** Hand-drawn geometric icon set: shared stroke/box, consistent UI, no icon dependency. */
 export function Icon({ name, size = 20, color }: IconProps): React.JSX.Element {
   const bar = (width: number, height: number, style?: ViewStyle): React.JSX.Element => (
     <View

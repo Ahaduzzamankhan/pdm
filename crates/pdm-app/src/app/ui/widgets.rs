@@ -117,11 +117,8 @@ pub(crate) fn mono_element(
         .into_any_element()
 }
 
-/// Indeterminate progress trace for work that has no byte total yet
-/// (connecting, or a queued download that just started). The trace sweeps
-/// inside the same track the determinate bar uses, so a row never jumps
-/// between two different visuals. `animate = false` renders the empty track
-/// (reduced motion).
+/// Indeterminate trace sweeping determinate track for total-less work;
+/// animate=false renders empty (reduced motion).
 pub(crate) fn indeterminate_bar_element(
     track_color: Hsla,
     color: Hsla,
@@ -155,8 +152,8 @@ pub(crate) fn indeterminate_bar_element(
         .into_any_element()
 }
 
-/// Status dot that breathes while a download is transferring. Static when
-/// the status is not active or when reduced motion is requested.
+/// Breathing status dot while transferring; static otherwise or
+/// reduced-motion.
 pub(crate) fn pulse_dot_element(
     color: Hsla,
     size: Pixels,
@@ -175,10 +172,8 @@ pub(crate) fn pulse_dot_element(
     .into_any_element()
 }
 
-/// A tiny dedicated view for a looping animation. GPUI sends each animation
-/// frame to the view that rendered the animated element; keeping it in its
-/// own entity means a pulse dot redraws only this entity, not the whole app
-/// tree (sidebar, rows, header) 60 times a second.
+/// Tiny dedicated looping-animation view so pulse redraws only itself,
+/// not whole app tree.
 pub(crate) struct PulseDotView {
     pub color: Hsla,
     pub size: Pixels,

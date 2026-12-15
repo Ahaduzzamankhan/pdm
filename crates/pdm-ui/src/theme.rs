@@ -1,7 +1,5 @@
-//! PDM design tokens as a gpui global. A restrained, minimalist dark palette:
-//! neutral charcoal surfaces, thin borders and one soft blue accent.
-//! Installed once via `cx.set_global(Theme::dark())` (or light);
-//! widgets read it with `cx.try_global::<Theme>()`.
+//! PDM design tokens as gpui global: restrained dark/light palette,
+//! installed once via set_global, read via try_global.
 
 use gpui::{Global, Hsla, Rgba};
 

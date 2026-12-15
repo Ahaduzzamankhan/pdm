@@ -1,11 +1,5 @@
-//! GPUI view: the whole PDM window.
-//!
-//! Raw `div` layout driven by a restrained semantic palette derived from the
-//! active `gpui-component` theme (light/dark). Heavyweight controls (buttons,
-//! text inputs) come from `gpui-component`; everything else is plain divs so
-//! the layout stays predictable. State changes arrive over the service
-//! channel (see `services::mod`) and are drained at the top of `render`, so
-//! engine progress coalesces into at most one repaint per frame tick.
+//! GPUI view for the whole PDM window; service events drain in
+//! `render`, coalescing progress into one repaint per tick.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -55,9 +49,8 @@ gpui::actions!(
 const CONTEXT: &str = "PDM";
 
 pub fn bind_keys(cx: &mut App) {
-    // NOTE: `KeyBinding::new` parses with `Keystroke::parse` (no OS), so the
-    // `secondary-` prefix is rejected and would panic at startup. Bind the
-    // explicit ctrl/cmd variants instead.
+    // NOTE: `secondary-` keybindings panic at startup; bind explicit
+    // ctrl/cmd variants instead.
     cx.bind_keys([
         KeyBinding::new("ctrl-n", AddDownload, Some(CONTEXT)),
         KeyBinding::new("cmd-n", AddDownload, Some(CONTEXT)),
@@ -558,17 +551,15 @@ impl PdmApp {
             next_notice_id: 1,
         };
 
-        // OS-initiated closes (Alt+F4, taskbar Close) go through the same
-        // lifecycle decision as the custom caption button: hide to the tray
-        // or start an orderly exit. Returning false keeps GPUI from tearing
-        // the window down before the engine has flushed.
+        // OS closes use the same hide-or-exit decision as the caption
+        // button; returning false prevents teardown before engine flush.
         window.on_window_should_close(cx, move |_window, _cx| {
             crate::services::tray::handle_close_request();
             false
         });
 
-        // The tray controller owns one native icon for the whole process.
-        // It only needs the main window handle and the command channel.
+        // Tray controller owns one process-wide icon; it needs only the
+        // window handle and command channel.
         #[cfg(windows)]
         if let Some(hwnd) = ui::titlebar::window_hwnd(window) {
             crate::services::tray::init(hwnd as isize, app.cmd_tx.clone());
@@ -597,11 +588,8 @@ impl PdmApp {
         });
         app._subscriptions.push(add_url_sub);
 
-        // Event-driven repaint tick: poll the service channel and only
-        // notify (repaint) when events actually arrived or a toast is due
-        // to expire. Idle windows cost ~nothing instead of a full render
-        // + deep-clone pass eight times a second. Events are applied in
-        // `render` (which has the Window some handlers need).
+        // Repaint tick: poll service events; notify only on new events,
+        // due toasts, or active animations. Idle windows cost ~nothing.
         let _tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -648,8 +636,8 @@ impl PdmApp {
         let _ = self.cmd_tx.send(cmd);
     }
 
-    /// Get (or create) the small entity that draws a pulse dot. The entity is
-    /// cached by key so its animation phase survives parent re-renders.
+    /// Get or create the cached pulse-dot entity; caching preserves
+    /// animation phase across re-renders.
     fn pulse_view(
         &self,
         cx: &mut Context<Self>,
@@ -1086,14 +1074,12 @@ impl PdmApp {
                 Err(message) => self.push_notice(NoticeKind::Error, message),
             },
             UiEvent::ExitRequested => {
-                // The service has already stopped the workers and flushed
-                // their progress. Capture the placement, drop the icon and
-                // let every window close.
+                // Workers already stopped and flushed; capture placement,
+                // drop icon, close windows.
                 self.capture_window_bounds(window);
                 crate::services::tray::shutdown();
-                // A tray/background thread can keep the process alive after
-                // the window loop ends, so leave no copy behind in the
-                // background after an explicit Quit.
+                // Explicit Quit must leave no background copy keeping
+                // the process alive after window loop ends.
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_millis(1500));
                     std::process::exit(0);
@@ -1152,10 +1138,8 @@ impl PdmApp {
     }
 
     fn capture_window_bounds(&mut self, window: &Window) {
-        // Persisted bounds are the *restore* size. While maximized GPUI
-        // reports the maximized rect, so substitute the true normal rect
-        // (Win32 placement on Windows; last saved bounds elsewhere) instead
-        // of storing a monitor-sized rect as the restore size.
+        // Persisted bounds are restore size; while maximized, substitute
+        // true normal rect instead of monitor-sized rect.
         let bounds = match window.window_bounds() {
             WindowBounds::Maximized(bounds) => {
                 let previous = match (
@@ -1243,8 +1227,8 @@ impl PdmApp {
             item.supports_ranges = snapshot.supports_ranges;
             item.connections = snapshot.connections as i64;
             item.active_connections = snapshot.active_connections as i64;
-            // Segment details are only drawn in the details panel. Skip the
-            // per-event Vec allocation for every row while it is closed.
+            // Segment details render only in details panel; skip per-event
+            // Vec allocation while closed.
             if self.show_details && self.focused_id.as_deref() == Some(snapshot.id.as_str()) {
                 item.segments = snapshot
                     .segments
@@ -1358,8 +1342,8 @@ impl PdmApp {
     /// (not cloned DTOs) keep per-frame rendering allocation-free.
     fn visible_indices(&self) -> Vec<usize> {
         let needle = self.search_query.trim().to_lowercase();
-        // Lowercase the searchable fields once per item, not once per filter
-        // step; and precompute sort keys so the comparator never allocates.
+        // Lowercase searchable fields once per item; precompute sort keys
+        // so comparator never allocates.
         let search_keys: Vec<(String, String, String)> = if needle.is_empty() {
             Vec::new()
         } else {
@@ -1568,17 +1552,16 @@ impl PdmApp {
         self.batch_selected.clear();
         let dir = self.settings.download_directory.clone();
         set_input(&self.batch_dir.clone(), &dir, window, cx);
-        // Copying a list and then opening Batch is the common path, so start
-        // with the clipboard when it holds text. The user still reviews every
-        // entry and picks what to add.
+        // Start Batch from clipboard text when present (common path); user
+        // still reviews every entry before adding.
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.load_batch_text(&text);
         }
         cx.notify();
     }
 
-    /// Parse imported text into the preview list. Pure and local: parsing a
-    /// 10,000-line file never blocks the service or the engine.
+    /// Parse imported text into preview list. Pure and local; parsing
+    /// never blocks service or engine.
     fn load_batch_text(&mut self, text: &str) {
         self.batch_entries = crate::batch::parse(text);
         self.batch_selected = self
@@ -2141,9 +2124,8 @@ fn compute_file_sha256(path: &str) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-/// Best-effort: open the extensions page of an installed Chromium browser
-/// (or Firefox's add-ons page) so the bundled extension can be loaded
-/// unpacked right away. Windows only; a no-op elsewhere.
+/// Best-effort: open installed Chromium's extension page (Firefox add-ons
+/// page) for unpacked loading. Windows only.
 fn open_extensions_page() {
     #[cfg(windows)]
     {
@@ -2239,8 +2221,8 @@ impl Render for PdmApp {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         if let Some(url) = self.pending_clipboard_url.take() {
-            // Non-intrusive: fill the Add form but do not open it or steal
-            // focus. Ctrl+N then shows the link, ready to review.
+            // Non-intrusive: fill Add form without opening it or stealing
+            // focus; Ctrl+N shows link ready to review.
             set_input(&self.add_url.clone(), &url, window, cx);
             if !self.show_add {
                 self.push_notice(
@@ -2249,8 +2231,8 @@ impl Render for PdmApp {
                 );
             }
         }
-        // Read the motion preference once per frame so the setting applies on
-        // the next repaint after Save, without extra event plumbing.
+        // Read motion preference once per frame so saved setting applies
+        // next repaint, without extra plumbing.
         self.reduce_motion = self.settings.reduce_motion;
         let palette = Palette::from_theme(cx);
         let visible = self.visible_indices();
@@ -2535,9 +2517,8 @@ impl PdmApp {
         list.into_any_element()
     }
 
-    /// First-load skeleton: row shapes at the real row metrics, so the list
-    /// does not jump when data arrives. The shimmer is one cheap looping
-    /// opacity animation; reduced motion keeps the static shapes.
+    /// First-load skeleton rows at real metrics prevent jump; shimmer
+    /// unless reduced motion.
     fn render_skeletons(&self, palette: &Palette) -> AnyElement {
         let mut list = div()
             .id("download-skeletons")
@@ -2671,8 +2652,8 @@ impl PdmApp {
                 cx.notify();
             }));
 
-        // Fixed width so the column captions stay above their columns: the
-        // header row reserves the same width for these trailing buttons.
+        // Fixed width keeps captions aligned: header reserves same width
+        // for these trailing buttons.
         let mut row_actions = div()
             .w(px(72.0))
             .flex()
@@ -3075,9 +3056,8 @@ impl PdmApp {
             .map(format::format_speed)
             .unwrap_or_else(|| "unlimited".to_string());
         let selected = self.checked_count();
-        // Upcoming scheduled downloads: queued rows that carry a start time.
-        // The scheduler already gates admission on that time, so this is the
-        // at-a-glance view of what will start later.
+        // Upcoming scheduled downloads: queued rows with start times the
+        // scheduler already gates admission on.
         let scheduled = self
             .downloads
             .iter()
@@ -3157,11 +3137,8 @@ impl PdmApp {
             .into_any_element()
     }
 
-    /// Stacked label/value block for long text (paths, URLs): the value gets
-    /// the full panel width instead of the narrow column beside a label, and
-    /// a copy button puts the full text on the clipboard. `single_line`
-    /// ellipsizes instead of wrapping (used for URLs, which can be huge
-    /// signed links).
+    /// Stacked label/value block for long text with copy button;
+    /// `single_line` ellipsizes huge URLs instead of wrapping.
     fn detail_text_block(
         &self,
         palette: &Palette,
@@ -3731,9 +3708,8 @@ impl PdmApp {
             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                 this.close_top(cx);
             }))
-            // Modal containment: wheel events anywhere on the overlay that
-            // no scroll container claimed must not reach the main window
-            // scrollers underneath the dialog.
+            // Modal containment: unclaimed wheel events on overlay must
+            // not reach main-window scrollers underneath.
             .on_scroll_wheel(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
@@ -7146,8 +7122,8 @@ fn checkbox_visual(palette: &Palette, checked: bool, key: &str, reduced: bool) -
         .when(checked, |this| {
             this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(11.0)))
         })
-        // Short color settle on toggle; keyed by state so each flip plays
-        // from the opposite color. Reduced motion collapses to one frame.
+        // Short color settle on toggle, keyed by state; reduced motion
+        // collapses to one frame.
         .with_animation(
             SharedString::from(format!("check-{key}-{checked}")),
             Animation::new(motion::duration(motion::FAST_MS, reduced))

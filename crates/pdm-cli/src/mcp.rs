@@ -1,15 +1,5 @@
-//! MCP (Model Context Protocol) stdio server, exposed as `pdm-cli mcp`.
-//!
-//! One binary, two faces: the same `pdm-cli` executable that drives PDM
-//! from a terminal also serves structured tools to AI agents (Claude
-//! Desktop, Cursor, Codex, OpenCode, …) over newline-delimited JSON-RPC
-//! on stdio. Nothing extra is printed to stdout in this mode — responses
-//! only — so clients can speak the protocol directly.
-//!
-//! Tool backends reuse the exact same local protocols as the CLI:
-//! `pdm_add` drops capture JSON into the inbox, control tools write
-//! command files and await the app's result files, and read tools query
-//! `pdm.db` read-only. No engine/GUI code is linked in.
+//! MCP stdio server (`pdm-cli mcp`): same exe serves agent tools via
+//! newline JSON-RPC; reuses CLI inbox/commands/DB, no engine/GUI.
 
 use std::io::{BufRead, Write};
 
@@ -26,8 +16,7 @@ fn cli_err(err: CliError) -> String {
     }
 }
 
-/// Serve MCP requests from stdin until EOF. Intended to be launched by an
-/// MCP client with this process as its stdio server.
+/// Serve stdin requests until EOF (launched by MCP client as stdio server).
 pub(crate) async fn serve(ctx: &Ctx) -> Result<(), CliError> {
     let stdin = std::io::stdin();
     let lines = stdin.lock().lines();

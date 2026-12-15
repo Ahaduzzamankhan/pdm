@@ -1,8 +1,5 @@
-//! Explicit FTPS (`ftps://`) adapter.
-//!
-//! The control channel is upgraded with `AUTH TLS` before any credential is
-//! sent, and `PROT P` protects the data channel. Certificates are verified
-//! against the WebPKI roots; there is no insecure fallback.
+//! Explicit FTPS: AUTH TLS before credentials, PROT P data; WebPKI
+//! verified, no insecure fallback.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -172,10 +169,8 @@ impl ProtocolAdapter for FtpsAdapter {
                 return Err(ProtocolError::RangeUnsupported);
             }
             if range.start > 0 {
-                // suppaftp takes the resume point as `usize`. On a 32-bit
-                // build (armeabi-v7a) a silent cast would truncate any file
-                // offset above 4 GiB, so refuse instead of writing at the
-                // wrong position.
+                // suppaftp resume is usize; 32-bit cast truncates >4GiB
+                // offsets, so refuse instead of miswriting.
                 let offset =
                     usize::try_from(range.start).map_err(|_| ProtocolError::RangeUnsupported)?;
                 control

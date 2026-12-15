@@ -1,10 +1,6 @@
-//! yt-dlp integration: the official standalone binary is downloaded on
-//! first use into `<app-data>/tools/` (keeps the installer small) and then
-//! invoked as a subprocess for metadata probing and downloads. ffmpeg is
-//! provisioned the same way when it is missing (yt-dlp needs it to merge
-//! separate video/audio streams); an ffmpeg already on PATH is used as-is.
-//! All subprocesses run with CREATE_NO_WINDOW on Windows so no CMD window
-//! flashes on screen.
+//! yt-dlp integration: standalone binary auto-downloaded to tools dir on
+//! first use; ffmpeg likewise when missing. Subprocesses run
+//! CREATE_NO_WINDOW on Windows.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -101,9 +97,8 @@ fn ytdlp_failure_cell() -> &'static std::sync::Mutex<Option<std::time::Instant>>
     YTDLP_LAST_FAILURE.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-/// Return the yt-dlp binary path, downloading the official standalone
-/// build on first use. Failed downloads back off for 2 minutes so a
-/// stalling connection cannot make every probe spin again from zero.
+/// Return yt-dlp path, downloading official standalone on first use;
+/// failures back off 2 minutes between retries.
 pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
     if let Some(path) = binary_path() {
         return Ok(path);
@@ -217,9 +212,8 @@ fn ps_quote(value: &str) -> String {
     value.replace('\'', "''")
 }
 
-/// Extract a zip archive. Windows uses the system bsdtar when it exists and
-/// falls back to PowerShell `Expand-Archive`; a GNU tar from PATH cannot
-/// read zip files, which used to leave ffmpeg unprovisioned.
+/// Extract zip: Windows bsdtar if present, else PowerShell
+/// Expand-Archive; GNU tar cannot read zips (left ffmpeg unprovisioned).
 fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -263,11 +257,8 @@ fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
     }
 }
 
-/// Directory to pass to yt-dlp as `--ffmpeg-location`, provisioning a
-/// static ffmpeg build into the tools dir on first use when ffmpeg is
-/// neither in the tools dir nor on PATH. Returns None when yt-dlp can use
-/// a PATH ffmpeg, or when provisioning is unavailable/failed (the format
-/// fallback chain still applies then).
+/// `--ffmpeg-location` dir: provision static ffmpeg into tools dir when
+/// missing from tools/PATH; None lets yt-dlp use PATH ffmpeg.
 pub async fn ensure_ffmpeg_location() -> Option<PathBuf> {
     let dir = tools_dir()?;
     if dir.join(ffmpeg_binary_name()).is_file() {
@@ -388,10 +379,8 @@ impl RawFormat {
     }
 }
 
-/// Highest video height and best-effort total size for the default
-/// `bv*+ba/b` selection. YouTube reports sizes per stream, so a merged
-/// video needs both the best video-only stream and the best audio-only
-/// stream to get close to the real file size.
+/// Highest height + best-effort total size for default bv*+ba/b; merged
+/// size needs best video-only plus best audio-only streams.
 fn probe_quality(raw: &RawProbe) -> (Option<u32>, Option<u64>) {
     let mut max_height = raw.height;
     let mut best_video: Option<(u32, u64)> = None;
@@ -460,10 +449,9 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// The `--js-runtimes` value yt-dlp should use. YouTube needs a JavaScript
-/// runtime to solve the player challenges; without one yt-dlp only sees a
-/// reduced format list (often nothing above 720p) and downloads can fail.
-/// The bundled Deno wins, then a PATH Deno, then a PATH Node.
+/// `--js-runtimes` choice: YouTube needs JS runtime for player
+/// challenges; without one formats shrink (often ≤720p). Bundled Deno,
+/// then PATH Deno/Node.
 pub fn js_runtime_arg() -> Option<String> {
     if let Some(dir) = tools_dir() {
         let deno = dir.join(deno_binary_name());
@@ -485,10 +473,8 @@ fn deno_failure_cell() -> &'static std::sync::Mutex<Option<std::time::Instant>> 
     DENO_LAST_FAILURE.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-/// Return a usable JS runtime for yt-dlp, provisioning a standalone Deno
-/// build into the tools dir when neither Deno nor Node is available.
-/// Best effort: callers keep working without a runtime, just with fewer
-/// formats available.
+/// Return usable JS runtime, provisioning standalone Deno into tools dir
+/// when Deno/Node missing; best-effort without it.
 pub async fn ensure_js_runtime() -> Option<String> {
     if let Some(runtime) = js_runtime_arg() {
         return Some(runtime);
@@ -556,8 +542,8 @@ pub async fn ensure_js_runtime() -> Option<String> {
 }
 
 pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
-    // Bounded end to end: preparing the binary (first-run download) and
-    // the probe itself each get 60s — "probing" can never spin for minutes.
+    // Bounded end-to-end: binary preparation and probe each get 60s;
+    // probing never spins minutes.
     let exe = match tokio::time::timeout(Duration::from_secs(60), ensure_ytdlp()).await {
         Ok(Ok(path)) => path,
         Ok(Err(err)) => return Err(err),
@@ -568,8 +554,8 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
             ));
         }
     };
-    // Up to two minutes on the first probe: Deno may be provisioned here
-    // too, which is what unlocks the full YouTube format list.
+    // Up to two minutes first probe: Deno may provision here, unlocking
+    // full YouTube format list.
     let runtime = tokio::time::timeout(Duration::from_secs(90), ensure_js_runtime())
         .await
         .ok()

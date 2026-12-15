@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::segments::{SegmentState, SegmentTable};
 
-/// Suffix used for in-flight data. Partial files are never named like the
-/// final artifact, so a crashed download can never masquerade as complete.
+/// In-flight suffix: partials never named like final artifact, so crashed
+/// downloads can't masquerade complete.
 pub const PART_SUFFIX: &str = ".pdm-part";
 
 const RESERVED_NAMES: &[&str] = &[
@@ -116,8 +116,8 @@ pub fn verify_resume(
     verify_resume_with(remote_total, remote_etag, true, record)
 }
 
-/// Same check, but also refuses to reuse byte offsets when the server no
-/// longer honours ranges. A single stream cannot continue a segmented map.
+/// Same check, plus refuses offset reuse when server dropped range
+/// support; single stream can't continue segmented map.
 pub fn verify_resume_with(
     remote_total: Option<u64>,
     remote_etag: Option<&str>,
@@ -137,9 +137,8 @@ pub fn verify_resume_with(
         return ResumeVerdict::Restart("remote size changed");
     }
     if let (Some(recorded), Some(remote)) = (record.etag.as_deref(), remote_etag) {
-        // Compare weak/strong forms and quoting-insensitive: CDNs flip
-        // between `W/"x"` and `"x"` across edges, which must not look
-        // like changed content and discard resumable progress.
+        // Compare weak/strong, quote-insensitive: CDN W/"x" vs "x" flips
+        // must not look like changed content discarding progress.
         let normalize = |value: &str| {
             value
                 .trim()

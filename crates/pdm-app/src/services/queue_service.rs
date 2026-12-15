@@ -1,8 +1,5 @@
-//! Queue manager: decides what runs next and owns the start/pause/resume
-//! lifecycle of individual downloads.
-//!
-//! Admission control is delegated to `download_engine::Scheduler`; this module
-//! only reads the queue table, picks a candidate and hands it to the engine.
+//! Queue manager: admission delegated to `download_engine::Scheduler`;
+//! this module picks candidates and hands them to engine.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,8 +45,7 @@ pub struct AddDownloadRequest {
     pub partial_bytes: Option<u64>,
 }
 
-/// `create` for callers that hold the shared session. Streams (HLS/DASH) and
-/// known video pages cannot be saved as a file, so they go to yt-dlp instead.
+/// Shared-session `create`; streams/video pages go to yt-dlp, not files.
 pub async fn create_or_video(
     session: &Arc<AppSession>,
     request: AddDownloadRequest,
@@ -180,9 +176,8 @@ pub async fn create(
         None => sanitize_file_name(&file_name_hint),
     };
 
-    // Download rules (Settings → Rules). Explicit caller choices always win
-    // and the first matching rule decides the rest. `rules` is plain JSON in
-    // one settings key, so no migration is needed.
+    // Download rules are plain JSON in one settings key (no migration);
+    // explicit caller choices win, first match decides rest.
     let rules = crate::rules::RuleSet::parse(&settings.download_rules).unwrap_or_default();
     let mut rule_category: Option<String> = None;
     let mut rule_applied: Option<crate::rules::RuleOutcome> = None;
@@ -326,9 +321,8 @@ pub async fn create(
     )
     .await?;
 
-    // Resume a browser partial file (.crdownload/.part): copy its bytes into
-    // the part file and record them as the first segment's progress. The
-    // engine's resume verification (size/etag) still guards correctness.
+    // Resume browser partial: copy bytes into part file as first segment;
+    // engine size/etag verification still guards correctness.
     if let (Some(source), Some(bytes)) = (request.partial_path.as_deref(), request.partial_bytes)
         && bytes > 0
         && let Some(total) = total_bytes
@@ -359,8 +353,8 @@ pub async fn create(
         pump(session).await?;
     }
 
-    // Activity history for automatic actions: a small JSONL file next to the
-    // database, so Settings can explain why a file was moved or renamed.
+    // Automatic-actions activity log: small JSONL beside database
+    // explaining moves/renames in Settings.
     if let Some(outcome) = &rule_applied
         && !outcome.description.is_empty()
         && let Ok(paths) = crate::services::paths::AppPaths::resolve()
@@ -383,8 +377,8 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
             "This download is already complete".to_string(),
         ));
     }
-    // A runtime left over from a paused or failed attempt must not block a new
-    // worker from taking ownership of the same id.
+    // Stale runtime from paused/failed attempt must not block new worker
+    // owning same id.
     if session.engine.contains(id) {
         session.engine.release(id);
     }
@@ -409,9 +403,8 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
         })
     };
 
-    // Sockets are a shared budget: a new download may not take so many that
-    // the ones already running lose all of theirs. It always gets at least one
-    // so a full budget can never deadlock the queue.
+    // Sockets are shared budget: new download cannot starve running ones,
+    // but always gets at least one (no deadlock).
     let requested = (row.connections.max(1) as u32).min(settings.max_connections.max(1));
     let live = session.engine.active_connections();
     let budget = settings.max_total_connections.saturating_sub(live).max(1);
@@ -653,9 +646,8 @@ struct YtProgress {
     eta: Option<u64>,
 }
 
-/// yt-dlp writes `NA` when a value is unknown. Parsing the raw numbers
-/// avoids the human-readable percentage line, whose size estimate changes
-/// between the video and audio stream and made the shown size jump.
+/// yt-dlp writes `NA` for unknowns; parse raw numbers, not percentage
+/// line whose estimates jump between streams.
 fn yt_number(value: Option<&str>) -> Option<u64> {
     let value = value?;
     if value == "NA" || value == "None" {
@@ -684,8 +676,7 @@ fn parse_yt_progress(line: &str) -> Option<YtProgress> {
     })
 }
 
-/// Start a yt-dlp video/audio download as a pseudo download row driven by
-/// the yt-dlp subprocess (progress reported through normal engine events).
+/// Start yt-dlp video/audio download as pseudo row driven by subprocess.
 pub async fn download_video(
     session: &Arc<AppSession>,
     url: &str,
@@ -710,9 +701,8 @@ pub async fn download_video(
     let destination = unique_destination(&dest_dir, &file_name);
     let destination_string = destination.display().to_string();
     let stored_name = file_name_of(&destination);
-    // yt-dlp must write to the unique destination stem, not the bare title:
-    // otherwise concurrent same-title downloads (and pre-existing files)
-    // share one template/.part and corrupt each other.
+    // yt-dlp must use unique destination stem, not bare title, or
+    // same-title downloads corrupt shared template.
     let unique_stem = destination
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -791,10 +781,8 @@ async fn run_video_download(
         .join(format!("{title}.%(ext)s"))
         .display()
         .to_string();
-    // Provision ffmpeg only when a merge actually needs it; otherwise use
-    // whatever is already available (tools dir or PATH) with no download.
-    // (Provisioning first made every video download stall on an ~80MB
-    // archive fetch even when it ultimately failed.)
+    // Provision ffmpeg only when merge needs it; otherwise use tools-dir/PATH
+    // copy. (Eager provisioning stalled every video on ~80MB fetch.)
     let needs_merge = format.contains('+');
     let ffmpeg_dir = if needs_merge {
         crate::services::ytdlp::ensure_ffmpeg_location().await
@@ -816,9 +804,8 @@ async fn run_video_download(
         "--retries".to_string(),
         "5".to_string(),
     ];
-    // Full YouTube support needs a JavaScript runtime. Passing a runtime
-    // that is not installed makes yt-dlp fall back to a reduced format list
-    // (usually nothing above 720p), so only add the flag when one exists.
+    // Full YouTube support needs JS runtime; passing missing runtime
+    // reduces formats (often ≤720p), so flag only when present.
     if let Some(runtime) = tokio::time::timeout(
         Duration::from_secs(90),
         crate::services::ytdlp::ensure_js_runtime(),
@@ -834,9 +821,8 @@ async fn run_video_download(
         args.push("--ffmpeg-location".to_string());
         args.push(dir.display().to_string());
     }
-    // Without ffmpeg yt-dlp cannot merge separate video and audio streams.
-    // Asking for a merged format then leaves two fragments that players call
-    // corrupt, so fall back to one complete file instead.
+    // Without ffmpeg, merged formats leave corrupt fragments; fall back
+    // to one complete file instead.
     let selected_format = if has_ffmpeg || !format.contains('+') {
         format.to_string()
     } else if format.starts_with("ba") {
@@ -847,19 +833,16 @@ async fn run_video_download(
     args.push("-f".to_string());
     args.push(selected_format);
     if format.starts_with("ba") {
-        // Audio-only: convert to MP3 when ffmpeg is available so the file
-        // matches its .mp3 name. Without ffmpeg, yt-dlp downloads the best
-        // native audio (e.g. m4a), which the completion scan then adopts.
+        // Audio-only: convert to MP3 with ffmpeg to match .mp3 name;
+        // without it, completion scan adopts best native audio.
         if has_ffmpeg {
             args.push("-x".to_string());
             args.push("--audio-format".to_string());
             args.push("mp3".to_string());
         }
     }
-    // Do not force a merge container: yt-dlp already picks mp4 for
-    // H.264/M4A and mkv/webm for VP9/AV1+Opus. `--merge-output-format`
-    // takes one container, and the old "mp4/mkv/webm" value made yt-dlp
-    // fail the merge and leave fragments behind.
+    // Don't force merge container: yt-dlp picks mp4 for H.264/M4A,
+    // mkv/webm for VP9/AV1+Opus; single-format flag broke merges.
     args.push("-o".to_string());
     args.push(template);
     args.push(url.to_string());
@@ -896,8 +879,8 @@ async fn run_video_download(
 
     let mut last_emit = Instant::now();
     let mut last_line = String::new();
-    // yt-dlp downloads the video stream, then the audio stream: each starts
-    // again at 0. Keep the finished bytes so the bar never goes backwards.
+    // yt-dlp downloads video then audio, each restarting at 0; keep
+    // finished bytes so bar never goes backwards.
     let mut base_bytes: u64 = 0;
     let mut stream_downloaded: u64 = 0;
     let mut stream_total: Option<u64> = None;
@@ -1004,9 +987,8 @@ async fn run_video_download(
             let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
             let _ = repo::set_file_name(&session.db, id, &actual_name).await;
             if file_len == 0 || !media_magic_ok(&file) {
-                // yt-dlp exited 0 but what landed on disk is not media
-                // (e.g. an HTML watch page saved under a media name).
-                // Never report that as a successful download.
+                // Exit 0 but disk content isn't media (e.g. HTML watch page):
+                // never report success.
                 let message = "downloaded file is not a valid media file (a webpage or empty file was saved instead — try again)".to_string();
                 let _ = repo::set_status(&session.db, id, "failed", Some(&message)).await;
                 if let Ok(Some(row)) = repo::get(&session.db, id).await {
@@ -1023,9 +1005,8 @@ async fn run_video_download(
             session.emit_queue().await;
             Ok(())
         } else {
-            // yt-dlp exited 0 but produced no merged file (e.g. ffmpeg
-            // missing, leaving separate fragments): report failure instead
-            // of a false completion.
+            // Exit 0 but no merged file (ffmpeg missing): report failure,
+            // not false completion.
             let message = "yt-dlp produced no merged file (ffmpeg may be missing)".to_string();
             let _ = repo::set_status(&session.db, id, "failed", Some(&message)).await;
             if let Ok(Some(row)) = repo::get(&session.db, id).await {
@@ -1049,9 +1030,8 @@ async fn run_video_download(
     }
 }
 
-/// Sniff-check that a finished file really is the media its extension
-/// claims. Catches the failure mode where a watch page (HTML) gets saved
-/// under a media name and would otherwise be marked Completed.
+/// Sniff-check finished file matches claimed media type; catches HTML
+/// watch pages saved under media names.
 fn media_magic_ok(path: &Path) -> bool {
     use std::io::Read;
 
@@ -1137,11 +1117,8 @@ async fn remove_fragments(dir: &Path, title: &str) {
     }
 }
 
-/// Find the file for a download row. The stored destination can be stale:
-/// the user may move or rename files, or change the download folder after
-/// adding a download. When the stored path is gone this looks in the
-/// current download folder, also matching a changed extension after a
-/// merge, and repairs the row so later clicks keep working.
+/// Find row's file when stored destination is stale (moved/renamed/folder
+/// changed); searches current folder, matches changed extension, repairs row.
 pub async fn resolve_file(session: &AppSession, id: &str) -> Result<PathBuf, AppError> {
     let row = repo::get(&session.db, id)
         .await?
@@ -1172,8 +1149,8 @@ pub async fn resolve_file(session: &AppSession, id: &str) -> Result<PathBuf, App
         }
     }
 
-    // A merge can change the extension (e.g. .mp4 to .mkv), so match the
-    // stem when the exact name is not there.
+    // Merge can change extension (.mp4→.mkv); match stem when exact
+    // name missing.
     if let Some(stem) = Path::new(&row.file_name)
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -1229,8 +1206,8 @@ pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
 
 pub async fn remove(session: &AppSession, id: &str, delete_files: bool) -> Result<(), AppError> {
     if session.engine.contains(id) {
-        // Always signal stop when a runtime exists, even if the snapshot
-        // looks inactive: a worker must never outlive its removed row.
+        // Always signal stop when runtime exists, even if snapshot looks
+        // inactive; worker must never outlive removed row.
         let _ = session.engine.cancel(id).await;
         session.engine.release(id);
     }

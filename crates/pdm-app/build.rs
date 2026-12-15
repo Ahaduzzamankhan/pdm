@@ -1,8 +1,5 @@
-//! Embed the application icon into the Windows executable.
-//!
-//! On other platforms there is no build-time resource step: Linux uses the
-//! runtime `WindowOptions::icon`, and macOS takes its icon from the app
-//! bundle when one is produced.
+//! Embed app icon into Windows exe; Linux/macOS use runtime/bundle icons,
+//! no build step.
 
 #[cfg(windows)]
 fn main() {

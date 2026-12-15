@@ -1,9 +1,5 @@
-//! HTTP transport adapter.
-//!
-//! Probe and range validation follow the same strict rules as the legacy
-//! engine: a `206` must match the requested start and the advertised total,
-//! and a `200` for a finite range is an error instead of a corrupt write.
-//! Capabilities are computed from response headers, not from the scheme.
+//! HTTP adapter: strict probe/range rules (206 must match, 200-for-range
+//! errors); capabilities from headers, not scheme.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -180,8 +176,8 @@ impl ProtocolAdapter for HttpAdapter {
             .map(str::to_string);
 
         let mut capabilities = Capabilities::single_stream(total_bytes.is_some());
-        // A 206 proves ranges. Accept-Ranges: bytes is accepted for a 200,
-        // which is how most static servers answer a zero-length probe.
+        // 206 proves ranges; Accept-Ranges: bytes accepted on 200
+        // (typical static zero-probe answer).
         if identity && (partial || accept_ranges) {
             capabilities = capabilities.with_ranges(None);
         }
@@ -271,10 +267,8 @@ impl ProtocolAdapter for HttpAdapter {
     }
 }
 
-/// Deliver response bytes in ~256 KiB slices instead of hyper's small
-/// reads: far fewer poll/wakeup cycles and writes in the manager for the
-/// same throughput. Buffered data flushes immediately whenever the inner
-/// stream would block, so progress latency never suffers.
+/// Deliver bytes in ~256KiB slices: fewer polls/writes, same throughput;
+/// flush on block, latency intact.
 const COALESCE_BYTES: usize = 256 * 1024;
 
 struct ResponseStream {

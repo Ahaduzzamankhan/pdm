@@ -1,6 +1,5 @@
-//! Integrity verification: SHA-256 checksums always, Ed25519 signature
-//! when the build embeds a trusted public key (`PDM_UPDATE_PUBKEY_HEX`)
-//! and the release manifest carries a signature.
+//! Integrity: SHA-256 always; Ed25519 when build embeds trusted key and
+//! manifest is signed.
 
 use std::io::Read;
 use std::path::Path;
@@ -37,10 +36,8 @@ pub fn verify_sha256(path: &Path, expected: &str) -> Result<()> {
     }
 }
 
-/// Verify the manifest signature against the build-configured trusted key.
-/// Builds without a configured key accept unsigned manifests (integrity
-/// then relies on HTTPS + SHA-256 from the same release) but reject signed
-/// manifests they cannot authenticate.
+/// Verify signature vs trusted key; keyless builds accept unsigned
+/// (HTTPS+SHA-256) but reject signed-unverifiable.
 pub fn verify_signature(manifest: &ReleaseManifest) -> Result<()> {
     let payload = manifest::signing_payload(manifest);
     match option_env!("PDM_UPDATE_PUBKEY_HEX") {

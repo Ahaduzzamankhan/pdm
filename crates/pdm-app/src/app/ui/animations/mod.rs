@@ -1,16 +1,5 @@
-//! Animation subsystems. Shared tokens/easing live in
-//! `pdm_ui::motion`; per-surface behavior lives here:
-//!
-//! - [`scroll`] — smooth wheel/trackpad scrolling controllers
-//! - [`download`] — progress/speed smoothing from engine data
-//! - [`updater`] — update-checker state motion decisions
-//! - [`loading`] — spinner/indeterminate/skeleton helpers
-//! - [`transition`] — dialog/panel/content entrance & exit wrappers
-//! - [`notification`] — toast lifecycle timing
-//! - [`interaction`] — color/state interaction interpolation
-//!
-//! App-level state and the scroll frame loop live in
-//! [`super::animation::AppAnimations`].
+//! Animation subsystems: scroll, download, updater, loading, transition,
+//! notification, interaction. Tokens in pdm_ui::motion; state in AppAnimations.
 
 pub(crate) mod download;
 pub(crate) mod interaction;

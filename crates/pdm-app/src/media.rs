@@ -1,13 +1,10 @@
-//! Recognise media links: site pages, HLS and DASH manifests.
-//!
-//! Pure URL classification, so it is cheap enough to run on every keystroke
-//! and on every incoming browser capture. HLS/DASH manifests and site pages
-//! need the yt-dlp + ffmpeg pipeline; plain files stay on the HTTP engine.
+//! Media link recognition: HLS/DASH/site pages need yt-dlp+ffmpeg;
+//! plain files use HTTP engine.
 
 use url::Url;
 
-/// Default yt-dlp selector: best MP4 video plus M4A audio, else best single
-/// file. Shared by the add dialog and by automatic routing.
+/// Default yt-dlp selector: best MP4+M4A, else best single file; shared
+/// dialog/routing.
 pub const DEFAULT_FORMAT: &str = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,8 +96,7 @@ pub fn classify(url: &str) -> MediaKind {
     }
 }
 
-/// A readable title for a media link, used when yt-dlp has not reported one
-/// yet (for example a direct `.m3u8` link).
+/// Fallback readable title before yt-dlp reports one (e.g. direct .m3u8).
 pub fn title_from_url(url: &str) -> String {
     let name = Url::parse(url.trim())
         .ok()

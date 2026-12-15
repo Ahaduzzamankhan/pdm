@@ -1,29 +1,7 @@
 name: Release
 
-# Publishes versioned release assets + update-manifest.json to GitHub
-# Releases. Trigger by pushing a vX.Y.Z tag (which must match the workspace
-# Cargo version), or manually with workflow_dispatch.
-#
-# Windows artifacts ship unsigned (no Authenticode signing).
-#
-# Secrets/variables:
-#   secrets.MACOS_CERTIFICATE_P12                - base64 Developer ID
-#                                                  Application certificate (P12)
-#   secrets.MACOS_CERTIFICATE_PASSWORD           - P12 password
-#   secrets.MACOS_SIGNING_IDENTITY                - codesign identity string
-#   secrets.MACOS_NOTARY_KEY_P8                   - base64 App Store Connect
-#                                                  API key (.p8), optional
-#   secrets.MACOS_NOTARY_KEY_ID                   - API key id, optional
-#   secrets.MACOS_NOTARY_ISSUER                   - API key issuer, optional
-#   vars.REQUIRE_MACOS_SIGNING                    - "true" fails the build
-#                                                  instead of shipping unsigned
-#   vars.PDM_UPDATE_PUBKEY_HEX                   - trusted Ed25519 public key
-#                                                  (hex) embedded into builds.
-#   secrets.PDM_UPDATE_SIGNING_KEY               - Ed25519 private key (PEM);
-#                                                  signs update-manifest.json.
-#
-# Nothing is compiled on a developer machine: this workflow is the only
-# producer of release binaries. See docs/BUILD_AND_RELEASE.md.
+# Publishes release assets + update-manifest.json on vX.Y.Z tag/dispatch
+# (unsigned Windows; macOS signing secrets optional). See BUILD_AND_RELEASE.md.
 
 on:
   push:
@@ -53,8 +31,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Fail fast with a clear message instead of letting every build leg
-          # die at checkout when a dispatch names a tag that does not exist.
+          # Fail fast if dispatched tag doesn't exist, instead of every leg
+          # dying at checkout.
           if ! gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
             echo "::error::Tag $TAG does not exist on this repository. Push the tag first, or dispatch with an existing tag (workflow_dispatch input 'tag')."
             exit 1

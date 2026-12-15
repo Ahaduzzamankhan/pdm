@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Version consistency check: every manifest that carries the product version
-# must agree with the workspace version, and a release tag must match it.
-#
-# This script only reads files. It never compiles anything, so it is safe to
-# run locally and it is what CI uses before build and release jobs.
-#
-# Usage: tools/check-versions.sh [expected-version]
-#   expected-version defaults to $GITHUB_REF_NAME when that looks like a tag.
+# Version consistency: all version manifests + release tag must match
+# workspace; read-only, CI/local safe.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

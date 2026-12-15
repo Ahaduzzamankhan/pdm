@@ -1,13 +1,5 @@
-//! Download rules: automatic folder, file-name and category choices.
-//!
-//! The user writes an ordered list of rules in Settings → Rules. The first
-//! enabled rule that matches a new download decides; later rules are not
-//! consulted. A rule can never overwrite a file (`unique_destination` still
-//! runs) and can never escape the download root: paths with `..` are dropped
-//! and name separators are replaced.
-//!
-//! Rules are stored as JSON in the `download_rules` setting, so no schema
-//! migration is needed and an older build simply ignores the key.
+//! Download rules: first enabled match decides folder/name/category;
+//! never overwrites, never escapes root (.. dropped). JSON-stored.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -259,8 +251,7 @@ fn extension_of(file_name: &str) -> Option<String> {
     Some(extension.to_ascii_lowercase())
 }
 
-/// One automatic action, shown in Settings so the user can see what happened
-/// and why.
+/// One automatic action, shown in Settings with what/why.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ActivityEntry {
     pub at: String,

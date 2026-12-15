@@ -1,8 +1,5 @@
-//! HTTP/3 client over QUIC.
-//!
-//! Used when a server advertised `Alt-Svc: h3` on an earlier HTTP response.
-//! Every call has a deadline; a failed QUIC attempt makes the caller fall
-//! back to the TCP client and marks the host as HTTP/3-unavailable.
+//! HTTP/3 over QUIC when Alt-Svc h3 advertised; deadline-bounded, failures
+//! fall back to TCP and mark host unavailable.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

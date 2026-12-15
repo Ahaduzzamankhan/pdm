@@ -1,8 +1,5 @@
-//! Streaming download of a release asset into the staging directory.
-//!
-//! Bytes land in a `.part` file first and are atomically renamed into
-//! place only after the transfer completes, so a cancelled or failed
-//! download never leaves a plausible-looking asset behind.
+//! Asset streaming download to staging: .part first, atomic rename only
+//! on completion (no plausible partials).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,9 +12,8 @@ use super::{Result, UpdateError};
 
 const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Download `url` to `dest`, reporting `(downloaded, total)` progress.
-/// `total` is 0 when the server sends no content length. Cancellation is
-/// checked before the request and between chunks.
+/// Download url→dest with (downloaded,total) progress (total 0 unknown);
+/// cancel checked pre-request/between chunks.
 pub async fn download<F>(
     url: &str,
     dest: &Path,

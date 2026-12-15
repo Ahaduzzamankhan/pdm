@@ -17,8 +17,7 @@ env:
   RUST_TOOLCHAIN: "1.100.1"
 
 jobs:
-  # Every manifest that carries the product version must agree. Runs first so
-  # a version drift fails fast instead of after a full compile.
+  # All version manifests must agree; runs first so drift fails fast.
   version-check:
     name: Version consistency
     runs-on: ubuntu-24.04
@@ -149,8 +148,8 @@ jobs:
         with:
           key: ci-build-${{ matrix.target }}
       - name: Build release binaries
-        # Build every workspace crate in release mode so release-only failures
-        # (LTO, overflow checks, platform code) fail the CI run, not a tag.
+        # Release-build all crates here so LTO/platform failures fail CI,
+        # not tags.
         run: cargo build --locked --release --workspace
       - name: Package artifact
         shell: bash
