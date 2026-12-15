@@ -2269,10 +2269,10 @@ impl PdmApp {
                 .p_6()
                 .child(
                     div()
-                        .size(px(64.0))
-                        .rounded(px(18.0))
+                        .size(px(56.0))
+                        .rounded(px(14.0))
                         .border_1()
-                        .border_color(palette.primary.opacity(0.22))
+                        .border_color(palette.border)
                         .bg(palette.accent)
                         .flex()
                         .items_center()
@@ -2294,7 +2294,7 @@ impl PdmApp {
                 .when(self.downloads.is_empty(), |this| {
                     this.child(
                         Button::new("empty-add")
-                            .rounded(px(8.0))
+                            .rounded(px(6.0))
                             .primary()
                             .small()
                             .icon(AssetIcon::Plus)
@@ -2322,7 +2322,7 @@ impl PdmApp {
                 .when(!self.downloads.is_empty(), |this| {
                     this.child(
                         Button::new("empty-reset")
-                            .rounded(px(8.0))
+                            .rounded(px(6.0))
                             .ghost()
                             .small()
                             .label("Reset filters")
@@ -2431,7 +2431,7 @@ impl PdmApp {
 
         let checkbox = div()
             .id(SharedString::from(format!("check-{}", item.id)))
-            .size(px(18.0))
+            .size(px(16.0))
             .rounded(px(4.0))
             .border_1()
             .border_color(if is_selected {
@@ -2651,7 +2651,7 @@ impl PdmApp {
             .gap_2()
             .px_3()
             .py_2()
-            .min_h(px(64.0))
+            .min_h(px(56.0))
             .border_b_1()
             .border_color(palette.border_subtle)
             .when(is_focused, |this| {
@@ -2685,12 +2685,12 @@ impl PdmApp {
                 let icon_open_id = item.id.clone();
                 div()
                     .id(SharedString::from(format!("row-icon-{}", item.id)))
-                    .size(px(38.0))
-                    .rounded(px(10.0))
+                    .size(px(32.0))
+                    .rounded(px(8.0))
                     .flex_shrink_0()
                     .border_1()
-                    .border_color(category_color.opacity(0.20))
-                    .bg(category_color.opacity(0.10))
+                    .border_color(palette.border_subtle)
+                    .bg(palette.surface_raised)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2704,10 +2704,10 @@ impl PdmApp {
                             },
                         ))
                     })
-                    .child(icon_element(
+                                        .child(icon_element(
                         file_icon(&item.file_name),
                         category_color,
-                        px(20.0),
+                        px(18.0),
                     ))
             })
             .child(name_cell)
@@ -2733,7 +2733,7 @@ impl PdmApp {
                                 .bg(status_color.opacity(0.11))
                                 .child(pulse_dot(
                                     status_color,
-                                    px(6.0),
+                                    px(5.0),
                                     format::is_active(&item.status) && !self.reduce_motion,
                                     SharedString::from(format!("row-dot-pill-{}", item.id)),
                                 ))
@@ -2769,12 +2769,12 @@ impl PdmApp {
                             indeterminate_bar(
                                 palette,
                                 bar_color,
-                                px(6.0),
+                                px(4.0),
                                 !self.reduce_motion,
                                 SharedString::from(format!("row-indeterminate-{}", item.id)),
                             )
                         } else {
-                            progress_bar(palette, fraction, bar_color, px(6.0))
+                            progress_bar(palette, fraction, bar_color, px(4.0))
                         },
                     )
                     .child(
@@ -2905,7 +2905,7 @@ impl PdmApp {
                 },
                 px(7.0),
                 active > 0 && !self.reduce_motion,
-                "status-bar-dot",
+                SharedString::from("status-bar-dot"),
             ))
             .child(
                 div()
@@ -3028,7 +3028,7 @@ impl PdmApp {
             .id("details-panel")
             .flex()
             .flex_col()
-            .w(px(336.0))
+            .w(px(304.0))
             .flex_shrink_0()
             .min_h_0()
             .h_full()
@@ -3036,8 +3036,8 @@ impl PdmApp {
             .border_color(palette.border_subtle)
             .bg(palette.surface)
             .overflow_y_scroll()
-            .p_4()
-            .gap_3()
+            .p_3()
+            .gap_2()
             .child(
                 div()
                     .flex()
@@ -3046,12 +3046,12 @@ impl PdmApp {
                     .gap_2()
                     .child(
                         div()
-                            .size(px(44.0))
-                            .rounded(px(12.0))
+                            .size(px(38.0))
+                            .rounded(px(8.0))
                             .flex_shrink_0()
                             .border_1()
-                            .border_color(category_color.opacity(0.22))
-                            .bg(category_color.opacity(0.10))
+                            .border_color(palette.border_subtle)
+                            .bg(palette.surface_raised)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3115,11 +3115,11 @@ impl PdmApp {
                 palette,
                 fraction,
                 if item.status == "completed" {
-                    status_color.opacity(0.45)
+                    status_color.opacity(0.55)
                 } else {
                     status_color
                 },
-                px(8.0),
+                px(6.0),
             ))
             .child(
                 div()
@@ -3383,7 +3383,7 @@ impl PdmApp {
                             palette,
                             seg_fraction,
                             palette.primary,
-                            px(5.0),
+                            px(4.0),
                         )),
                 );
             }
@@ -3518,7 +3518,7 @@ impl PdmApp {
                     .w(width)
                     .max_w_full()
                     .max_h_full()
-                    .rounded(px(14.0))
+                    .rounded(px(10.0))
                     .border_1()
                     .border_color(palette.border)
                     .bg(palette.surface_raised)
@@ -3532,8 +3532,8 @@ impl PdmApp {
                             .flex_row()
                             .items_start()
                             .gap_2()
-                            .px_5()
-                            .py_4()
+                            .px_4()
+                            .py_3()
                             .border_b_1()
                             .border_color(palette.border_subtle)
                             .child(
@@ -3544,7 +3544,7 @@ impl PdmApp {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(px(16.0))
+                                            .text_size(px(15.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(palette.text)
                                             .child(title.to_string()),
@@ -6452,9 +6452,9 @@ impl PdmApp {
             .flex()
             .flex_col()
             .gap_1()
-            .w(px(232.0))
+            .w(px(216.0))
             .p_1()
-            .rounded(px(10.0))
+            .rounded(px(8.0))
             .border_1()
             .border_color(palette.border)
             .bg(palette.surface_raised)
@@ -6476,9 +6476,9 @@ impl PdmApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .h(px(32.0))
+                    .h(px(28.0))
                     .px_2()
-                    .rounded(px(6.0))
+                    .rounded(px(5.0))
                     .cursor_pointer()
                     .hover(|s| s.bg(palette.hover))
                     .child(icon_element(
@@ -6600,7 +6600,7 @@ impl PdmApp {
             .flex()
             .flex_col()
             .gap_2()
-            .w(px(360.0))
+            .w(px(340.0))
             .max_w_full();
 
         for (index, notice) in self.notices.clone().iter().enumerate() {
@@ -6617,10 +6617,11 @@ impl PdmApp {
                     .flex_row()
                     .items_start()
                     .gap_2()
-                    .p_3()
-                    .rounded(px(12.0))
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.0))
                     .border_1()
-                    .border_color(color.opacity(0.35))
+                    .border_color(palette.border)
                     .bg(palette.surface_raised)
                     .shadow_lg()
                     .child(icon_element(icon, color, px(18.0)))
@@ -6660,8 +6661,8 @@ impl PdmApp {
 
 fn checkbox_visual(palette: &Palette, checked: bool) -> AnyElement {
     div()
-        .size(px(19.0))
-        .rounded(px(5.0))
+        .size(px(16.0))
+        .rounded(px(4.0))
         .border_1()
         .border_color(if checked {
             palette.primary
@@ -6678,7 +6679,7 @@ fn checkbox_visual(palette: &Palette, checked: bool) -> AnyElement {
         .justify_center()
         .flex_shrink_0()
         .when(checked, |this| {
-            this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(13.0)))
+            this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(11.0)))
         })
         .into_any_element()
 }

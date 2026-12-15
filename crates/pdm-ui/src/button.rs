@@ -198,22 +198,22 @@ impl RenderOnce for Button {
         };
         let (height, text_size, icon_size, pad_x) = match self.size {
             Size::Default => (
-                px(32.0),
-                px(14.0),
-                px(16.0),
-                if self.compact { px(8.0) } else { px(12.0) },
+                px(30.0),
+                px(13.0),
+                px(15.0),
+                if self.compact { px(8.0) } else { px(10.0) },
             ),
             Size::Small => (
-                px(28.0),
-                px(13.0),
+                px(26.0),
+                px(12.0),
                 px(14.0),
-                if self.compact { px(6.0) } else { px(10.0) },
+                if self.compact { px(6.0) } else { px(9.0) },
             ),
             Size::XSmall => (
-                px(24.0),
+                px(22.0),
+                px(11.0),
                 px(12.0),
-                px(12.0),
-                if self.compact { px(4.0) } else { px(8.0) },
+                if self.compact { px(4.0) } else { px(7.0) },
             ),
         };
 

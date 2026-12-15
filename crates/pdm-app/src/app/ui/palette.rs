@@ -8,11 +8,13 @@ pub(crate) struct Palette {
     pub(crate) background: Hsla,
     pub(crate) surface: Hsla,
     pub(crate) surface_raised: Hsla,
+    pub(crate) secondary: Hsla,
     pub(crate) sidebar: Hsla,
     pub(crate) border: Hsla,
     pub(crate) border_subtle: Hsla,
     pub(crate) text: Hsla,
     pub(crate) faint: Hsla,
+    pub(crate) muted_text: Hsla,
     pub(crate) primary: Hsla,
     pub(crate) primary_fg: Hsla,
     pub(crate) accent: Hsla,
@@ -40,11 +42,13 @@ impl Palette {
             background: t.background,
             surface: t.list,
             surface_raised: t.surface_raised,
+            secondary: t.secondary,
             sidebar: t.sidebar,
             border: t.border,
             border_subtle: t.border_subtle,
             text: t.foreground,
             faint: t.muted_foreground,
+            muted_text: t.muted_text,
             primary: t.primary,
             primary_fg: t.primary_foreground,
             accent: t.accent,
@@ -78,9 +82,9 @@ impl Palette {
 
 pub(crate) fn overlay_color() -> Hsla {
     Hsla {
-        h: 222.0 / 360.0,
-        s: 0.42,
-        l: 0.05,
-        a: 0.62,
+        h: 220.0 / 360.0,
+        s: 0.08,
+        l: 0.03,
+        a: 0.66,
     }
 }

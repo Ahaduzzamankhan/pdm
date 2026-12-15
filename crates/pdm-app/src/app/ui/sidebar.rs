@@ -34,8 +34,8 @@ impl PdmApp {
             .pt_3()
             .pb_1()
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(palette.faint)
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(palette.muted_text)
             .child(label.to_string())
             .into_any_element()
     }
@@ -57,7 +57,7 @@ impl PdmApp {
             .id("sidebar")
             .flex()
             .flex_col()
-            .w(if collapsed { px(64.0) } else { px(240.0) })
+            .w(if collapsed { px(56.0) } else { px(216.0) })
             .flex_shrink_0()
             .min_h_0()
             .h_full()
@@ -80,8 +80,8 @@ impl PdmApp {
                             div()
                                 .flex_1()
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(palette.faint)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(palette.muted_text)
                                 .child("LIBRARY"),
                         )
                     })
@@ -230,13 +230,13 @@ impl PdmApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .h(px(34.0))
+                    .h(px(30.0))
                     .px_2()
-                    .rounded(px(8.0))
+                    .rounded(px(6.0))
                     .cursor_pointer()
                     .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
-                    .child(icon_element(AssetIcon::Clock, palette.faint, px(16.0)))
+                    .child(icon_element(AssetIcon::Clock, palette.faint, px(15.0)))
                     .when(!collapsed, |this| {
                         this.child(
                             div()
@@ -261,13 +261,13 @@ impl PdmApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .h(px(34.0))
+                    .h(px(30.0))
                     .px_2()
-                    .rounded(px(8.0))
+                    .rounded(px(6.0))
                     .cursor_pointer()
                     .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
-                    .child(icon_element(AssetIcon::Settings, palette.faint, px(16.0)))
+                    .child(icon_element(AssetIcon::Settings, palette.faint, px(15.0)))
                     .when(!collapsed, |this| {
                         this.child(
                             div()
@@ -328,7 +328,7 @@ impl PdmApp {
                 div()
                     .pr_1()
                     .text_xs()
-                    .text_color(palette.faint)
+                    .text_color(palette.muted_text)
                     .child("Sort"),
             );
         for key in keys {
@@ -376,7 +376,7 @@ impl PdmApp {
                     .items_center()
                     .gap_3()
                     .px_3()
-                    .py_3()
+                    .py_2()
                     .child(
                         Button::new("toggle-sidebar")
                             .rounded(px(7.0))
@@ -411,7 +411,7 @@ impl PdmApp {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(px(17.0))
+                                    .text_size(px(15.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(palette.text)
                                     .child(title),
@@ -498,7 +498,7 @@ impl PdmApp {
             .truncate()
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(palette.faint)
+            .text_color(palette.muted_text)
             .child("Name");
         name_caption.style().flex_grow = Some(2.5);
 
@@ -508,11 +508,11 @@ impl PdmApp {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .h(px(30.0))
+                .h(px(26.0))
                 .px_3()
                 .border_t_1()
                 .border_color(palette.border_subtle)
-                .bg(palette.list)
+                .bg(palette.secondary)
                 .child(
                     div()
                         .id("select-all")
@@ -547,7 +547,7 @@ impl PdmApp {
                         .flex_shrink_0()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint)
+                        .text_color(palette.muted_text)
                         .child(if self.show_details { "" } else { "Status" }),
                 )
                 .child(
@@ -556,7 +556,7 @@ impl PdmApp {
                         .flex_shrink_0()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint)
+                        .text_color(palette.muted_text)
                         .child("Progress"),
                 )
                 .when(!self.show_details, |this| {
