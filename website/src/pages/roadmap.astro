@@ -52,46 +52,76 @@ const STAGES = [
   },
   {
     id: "acceleration",
-    version: "On main",
+    version: "0.3.2",
     short: "Acceleration",
     title: "Network acceleration",
-    status: "loading",
+    status: "done",
     summary:
-      "The current lap: squeeze overhead out of every transfer — warmer connection pools, fewer tiny reads, and keep-alive probes so segment sockets survive quiet moments.",
+      "Squeezing overhead out of every transfer: warmer connection pools, fewer tiny reads, and keep-alive probes so segment sockets survive quiet moments.",
     points: [
       "Idle connection pool raised to 64 per host",
       "HTTP chunk coalescing into ~256 KiB deliveries",
       "HTTP/2 keep-alive on long-lived connections",
     ],
-    note: "Implemented on main and in CI — it flips to Done in the next tagged release.",
+    note: "Shipped in 0.3.2, together with the checkpoint/performance pass.",
   },
   {
     id: "power",
-    version: "0.3.0",
+    version: "0.3.1",
     short: "Power features",
     title: "Power features",
-    status: "loading",
+    status: "done",
     summary:
       "0.3 is the power-user lap: deeper automation around queues and schedules, and more of the GUI's abilities reachable from the terminal.",
     points: [
-      "Smarter queue and schedule automation",
-      "Video-aware downloads from the CLI path",
-      "Richer per-download actions and history tools",
+      "Download rules, profiles, bandwidth schedules and batch intake",
+      "Smart media routing (video/HLS/DASH via yt-dlp pipeline)",
+      "Reliability recovery: retries and stall watchdog restarts",
     ],
-    note: "Planned for 0.3.0 — nothing here is claimed as shipped yet.",
+    note: "Shipped in 0.3.1: rules, profiles, bandwidth windows, clipboard capture, media routing and reliability recovery.",
+  },
+  {
+    id: "animation",
+    version: "0.3.2",
+    short: "Animation & MSI",
+    title: "Animation system & installers",
+    status: "done",
+    summary:
+      "0.3.2 makes PDM feel premium and installs simpler: a central GPUI animation system (smooth scrolling, download/updater motion, toasts, transitions) with reduced-motion support, plus a WiX MSI alongside the Inno Setup installer in every Windows release.",
+    points: [
+      "Smooth wheel scrolling; trackpads keep native momentum",
+      "Smoothed download progress/speed, completion pulses, toast exits",
+      "MSI installer signed into checksums.txt and the update manifest",
+    ],
+    note: "Shipped in 0.3.2 — including the website redesign and code-built app preview.",
+  },
+  {
+    id: "android",
+    version: "0.0.2",
+    short: "Android",
+    title: "PDM for Android",
+    status: "done",
+    summary:
+      "Early Android builds are published: React Native screens over the same Rust download engine via a UniFFI bridge — same segments, same resume, same honesty rules, adapted to Android storage and background limits.",
+    points: [
+      "Shared Rust core via UniFFI bridge — Kotlin is only the platform layer",
+      "Foreground service with progress notification, SAF folder access",
+      "Debug-signed APKs published (arm64-v8a, armeabi-v7a, x86_64, universal)",
+    ],
+    note: "Shipped as early 0.0.x APKs (android-v0.0.1 / 0.0.2). A hardened, store-ready build is still ahead — until then these stay honestly debug-signed.",
   },
   {
     id: "signing",
     version: "0.4.0",
     short: "Signing",
-    title: "Signed and notarized builds",
+    title: "Signing & notarization",
     status: "loading",
     summary:
-      "0.4 removes the warnings: code signing for Windows and notarization for macOS, plus signed update verification once release keys are configured.",
+      "0.4 is about trust: macOS code signing and notarization so Gatekeeper stays quiet, and signed update verification once release keys are configured. Windows Authenticode was evaluated and dropped for now — builds remain honestly unsigned with checksum verification.",
     points: [
-      "Authenticode signing for Windows builds",
-      "macOS notarization so Gatekeeper stays quiet",
-      "Signed update checks once keys are in place",
+      "macOS code signing + notarization so Gatekeeper stays quiet",
+      "Signed update checks once release keys are configured",
+      "Revisit Windows Authenticode only with a real CA certificate",
     ],
     note: "Depends on real certificates — until then every build stays honestly unsigned.",
   },
@@ -102,9 +132,9 @@ const STAGES = [
     title: "Platform polish",
     status: "loading",
     summary:
-      "0.5 is fit and finish per platform: parity passes on Linux and macOS, accessibility reviews, and groundwork for localization.",
+      "0.5 is fit and finish per platform: parity passes on Linux and macOS, accessibility reviews, and groundwork for localization. The animation system and reduced-motion support already shipped early in 0.3.2.",
     points: [
-      "Linux and macOS parity passes",
+      "Linux and macOS parity passes (animation system shipped in 0.3.2)",
       "Accessibility and keyboard-flow reviews",
       "Localization groundwork in the UI layer",
     ],
@@ -123,22 +153,7 @@ const STAGES = [
       "Scriptable CLI and service surfaces",
       "Shared headless core extracted for future clients",
     ],
-    note: "The next milestone turns exploration into a planned mobile app.",
-  },
-  {
-    id: "android",
-    version: "Planned",
-    short: "Android",
-    title: "PDM for Android",
-    status: "loading",
-    summary:
-      "A planned mobile app: Kotlin screens on top of the same Rust engine that powers the desktop — same segments, same resume, same honesty rules, adapted to Android storage and background limits.",
-    points: [
-      "Shared Rust core via a UniFFI bridge — Kotlin only draws the UI",
-      "SAF folder picker and a foreground service with progress notification",
-      "Start with HTTP/HTTPS, then grow protocol by protocol",
-    ],
-    note: "Planned, not shipped: the mobile UI is already prototyped and designed, but no Android build exists yet. It stays Loading until an Android build actually ships.",
+    note: "Extension auto-install (0.3.1) and the independent engine core already shipped; 0.6 matures the surfaces mobile clients will reuse.",
   },
   {
     id: "performance",
@@ -209,8 +224,7 @@ const railFillPercent =
   doneStages.length > 1
     ? ((doneStages.length - 1) / (STAGES.length - 1)) * 100
     : 0;
-const defaultStage =
-  STAGES.find((s) => s.id === "acceleration") ?? STAGES[0];
+const defaultStage = loadingStages[0] ?? STAGES[STAGES.length - 1];
 const currentStage = loadingStages[0] ?? STAGES[STAGES.length - 1];
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 
@@ -1108,7 +1122,9 @@ const statusLabel = (stage) =>
       });
     });
 
-    var initial = sourceButton("acceleration") || stageButtons[0];
+    var initial =
+      document.querySelector('[data-status="loading"][data-stage-id]') ||
+      stageButtons[0];
     if (initial) selectStage(initial.getAttribute("data-stage-id"));
   </script>
 </BaseLayout>
