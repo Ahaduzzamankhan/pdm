@@ -47,7 +47,10 @@ Set-StrictMode -Version Latest
 
 $ArtifactDir = (Resolve-Path -LiteralPath $ArtifactDir).Path
 $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_TIMESTAMP_URL)) {
-    'http://timestamp.digicert.com'
+    # Microsoft's TSA (same Azure network as the GitHub runners): the DigiCert
+    # endpoint took minutes per file in CI due to slow/throttled responses
+    # and long WinTrust retries, ×5 artifacts sequentially.
+    'http://timestamp.acs.microsoft.com'
 }
 else {
     $env:WINDOWS_SIGNING_TIMESTAMP_URL.Trim()

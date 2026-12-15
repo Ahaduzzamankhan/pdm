@@ -122,7 +122,8 @@ package assets → decode PFX from secret → import to Cert:\CurrentUser\My
 
 - digests: SHA-256 for the file and SHA-256 for the timestamp response.
 - timestamp: trusted RFC 3161 server (`WINDOWS_SIGNING_TIMESTAMP_URL`),
-  default `http://timestamp.digicert.com`.
+  default `http://timestamp.acs.microsoft.com` (Microsoft TSA — fast from
+  Azure-hosted runners; the DigiCert endpoint took minutes per file).
 - signed files: `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe`, the Inno
   Setup `…-setup.exe`, and the WiX `….msi`.
 - verification runs immediately after signing; any non-zero exit fails the
@@ -154,7 +155,7 @@ in the tree. Certificate format: base64 of a password-protected PFX.
 base64 -w0 signing-cert.pfx > cert.b64         # macOS: base64 -i cert.pfx -o cert.b64
 gh secret set WINDOWS_SIGNING_CERTIFICATE < cert.b64
 gh secret set WINDOWS_SIGNING_CERTIFICATE_PASSWORD
-gh secret set WINDOWS_SIGNING_TIMESTAMP_URL --body "http://timestamp.digicert.com"
+gh secret set WINDOWS_SIGNING_TIMESTAMP_URL --body "http://timestamp.acs.microsoft.com"
 rm cert.b64 signing-cert.pfx
 ```
 
