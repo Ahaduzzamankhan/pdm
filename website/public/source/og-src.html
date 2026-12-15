@@ -1,0 +1,126 @@
+﻿<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #121317; }
+  #og {
+    width: 1200px; height: 630px; position: relative; overflow: hidden;
+    background: #121317; color: #E2E8F0;
+    font-family: "Inter Tight", Inter, -apple-system, "Segoe UI", sans-serif;
+    padding: 54px 64px;
+  }
+  #og::after {
+    content: ""; position: absolute; inset: 18px; border: 1px solid #1E222B;
+    border-radius: 18px; pointer-events: none;
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { width: 40px; height: 40px; border-radius: 9px; }
+  .brand .name { font-size: 23px; font-weight: 800; letter-spacing: .01em; }
+  .brand .tag { color: #94A3B8; font-size: 14px; margin-left: 2px; }
+  .ver {
+    font-family: "Space Mono", monospace; font-size: 13px; color: #94A3B8;
+    border: 1px solid #262A33; background: #16181E; border-radius: 999px; padding: 6px 14px;
+  }
+  .ver b { color: #3B82F6; }
+  .main { margin-top: 74px; width: 580px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid #262A33; background: #16181E; border-radius: 999px;
+    color: #94A3B8; font-size: 12.5px; font-weight: 600; padding: 6px 14px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 999px; background: #10B981; }
+  h1 { font-size: 66px; line-height: 1.04; letter-spacing: -.02em; font-weight: 800; margin-top: 26px; }
+  h1 .accent { color: #3B82F6; }
+  .sub { color: #94A3B8; font-size: 19px; line-height: 1.5; margin-top: 20px; max-width: 530px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 34px; }
+  .chips span {
+    font-family: "Space Mono", monospace; font-size: 12.5px; color: #94A3B8;
+    border: 1px solid #262A33; background: #16181E; border-radius: 999px; padding: 7px 14px;
+  }
+  .chips b { color: #3B82F6; }
+  .card {
+    position: absolute; right: 64px; top: 150px; width: 428px;
+    background: #16181E; border: 1px solid #262A33; border-radius: 12px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.5);
+  }
+  .bar {
+    display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px;
+    border-bottom: 1px solid #262A33; background: #0D0E11; font-size: 13px; color: #94A3B8;
+  }
+  .bar img { width: 19px; height: 19px; border-radius: 4px; }
+  .bar .t { color: #E2E8F0; font-weight: 700; }
+  .bar .dots { margin-left: auto; display: flex; gap: 7px; }
+  .bar .dots i { width: 9px; height: 9px; border-radius: 999px; background: #262A33; display: block; }
+  .row { padding: 13px 16px 12px; border-bottom: 1px solid #262A33; }
+  .r1 { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  .file {
+    font-family: "Space Mono", monospace; font-size: 10px; font-weight: 700; color: #3B82F6;
+    background: #172554; border: 1px solid #262A33; border-radius: 5px; padding: 3px 6px; min-width: 36px; text-align: center;
+  }
+  .fname { color: #E2E8F0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .size { margin-left: auto; font-family: "Space Mono", monospace; font-size: 11.5px; color: #94A3B8; flex-shrink: 0; }
+  .r2 { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .track { flex: 1; height: 6px; border-radius: 999px; background: #262A33; overflow: hidden; }
+  .fill { height: 100%; border-radius: 999px; }
+  .pct { font-family: "Space Mono", monospace; font-size: 11.5px; color: #94A3B8; width: 38px; text-align: right; }
+  .st { font-size: 10.5px; font-weight: 700; border: 1px solid; border-radius: 999px; padding: 2px 9px; background: #0D0E11; }
+  .st.down { color: #3B82F6; border-color: #3B82F6; }
+  .st.done { color: #10B981; border-color: #10B981; }
+  .foot {
+    display: flex; gap: 18px; padding: 10px 16px; background: #0D0E11;
+    border-top: 1px solid #262A33; color: #94A3B8;
+    font-family: "Space Mono", monospace; font-size: 11.5px;
+  }
+</style>
+</head>
+<body>
+<div id="og">
+  <div class="top">
+    <div class="brand">
+      <img src="../icon.png" alt="" />
+      <span class="name">PDM</span>
+      <span class="tag">Public Download Manager</span>
+    </div>
+    <span class="ver">latest&nbsp; <b>v0.3.2</b></span>
+  </div>
+  <div class="main">
+    <span class="chip"><span class="dot"></span> Free &amp; open source · MIT</span>
+    <h1>Downloads,<br /><span class="accent">handled properly.</span></h1>
+    <p class="sub">A fast native desktop download manager for Windows, Linux and macOS — 32 parallel connections, segment stealing, byte-exact resume.</p>
+    <div class="chips">
+      <span><b>32×</b> parallel</span>
+      <span>HTTP/3 · FTP · SFTP</span>
+      <span>BitTorrent</span>
+      <span>YouTube / yt-dlp</span>
+      <span>SHA-256 verified</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="bar">
+      <img src="../icon.png" alt="" />
+      <span class="t">PDM</span>
+      <span>All Downloads</span>
+      <span class="dots"><i></i><i></i><i></i></span>
+    </div>
+    <div class="row">
+      <div class="r1"><span class="file">iso</span><span class="fname">ubuntu-24.04-desktop-amd64.iso</span><span class="size">5.8 GB</span></div>
+      <div class="r2"><span class="track"><span class="fill" style="display:block;width:68%;background:#3B82F6"></span></span><span class="pct">68%</span><span class="st down">Downloading</span></div>
+    </div>
+    <div class="row">
+      <div class="r1"><span class="file">mp4</span><span class="fname">Fireship — Rust in 100 seconds.mp4</span><span class="size">184 MB</span></div>
+      <div class="r2"><span class="track"><span class="fill" style="display:block;width:34%;background:#3B82F6"></span></span><span class="pct">34%</span><span class="st down">Downloading</span></div>
+    </div>
+    <div class="row">
+      <div class="r1"><span class="file">msi</span><span class="fname">blender-4.3.2-windows-x64.msi</span><span class="size">320 MB</span></div>
+      <div class="r2"><span class="track"><span class="fill" style="display:block;width:100%;background:#10B981"></span></span><span class="pct">100%</span><span class="st done">Completed</span></div>
+    </div>
+    <div class="foot"><span>2 active</span><span>18.4 MB/s</span><span>32 connections / file</span></div>
+  </div>
+</div>
+</body>
+</html>

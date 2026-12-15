@@ -1,0 +1,169 @@
+﻿<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0B0C0F; }
+  #poster {
+    width: 1080px; height: 1440px; position: relative; overflow: hidden;
+    background: #0B0C0F; color: #E2E8F0;
+    font-family: "Inter Tight", Inter, -apple-system, "Segoe UI", sans-serif;
+    padding: 60px 64px;
+  }
+  .glow {
+    position: absolute; width: 900px; height: 900px; right: -260px; top: -260px;
+    background: radial-gradient(circle, rgba(59,130,246,.30) 0%, rgba(59,130,246,.08) 38%, rgba(59,130,246,0) 68%);
+  }
+  #poster::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 220px rgba(0,0,0,.62);
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 2; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand img { width: 54px; height: 54px; border-radius: 12px; }
+  .brand .name { font-size: 31px; font-weight: 800; letter-spacing: .01em; }
+  .brand .tag { color: #94A3B8; font-size: 16px; margin-left: 4px; font-weight: 500; }
+  .ver {
+    font-family: "Space Mono", monospace; font-size: 14px; color: #94A3B8;
+    border: 1px solid #262A33; background: #16181E; border-radius: 999px; padding: 8px 18px;
+  }
+  .ver b { color: #3B82F6; }
+  .main { margin-top: 48px; position: relative; z-index: 2; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 9px;
+    border: 1px solid #262A33; background: #16181E; border-radius: 999px;
+    color: #94A3B8; font-size: 14px; font-weight: 600; padding: 8px 18px;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 999px; background: #10B981; }
+  h1 { font-size: 88px; line-height: 1.02; letter-spacing: -.02em; font-weight: 900; margin-top: 26px; text-transform: uppercase; }
+  h1 .accent { color: #3B82F6; }
+  .sub { color: #A8B3C2; font-size: 21px; line-height: 1.5; margin-top: 22px; max-width: 760px; font-weight: 500; }
+  .card {
+    margin-top: 48px; position: relative; z-index: 2;
+    background: #16181E; border: 1px solid #2A3040; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0,0,0,.6);
+  }
+  .bar {
+    display: flex; align-items: center; gap: 11px; height: 54px; padding: 0 20px;
+    border-bottom: 1px solid #262A33; background: #0D0E11; font-size: 15.5px; color: #94A3B8;
+  }
+  .bar img { width: 24px; height: 24px; border-radius: 5px; }
+  .bar .t { color: #E2E8F0; font-weight: 700; }
+  .bar .dots { margin-left: auto; display: flex; gap: 8px; }
+  .bar .dots i { width: 10px; height: 10px; border-radius: 999px; background: #2A3040; display: block; }
+  .row { padding: 19px 21px 17px; border-bottom: 1px solid #262A33; }
+  .r1 { display: flex; align-items: center; gap: 11px; font-size: 16px; }
+  .file {
+    font-family: "Space Mono", monospace; font-size: 12px; font-weight: 700; color: #3B82F6;
+    background: #172554; border: 1px solid #262A33; border-radius: 6px; padding: 4px 8px; min-width: 44px; text-align: center;
+  }
+  .fname { color: #E2E8F0; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .size { margin-left: auto; font-family: "Space Mono", monospace; font-size: 14px; color: #94A3B8; flex-shrink: 0; }
+  .r2 { display: flex; align-items: center; gap: 11px; margin-top: 13px; }
+  .track { flex: 1; height: 9px; border-radius: 999px; background: #262A33; overflow: hidden; }
+  .fill { height: 100%; border-radius: 999px; }
+  .pct { font-family: "Space Mono", monospace; font-size: 14px; color: #94A3B8; width: 46px; text-align: right; }
+  .st { font-size: 12.5px; font-weight: 700; border: 1px solid; border-radius: 999px; padding: 3px 12px; background: #0D0E11; }
+  .st.down { color: #3B82F6; border-color: #3B82F6; }
+  .st.done { color: #10B981; border-color: #10B981; }
+  .foot {
+    display: flex; gap: 20px; padding: 13px 21px; background: #0D0E11;
+    border-top: 1px solid #262A33; color: #94A3B8;
+    font-family: "Space Mono", monospace; font-size: 13.5px;
+  }
+  .stats { display: flex; gap: 40px; margin-top: 32px; position: relative; z-index: 2; }
+  .stat .num { font-family: "Space Mono", monospace; font-size: 38px; font-weight: 700; color: #3B82F6; line-height: 1; }
+  .stat .lbl { color: #94A3B8; font-size: 12.5px; margin-top: 7px; font-weight: 600; letter-spacing: .04em; }
+  .included {
+    margin-top: 30px; position: relative; z-index: 2;
+    border: 1px solid #262A33; border-radius: 14px; background: #16181E; overflow: hidden;
+  }
+  .included-head {
+    padding: 15px 22px; border-bottom: 1px solid #262A33; background: #0D0E11;
+    font-family: "Space Mono", monospace; font-size: 12.5px; font-weight: 700;
+    letter-spacing: .16em; color: #94A3B8;
+  }
+  .included-head b { color: #3B82F6; }
+  .included-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .inc-cell { padding: 12px 22px; border-left: 1px solid #262A33; font-size: 15px; }
+  .inc-cell:nth-child(odd) { border-left: none; }
+  .inc-cell:nth-child(n+3) { border-top: 1px solid #262A33; }
+  .inc-cell .ck { color: #3B82F6; font-weight: 800; margin-right: 9px; }
+  .inc-cell strong { color: #E2E8F0; font-weight: 700; }
+  .inc-cell span { color: #94A3B8; }
+  .bottombar {
+    position: absolute; left: 64px; right: 64px; bottom: 48px; z-index: 2;
+    border-top: 1px solid #232833; padding-top: 22px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: "Space Mono", monospace; font-size: 13px; letter-spacing: .14em; color: #64748B;
+  }
+  .bottombar b { color: #94A3B8; font-weight: 700; }
+  .bottombar .url { letter-spacing: .02em; color: #3B82F6; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="poster">
+  <div class="glow"></div>
+  <div class="top">
+    <div class="brand">
+      <img src="../icon.png" alt="" />
+      <span class="name">PDM</span>
+      <span class="tag">Public Download Manager</span>
+    </div>
+    <span class="ver">latest&nbsp; <b>v0.3.2</b> &nbsp;·&nbsp; MIT</span>
+  </div>
+  <div class="main">
+    <span class="chip"><span class="dot"></span> Free &amp; open source · Rust + GPUI</span>
+    <h1>Downloads,<br /><span class="accent">handled properly.</span></h1>
+    <p class="sub">Segmented parallel transfers, mirror rotation, a stall watchdog that never blinks — and byte-exact resume after anything.</p>
+  </div>
+  <div class="card">
+    <div class="bar">
+      <img src="../icon.png" alt="" />
+      <span class="t">PDM</span>
+      <span>All Downloads</span>
+      <span class="dots"><i></i><i></i><i></i></span>
+    </div>
+    <div class="row">
+      <div class="r1"><span class="file">iso</span><span class="fname">ubuntu-24.04-desktop-amd64.iso</span><span class="size">5.8 GB</span></div>
+      <div class="r2"><span class="track"><span class="fill" style="display:block;width:68%;background:#3B82F6"></span></span><span class="pct">68%</span><span class="st down">Downloading</span></div>
+    </div>
+    <div class="row">
+      <div class="r1"><span class="file">mp4</span><span class="fname">Fireship — Rust in 100 seconds.mp4</span><span class="size">184 MB</span></div>
+      <div class="r2"><span class="track"><span class="fill" style="display:block;width:34%;background:#3B82F6"></span></span><span class="pct">34%</span><span class="st down">Downloading</span></div>
+    </div>
+    <div class="row">
+      <div class="r1"><span class="file">msi</span><span class="fname">blender-4.3.2-windows-x64.msi</span><span class="size">320 MB</span></div>
+      <div class="r2"><span class="track"><span class="fill" style="display:block;width:100%;background:#10B981"></span></span><span class="pct">100%</span><span class="st done">Completed</span></div>
+    </div>
+    <div class="foot"><span>2 active</span><span>18.4 MB/s</span><span>32 connections / file</span></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="num">32×</div><div class="lbl">CONNECTIONS / FILE</div></div>
+    <div class="stat"><div class="num">100%</div><div class="lbl">BYTE-EXACT RESUME</div></div>
+    <div class="stat"><div class="num">16</div><div class="lbl">CONCURRENT</div></div>
+    <div class="stat"><div class="num">0</div><div class="lbl">TRACKING · ADS · ACCOUNTS</div></div>
+  </div>
+  <div class="included">
+    <div class="included-head">EVERYTHING INCLUDED — <b>FREE FOREVER</b></div>
+    <div class="included-grid">
+      <div class="inc-cell"><span class="ck">✓</span><strong>Parallel downloads</strong> <span>— up to 32 connections</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Byte-exact resume</strong> <span>— burn the connection, keep every byte</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Browser capture</strong> <span>— Chrome, Edge, Brave, Firefox</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Video downloads</strong> <span>— YouTube &amp; 1000+ sites via yt-dlp</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Rules, profiles &amp; schedules</strong> <span>— automate every queue</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Batch intake</strong> <span>— txt/csv lists + clipboard capture</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Speed limiter</strong> <span>— global cap + bandwidth windows</span></div>
+      <div class="inc-cell"><span class="ck">✓</span><strong>Auto-retry &amp; stall watchdog</strong> <span>— stalls restarted instantly</span></div>
+    </div>
+  </div>
+  <div class="bottombar">
+    <span><b>WINDOWS</b> · <b>MACOS</b> · <b>LINUX</b> · ANDROID (EARLY)</span>
+    <span class="url">pdmdesktop.vercel.app</span>
+  </div>
+</div>
+</body>
+</html>
