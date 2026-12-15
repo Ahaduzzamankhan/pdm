@@ -7,6 +7,7 @@
 //! channel (see `services::mod`) and are drained at the top of `render`, so
 //! engine progress coalesces into at most one repaint per frame tick.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -26,8 +27,8 @@ mod ui;
 
 use self::ui::palette::{Palette, overlay_color};
 use self::ui::widgets::{
-    domain_of, field_row, file_icon, icon_element, indeterminate_bar, input_value, make_input,
-    mono_element, progress_bar, pulse_dot, set_input, status_rank, text_element,
+    IndeterminateBarView, PulseDotView, domain_of, field_row, file_icon, icon_element, input_value,
+    make_input, mono_element, progress_bar, set_input, status_rank, text_element,
 };
 
 gpui::actions!(
@@ -307,6 +308,10 @@ pub struct PdmApp {
     speed_history: VecDeque<u64>,
     speed_history_id: Option<String>,
     speed_tick: u64,
+    /// Entity-isolated looping animations. Each animated view can request its
+    /// own next frame without forcing the whole app view to re-render.
+    pulse_views: RefCell<HashMap<String, Entity<PulseDotView>>>,
+    bar_views: RefCell<HashMap<String, Entity<IndeterminateBarView>>>,
 }
 
 fn shutdown_pc() {
@@ -525,6 +530,8 @@ impl PdmApp {
             speed_history: VecDeque::new(),
             speed_history_id: None,
             speed_tick: 0,
+            pulse_views: RefCell::new(HashMap::new()),
+            bar_views: RefCell::new(HashMap::new()),
         };
 
         // OS-initiated closes (Alt+F4, taskbar Close) go through the same
@@ -615,6 +622,76 @@ impl PdmApp {
 
     fn send(&self, cmd: Command) {
         let _ = self.cmd_tx.send(cmd);
+    }
+
+    /// Get (or create) the small entity that draws a pulse dot. The entity is
+    /// cached by key so its animation phase survives parent re-renders.
+    fn pulse_view(
+        &self,
+        cx: &mut Context<Self>,
+        key: SharedString,
+        color: Hsla,
+        size: Pixels,
+        animate: bool,
+    ) -> Entity<PulseDotView> {
+        let map_key = key.to_string();
+        let existing = self.pulse_views.borrow().get(&map_key).cloned();
+        if let Some(entity) = existing {
+            entity.update(cx, |view, _| {
+                view.color = color;
+                view.size = size;
+                view.animate = animate;
+            });
+            return entity;
+        }
+        let entity = cx.new(|_| PulseDotView {
+            color,
+            size,
+            animate,
+            key,
+        });
+        let mut map = self.pulse_views.borrow_mut();
+        if map.len() > 512 {
+            map.clear();
+        }
+        map.insert(map_key, entity.clone());
+        entity
+    }
+
+    /// Get (or create) the entity that draws an indeterminate progress sweep.
+    fn bar_view(
+        &self,
+        cx: &mut Context<Self>,
+        key: SharedString,
+        track: Hsla,
+        color: Hsla,
+        height: Pixels,
+        animate: bool,
+    ) -> Entity<IndeterminateBarView> {
+        let map_key = key.to_string();
+        let existing = self.bar_views.borrow().get(&map_key).cloned();
+        if let Some(entity) = existing {
+            entity.update(cx, |view, _| {
+                view.track = track;
+                view.color = color;
+                view.height = height;
+                view.animate = animate;
+            });
+            return entity;
+        }
+        let entity = cx.new(|_| IndeterminateBarView {
+            track,
+            color,
+            height,
+            animate,
+            key,
+        });
+        let mut map = self.bar_views.borrow_mut();
+        if map.len() > 512 {
+            map.clear();
+        }
+        map.insert(map_key, entity.clone());
+        entity
     }
 
     fn push_notice(&mut self, kind: NoticeKind, message: impl Into<String>) {
@@ -1123,16 +1200,20 @@ impl PdmApp {
             item.supports_ranges = snapshot.supports_ranges;
             item.connections = snapshot.connections as i64;
             item.active_connections = snapshot.active_connections as i64;
-            item.segments = snapshot
-                .segments
-                .iter()
-                .map(|s| crate::models::SegmentDto {
-                    index: s.index as i64,
-                    start: s.start as i64,
-                    end: s.end as i64,
-                    downloaded: s.downloaded as i64,
-                })
-                .collect();
+            // Segment details are only drawn in the details panel. Skip the
+            // per-event Vec allocation for every row while it is closed.
+            if self.show_details && self.focused_id.as_deref() == Some(snapshot.id.as_str()) {
+                item.segments = snapshot
+                    .segments
+                    .iter()
+                    .map(|s| crate::models::SegmentDto {
+                        index: s.index as i64,
+                        start: s.start as i64,
+                        end: s.end as i64,
+                        downloaded: s.downloaded as i64,
+                    })
+                    .collect();
+            }
             item.queued = snapshot.status.as_str() == "queued";
             if snapshot.status.as_str() == "completed" {
                 item.completed_at = item
@@ -1234,31 +1315,82 @@ impl PdmApp {
     /// (not cloned DTOs) keep per-frame rendering allocation-free.
     fn visible_indices(&self) -> Vec<usize> {
         let needle = self.search_query.trim().to_lowercase();
-        let mut indices: Vec<usize> = self
-            .downloads
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| self.filter.matches(item))
-            .filter(|(_, item)| {
-                self.category_filter
-                    .map(|id| item.category_id == Some(id))
-                    .unwrap_or(true)
-            })
-            .filter(|(_, item)| format::matches_search(item, &needle))
-            .map(|(index, _)| index)
-            .collect();
+        // Lowercase the searchable fields once per item, not once per filter
+        // step; and precompute sort keys so the comparator never allocates.
+        let search_keys: Vec<(String, String, String)> = if needle.is_empty() {
+            Vec::new()
+        } else {
+            self.downloads
+                .iter()
+                .map(|item| {
+                    (
+                        item.file_name.to_lowercase(),
+                        item.url.to_lowercase(),
+                        item.destination.to_lowercase(),
+                    )
+                })
+                .collect()
+        };
+        let mut indices: Vec<usize> = Vec::with_capacity(self.downloads.len());
+        for (index, item) in self.downloads.iter().enumerate() {
+            if !self.filter.matches(item) {
+                continue;
+            }
+            if let Some(category) = self.category_filter {
+                if item.category_id != Some(category) {
+                    continue;
+                }
+            }
+            if !needle.is_empty() {
+                let keys = &search_keys[index];
+                if !(keys.0.contains(&needle)
+                    || keys.1.contains(&needle)
+                    || keys.2.contains(&needle))
+                {
+                    continue;
+                }
+            }
+            indices.push(index);
+        }
 
         let direction = if self.sort_ascending { 1 } else { -1 };
         let key = self.sort_key;
         let downloads = &self.downloads;
+        let names: Vec<String> = if key == SortKey::Name {
+            downloads
+                .iter()
+                .map(|item| item.file_name.to_lowercase())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let fractions: Vec<f64> = if key == SortKey::Progress {
+            downloads
+                .iter()
+                .map(|item| format::progress_of(item.downloaded_bytes, item.total_bytes))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let ranks: Vec<i32> = if key == SortKey::Status {
+            downloads
+                .iter()
+                .map(|item| status_rank(&item.status))
+                .collect()
+        } else {
+            Vec::new()
+        };
         indices.sort_by(|&a, &b| {
             let (x, y) = (&downloads[a], &downloads[b]);
             let ord = match key {
-                SortKey::Name => x.file_name.to_lowercase().cmp(&y.file_name.to_lowercase()),
-                SortKey::Size => (x.total_bytes.unwrap_or(-1)).cmp(&y.total_bytes.unwrap_or(-1)),
-                SortKey::Status => status_rank(&x.status).cmp(&status_rank(&y.status)),
-                SortKey::Progress => format::progress_of(x.downloaded_bytes, x.total_bytes)
-                    .partial_cmp(&format::progress_of(y.downloaded_bytes, y.total_bytes))
+                SortKey::Name => names[a].cmp(&names[b]),
+                SortKey::Size => x
+                    .total_bytes
+                    .unwrap_or(-1)
+                    .cmp(&y.total_bytes.unwrap_or(-1)),
+                SortKey::Status => ranks[a].cmp(&ranks[b]),
+                SortKey::Progress => fractions[a]
+                    .partial_cmp(&fractions[b])
                     .unwrap_or(std::cmp::Ordering::Equal),
                 SortKey::Speed => x.speed.cmp(&y.speed),
                 SortKey::DateAdded => x.created_at.cmp(&y.created_at),
@@ -1298,13 +1430,6 @@ impl PdmApp {
         )
     }
 
-    fn category_count(&self, id: i64) -> usize {
-        self.downloads
-            .iter()
-            .filter(|item| item.category_id == Some(id))
-            .count()
-    }
-
     fn category_color(&self, palette: &Palette, category_id: Option<i64>) -> Hsla {
         let colors = [
             palette.primary,
@@ -1342,7 +1467,12 @@ impl PdmApp {
     }
 
     fn checked_count(&self) -> usize {
-        self.checked_selection().len()
+        // Count-only: no temporary Vec<String> clone on every toolbar/header
+        // render, which used to run several times per frame.
+        self.selection
+            .iter()
+            .filter(|id| self.downloads.iter().any(|d| &d.id == *id))
+            .count()
     }
 
     /// Clear every checked row and the focused row, and close the details
@@ -1351,6 +1481,7 @@ impl PdmApp {
         self.selection.clear();
         self.focused_id = None;
         self.show_details = false;
+        self.context_menu = None;
     }
 
     fn effective_selection(&self) -> Vec<String> {
@@ -1364,23 +1495,20 @@ impl PdmApp {
     }
 
     fn selection_can_pause(&self) -> bool {
-        let ids = self.checked_selection();
         self.downloads
             .iter()
-            .any(|d| ids.contains(&d.id) && format::is_active(&d.status))
+            .any(|d| self.selection.contains(&d.id) && format::is_active(&d.status))
     }
 
     fn selection_can_resume(&self) -> bool {
-        let ids = self.checked_selection();
         self.downloads
             .iter()
-            .any(|d| ids.contains(&d.id) && format::can_resume(&d.status))
+            .any(|d| self.selection.contains(&d.id) && format::can_resume(&d.status))
     }
 
     fn selection_can_cancel(&self) -> bool {
-        let ids = self.checked_selection();
         self.downloads.iter().any(|d| {
-            ids.contains(&d.id)
+            self.selection.contains(&d.id)
                 && (format::is_active(&d.status) || d.status == "queued" || d.queued)
         })
     }
@@ -2436,6 +2564,32 @@ impl PdmApp {
         let id = item.id.clone();
         let checkbox_id = id.clone();
         let menu_id = id.clone();
+        let active = format::is_active(&item.status);
+        let animate = active && !self.reduce_motion;
+        let dot_pill = self.pulse_view(
+            cx,
+            SharedString::from(format!("row-dot-pill-{}", item.id)),
+            status_color,
+            px(5.0),
+            animate,
+        );
+        let dot_detail = self.pulse_view(
+            cx,
+            SharedString::from(format!("row-dot-{}", item.id)),
+            status_color,
+            px(8.0),
+            animate,
+        );
+        let indeterminate = (active && item.total_bytes.unwrap_or(0) <= 0).then(|| {
+            self.bar_view(
+                cx,
+                SharedString::from(format!("row-indeterminate-{}", item.id)),
+                palette.border,
+                status_color,
+                px(4.0),
+                !self.reduce_motion,
+            )
+        });
 
         let checkbox = div()
             .id(SharedString::from(format!("check-{}", item.id)))
@@ -2739,12 +2893,7 @@ impl PdmApp {
                                 .border_1()
                                 .border_color(status_color.opacity(0.28))
                                 .bg(status_color.opacity(0.11))
-                                .child(pulse_dot(
-                                    status_color,
-                                    px(5.0),
-                                    format::is_active(&item.status) && !self.reduce_motion,
-                                    SharedString::from(format!("row-dot-pill-{}", item.id)),
-                                ))
+                                .child(dot_pill)
                                 .child(
                                     div()
                                         .text_xs()
@@ -2754,14 +2903,7 @@ impl PdmApp {
                                 ),
                         )
                     })
-                    .when(self.show_details, |this| {
-                        this.child(pulse_dot(
-                            status_color,
-                            px(8.0),
-                            format::is_active(&item.status) && !self.reduce_motion,
-                            SharedString::from(format!("row-dot-{}", item.id)),
-                        ))
-                    }),
+                    .when(self.show_details, |this| this.child(dot_detail.clone())),
             )
             .child(
                 div()
@@ -2773,14 +2915,8 @@ impl PdmApp {
                     .child(
                         // No byte total yet (connecting): sweep instead of
                         // showing a dead 0% bar.
-                        if format::is_active(&item.status) && item.total_bytes.unwrap_or(0) <= 0 {
-                            indeterminate_bar(
-                                palette,
-                                bar_color,
-                                px(4.0),
-                                !self.reduce_motion,
-                                SharedString::from(format!("row-indeterminate-{}", item.id)),
-                            )
+                        if let Some(bar) = indeterminate.clone() {
+                            bar
                         } else {
                             progress_bar(palette, fraction, bar_color, px(4.0))
                         },
@@ -2892,6 +3028,17 @@ impl PdmApp {
             scheduled,
             limit
         );
+        let status_dot = self.pulse_view(
+            cx,
+            SharedString::from("status-bar-dot"),
+            if active > 0 {
+                palette.success
+            } else {
+                palette.faint
+            },
+            px(7.0),
+            active > 0 && !self.reduce_motion,
+        );
         div()
             .id("status-bar")
             .flex()
@@ -2905,16 +3052,7 @@ impl PdmApp {
             .border_t_1()
             .border_color(palette.border_subtle)
             .bg(palette.sidebar)
-            .child(pulse_dot(
-                if active > 0 {
-                    palette.success
-                } else {
-                    palette.faint
-                },
-                px(7.0),
-                active > 0 && !self.reduce_motion,
-                SharedString::from("status-bar-dot"),
-            ))
+            .child(status_dot)
             .child(
                 div()
                     .flex_1()

@@ -26,37 +26,73 @@ import com.pdm.android.R
  */
 class PdmDownloadService : Service() {
 
+    private var inForeground = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         PdmEngineHolder.attach(this)
         createChannel(this)
-        PdmEngineHolder.setListener(LISTENER) { tasks -> update(tasks) }
+        // The holder replays the current list immediately when a listener is
+        // registered. Ignore that replay until onStartCommand has promoted
+        // the service: stopping the service from onCreate before
+        // startForeground() makes Android kill the app with
+        // "did not then call Service.startForeground()".
+        PdmEngineHolder.setListener(LISTENER) { tasks -> if (inForeground) update(tasks) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val tasks = PdmEngineHolder.snapshotList()
-        val active = tasks.any { it.isActive() }
-        if (!active && tasks.none { it.status == "completed" }) {
+        // Always promote first. startForegroundService() obliges the service to
+        // call startForeground() within five seconds, even if there is no
+        // active download anymore.
+        try {
+            startForegroundCompat(buildNotification(tasks))
+            inForeground = true
+        } catch (error: Exception) {
+            // Background-start restrictions (Android 12+) can reject the
+            // promotion; stop cleanly instead of crashing the process.
+            inForeground = false
             stopSelf()
             return START_NOT_STICKY
         }
-        startForegroundCompat(buildNotification(tasks))
+        if (!tasks.any { it.isActive() }) {
+            inForeground = false
+            stopForegroundCompat()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
     private fun update(tasks: List<TaskRecord>) {
+        if (!inForeground) return
         if (!tasks.any { it.isActive() }) {
+            inForeground = false
             stopForegroundCompat()
             stopSelf()
             return
         }
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(tasks))
+        val notification = buildNotification(tasks)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            // Without notification permission the system still runs the
+            // foreground service; skip the update to avoid a SecurityException.
+            return
+        }
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        try {
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked while the download runs: keep transferring.
+        }
     }
 
     override fun onDestroy() {
+        inForeground = false
         PdmEngineHolder.clearListener(LISTENER)
         super.onDestroy()
     }
@@ -114,11 +150,21 @@ class PdmDownloadService : Service() {
         private const val NOTIFICATION_ID = 4242
         private const val LISTENER = "foreground-service"
 
-        /** Start (or wake) the foreground service. Safe to call often. */
+        /** Start (or wake) the foreground service when work is active. Safe to call often. */
         fun ensure(context: Context?) {
             val target = context ?: return
+            // Only ask for a foreground slot when a transfer is really active;
+            // a queued (Wi-Fi-only) task would otherwise start and stop the
+            // service with nothing to show, which some Android versions treat
+            // as a crash.
+            if (!PdmEngineHolder.snapshotList().any { it.isActive() }) return
             val intent = Intent(target, PdmDownloadService::class.java)
-            ContextCompat.startForegroundService(target, intent)
+            try {
+                ContextCompat.startForegroundService(target, intent)
+            } catch (_: Exception) {
+                // Android 12+ can refuse a background foreground-service
+                // start. The in-app transfer continues while the app is open.
+            }
         }
 
         fun createChannel(context: Context) {

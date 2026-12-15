@@ -122,8 +122,8 @@ pub(crate) fn mono_element(
 /// inside the same track the determinate bar uses, so a row never jumps
 /// between two different visuals. `animate = false` renders the empty track
 /// (reduced motion).
-pub(crate) fn indeterminate_bar(
-    palette: &Palette,
+pub(crate) fn indeterminate_bar_element(
+    track_color: Hsla,
     color: Hsla,
     height: Pixels,
     animate: bool,
@@ -133,7 +133,7 @@ pub(crate) fn indeterminate_bar(
         .w_full()
         .h(height)
         .rounded_full()
-        .bg(palette.border)
+        .bg(track_color)
         .overflow_hidden();
     if !animate {
         return track.into_any_element();
@@ -157,7 +157,12 @@ pub(crate) fn indeterminate_bar(
 
 /// Status dot that breathes while a download is transferring. Static when
 /// the status is not active or when reduced motion is requested.
-pub(crate) fn pulse_dot(color: Hsla, size: Pixels, animate: bool, key: SharedString) -> AnyElement {
+pub(crate) fn pulse_dot_element(
+    color: Hsla,
+    size: Pixels,
+    animate: bool,
+    key: SharedString,
+) -> AnyElement {
     let dot = div().size(size).rounded_full().flex_shrink_0().bg(color);
     if !animate {
         return dot.into_any_element();
@@ -168,6 +173,44 @@ pub(crate) fn pulse_dot(color: Hsla, size: Pixels, animate: bool, key: SharedStr
         |this: Div, delta| this.opacity(0.45 + 0.55 * pdm_ui::motion::pulse(delta)),
     )
     .into_any_element()
+}
+
+/// A tiny dedicated view for a looping animation. GPUI sends each animation
+/// frame to the view that rendered the animated element; keeping it in its
+/// own entity means a pulse dot redraws only this entity, not the whole app
+/// tree (sidebar, rows, header) 60 times a second.
+pub(crate) struct PulseDotView {
+    pub color: Hsla,
+    pub size: Pixels,
+    pub animate: bool,
+    pub key: SharedString,
+}
+
+impl Render for PulseDotView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        pulse_dot_element(self.color, self.size, self.animate, self.key.clone())
+    }
+}
+
+/// Entity-isolated indeterminate progress trace (same visual as before).
+pub(crate) struct IndeterminateBarView {
+    pub track: Hsla,
+    pub color: Hsla,
+    pub height: Pixels,
+    pub animate: bool,
+    pub key: SharedString,
+}
+
+impl Render for IndeterminateBarView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        indeterminate_bar_element(
+            self.track,
+            self.color,
+            self.height,
+            self.animate,
+            self.key.clone(),
+        )
+    }
 }
 
 pub(crate) fn progress_bar(

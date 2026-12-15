@@ -307,6 +307,11 @@ impl Runtime {
 
 type WorkerList = Vec<(Arc<AtomicBool>, JoinHandle<Result<()>>)>;
 
+/// Buffered write size per connection. 1 MiB per connection meant 32 MiB of
+/// write buffers for a 32-connection download; 128 KiB keeps the same few
+/// large disk writes while cutting that to ~4 MiB and reusing OS cache.
+const WRITE_BUFFER_BYTES: usize = 128 * 1024;
+
 /// One download's live worker set. The controller spawns and retires workers;
 /// each worker claims segments from the shared table and writes only to its
 /// own claimed range.
@@ -1177,7 +1182,7 @@ impl Engine {
         }
         file.seek(SeekFrom::Start(offset)).await?;
         runtime.table.set_downloaded(0, offset);
-        let mut writer = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
+        let mut writer = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
         let mut attempt = 0u32;
         // A BitTorrent stream waits for peers, not for a socket read. A 30 s
         // idle cut would kill a healthy torrent during peer discovery, so the
@@ -1686,7 +1691,7 @@ impl Engine {
         file.seek(SeekFrom::Start(position)).await?;
         // One buffered writer per request turns thousands of small blocking
         // writes into a few large ones. Every seek happens before this point.
-        let mut file = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
+        let mut file = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
 
         // Finite ranges are only requested when the server proved support.
         let ranged = runtime.supports_ranges && length.is_some();
@@ -1843,7 +1848,11 @@ impl Engine {
         // Watchdog: a connection that produces no chunk for this long is
         // stalled; dropping it lets the retry loop resume the remainder
         // (possibly from a different mirror) instead of crawling.
+        // One reusable timer is reset per chunk instead of allocating a new
+        // timeout future for every network chunk (which happens thousands of
+        // times per second at high throughput).
         const CHUNK_STALL_TIMEOUT: Duration = Duration::from_secs(10);
+        let mut stall_timer = Box::pin(tokio::time::sleep(CHUNK_STALL_TIMEOUT));
         let mut limited = false;
 
         while remaining > 0 {
@@ -1858,18 +1867,28 @@ impl Engine {
                 limited = true;
                 break;
             }
-            let chunk = match tokio::time::timeout(CHUNK_STALL_TIMEOUT, stream.next()).await {
-                Ok(Some(Ok(chunk))) => chunk,
-                Ok(Some(Err(err))) => return Err(err.into()),
-                Ok(None) => {
-                    reached_eof = true;
-                    break;
-                }
-                Err(_) => {
-                    return Err(EngineError::Stalled(format!(
-                        "segment {index} made no progress for {}s",
-                        CHUNK_STALL_TIMEOUT.as_secs()
-                    )));
+            stall_timer
+                .as_mut()
+                .reset(tokio::time::Instant::now() + CHUNK_STALL_TIMEOUT);
+            let chunk = {
+                let next = stream.next();
+                tokio::pin!(next);
+                tokio::select! {
+                    biased;
+                    result = &mut next => match result {
+                        Some(Ok(chunk)) => chunk,
+                        Some(Err(err)) => return Err(err.into()),
+                        None => {
+                            reached_eof = true;
+                            break;
+                        }
+                    },
+                    _ = stall_timer.as_mut() => {
+                        return Err(EngineError::Stalled(format!(
+                            "segment {index} made no progress for {}s",
+                            CHUNK_STALL_TIMEOUT.as_secs()
+                        )));
+                    }
                 }
             };
             if chunk.is_empty() {

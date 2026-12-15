@@ -110,13 +110,23 @@ object PdmEngineHolder {
         private set
 
     fun attach(context: Context) {
-        synchronized(lock) {
-            if (appContext != null) return
-            appContext = context.applicationContext
-            wifiOnly = settingFrom(context, "wifi_only", "0") == "1"
-            load()
+        val firstAttach = synchronized(lock) {
+            if (appContext != null) {
+                false
+            } else {
+                appContext = context.applicationContext
+                wifiOnly = settingFrom(context, "wifi_only", "0") == "1"
+                load()
+                true
+            }
         }
-        installObserver()
+        if (firstAttach) {
+            // Loading the native library and starting the Rust runtime can
+            // take tens of milliseconds on older phones. Never do that on the
+            // application main thread during startup: an ANR or a native
+            // loader failure there kills the app before the first screen.
+            io.execute { installObserver() }
+        }
     }
 
     /** New transfers wait while the device is not on an unmetered link. */
@@ -324,12 +334,24 @@ object PdmEngineHolder {
     // --------------------------------------------------------------- events
 
     private fun installObserver() {
-        if (observerInstalled) return
-        observerInstalled = bridge.observe { snapshot, phase, _ ->
-            apply(snapshot, phase)
-            publish(persist = phase == "finished")
+        synchronized(lock) {
+            if (observerInstalled) return
+            observerInstalled = true
         }
-        engineAvailable = bridge.info().isSuccess
+        val installed = runCatching {
+            bridge.observe { snapshot, phase, _ ->
+                apply(snapshot, phase)
+                publish(persist = phase == "finished")
+            }
+        }.getOrDefault(false)
+        if (installed) {
+            engineAvailable = runCatching { bridge.info().isSuccess }.getOrDefault(false)
+        } else {
+            // A failed load is retried on the next attach instead of being
+            // remembered as permanently installed.
+            synchronized(lock) { observerInstalled = false }
+            engineAvailable = false
+        }
     }
 
     /** Called from any thread. Only the holder mutates task state. */

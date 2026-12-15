@@ -230,6 +230,22 @@ impl AppSession {
             .collect())
     }
 
+    /// Lightweight rows for the recovery watchdog: only active, queued and
+    /// failed downloads, with no segment map. The watchdog runs every 10 s
+    /// even while idle, so it must not scan completed history.
+    pub async fn watchdog_dtos(&self) -> Result<Vec<DownloadDto>, AppError> {
+        let rows = repo::list_watchdog(&self.db).await?;
+        let live = self.live.read().await;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let queued = row.status == "queued";
+                let live_entry = live.get(&row.id);
+                Self::build_dto(row, &[], live_entry, None, queued)
+            })
+            .collect())
+    }
+
     pub async fn dtos_for(&self, ids: &[String]) -> Result<Vec<DownloadDto>, AppError> {
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
@@ -438,25 +454,21 @@ impl AppSession {
                 downloaded: segment.downloaded as i64,
             })
             .collect();
-
-        repo::set_progress(
+        // One transaction, one UPDATE and a bulk segment upsert: a checkpoint
+        // used to cost a separate statement per segment (up to 256 inserts)
+        // every two seconds on a 32-connection download.
+        let started_at = snapshot.status.is_active().then(now_iso);
+        repo::persist_checkpoint(
             &self.db,
             &snapshot.id,
             snapshot.downloaded_bytes as i64,
             snapshot.total_bytes.map(|value| value as i64),
-        )
-        .await?;
-        repo::set_status(
-            &self.db,
-            &snapshot.id,
             snapshot.status.as_str(),
             snapshot.error.as_deref(),
+            started_at.as_deref(),
+            &segments,
         )
         .await?;
-        repo::replace_segments(&self.db, &snapshot.id, &segments).await?;
-        if snapshot.status.is_active() {
-            repo::mark_started(&self.db, &snapshot.id, &now_iso()).await?;
-        }
         Ok(())
     }
 

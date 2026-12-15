@@ -124,6 +124,10 @@ impl InputState {
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         self.marked_range = None;
+        // Clearing must also reset horizontal scroll, or an empty field can
+        // keep drawing as if scrolled past the (now missing) text.
+        self.scroll_offset = px(0.0);
+        self.last_layout = None;
         cx.emit(InputEvent::Change);
         cx.notify();
     }
@@ -818,6 +822,7 @@ impl RenderOnce for Input {
             el = el.child(
                 div()
                     .id("input-clear")
+                    .occlude()
                     .flex_shrink_0()
                     .size(px(20.0))
                     .rounded(px(4.0))

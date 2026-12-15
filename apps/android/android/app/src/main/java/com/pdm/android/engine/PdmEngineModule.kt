@@ -35,9 +35,22 @@ class PdmEngineModule(private val context: ReactApplicationContext) :
         if (listening) return
         listening = true
         PdmEngineHolder.setListener(LISTENER) { tasks ->
-            val payload = JSONArray(tasks.map { it.toJson() }).toString()
-            context.emitDeviceEvent(EVENT_NAME, payload)
+            // The holder posts this callback to the main thread. After the
+            // activity is gone (or React Native is tearing down) emitting can
+            // throw; a missing UI update must never crash the download
+            // service process.
+            runCatching {
+                val payload = JSONArray(tasks.map { it.toJson() }).toString()
+                context.emitDeviceEvent(EVENT_NAME, payload)
+            }
         }
+    }
+
+    override fun invalidate() {
+        listening = false
+        PdmEngineHolder.clearListener(LISTENER)
+        io.shutdown()
+        super.invalidate()
     }
 
     @ReactMethod
@@ -90,7 +103,7 @@ class PdmEngineModule(private val context: ReactApplicationContext) :
             speedLimitKbps = speedLimitKbps.toLong(),
             startNow = startNow,
         )
-        if (startNow) PdmDownloadService.ensure(context)
+        if (startNow && task.isActive()) PdmDownloadService.ensure(context)
         promise.resolve(task.toJson().toString())
     }
 
@@ -103,7 +116,9 @@ class PdmEngineModule(private val context: ReactApplicationContext) :
     @ReactMethod
     fun resumeDownload(id: String, promise: Promise) {
         PdmEngineHolder.resume(id)
-        PdmDownloadService.ensure(context)
+        if (PdmEngineHolder.task(id)?.isActive() == true) {
+            PdmDownloadService.ensure(context)
+        }
         promise.resolve(PdmEngineHolder.taskJson(id))
     }
 

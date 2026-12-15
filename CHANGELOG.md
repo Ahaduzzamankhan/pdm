@@ -6,6 +6,30 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+### Performance
+
+- Download checkpoints now write progress, status and the segment map in
+  one SQLite transaction with a bulk segment upsert (a few statements
+  instead of one statement per segment every two seconds).
+- Reliability watchdog only loads active, queued and failed rows instead of
+  every completed download and its segment map.
+- Engine write buffers are 128 KiB per connection instead of 1 MiB, and the
+  per-chunk stall watchdog reuses one timer.
+- UI list sorting and search lowercase each field once, selection counts
+  allocate nothing, and segment details are only copied while the details
+  panel is open.
+- Looping pulse dots and indeterminate bars render in small child views, so
+  animation frames no longer rebuild the whole app view at 60 FPS.
+
+### Fixed
+
+- Android: the foreground service always calls `startForeground` before it
+  can stop, guards background-start restrictions, and the native engine is
+  loaded off the main thread. This fixes the force-stop crash.
+- Selection Clear button now uses the shared Button control and reliably
+  clears checked rows, focus and the context menu. The search clear button
+  also resets its scroll position.
+
 ## [0.3.1] - 2026-12-15
 
 ### Added

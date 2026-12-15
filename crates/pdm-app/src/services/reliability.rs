@@ -87,7 +87,9 @@ impl Watcher {
         if !settings.auto_retry && settings.stall_timeout_secs == 0 {
             return Ok(());
         }
-        let downloads = session.list_dtos().await?;
+        // Only rows that can need watchdog work are loaded; completed
+        // downloads (and their segment maps) stay out of this 10-second tick.
+        let downloads = session.watchdog_dtos().await?;
         let mut seen: Vec<String> = Vec::with_capacity(downloads.len());
         for item in &downloads {
             seen.push(item.id.clone());

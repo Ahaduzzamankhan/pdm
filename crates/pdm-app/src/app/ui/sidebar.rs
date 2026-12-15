@@ -200,8 +200,17 @@ impl PdmApp {
                 cx,
             ));
 
+        // Count once per render instead of scanning every download for each
+        // category (previously O(categories × downloads) on every frame).
+        let mut category_counts: std::collections::HashMap<i64, usize> =
+            std::collections::HashMap::new();
+        for item in &self.downloads {
+            if let Some(id) = item.category_id {
+                *category_counts.entry(id).or_default() += 1;
+            }
+        }
         for category in &self.categories {
-            let count = self.category_count(category.id);
+            let count = category_counts.get(&category.id).copied().unwrap_or(0);
             let color = self.category_color(palette, Some(category.id));
             col = col.child(self.nav_item(
                 palette,
@@ -470,19 +479,14 @@ impl PdmApp {
                                         .child(format!("{count} selected")),
                                 )
                                 .child(
-                                    div()
-                                        .id("clear-selection")
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .py(px(1.0))
+                                    Button::new("clear-selection")
                                         .rounded(px(4.0))
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(palette.accent_fg)
-                                        .hover(|s| s.bg(palette.primary.opacity(0.18)))
-                                        .child("Clear")
+                                        .ghost()
+                                        .xsmall()
+                                        .compact()
+                                        .label("Clear")
                                         .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.clear_selection();
                                             cx.notify();
                                         })),
