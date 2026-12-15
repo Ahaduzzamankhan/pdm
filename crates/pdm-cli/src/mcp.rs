@@ -30,9 +30,9 @@ fn cli_err(err: CliError) -> String {
 /// MCP client with this process as its stdio server.
 pub(crate) async fn serve(ctx: &Ctx) -> Result<(), CliError> {
     let stdin = std::io::stdin();
-    let mut lines = stdin.lock().lines();
+    let lines = stdin.lock().lines();
     let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
-    while let Some(line) = lines.next() {
+    for line in lines {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
             continue;
