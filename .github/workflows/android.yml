@@ -160,10 +160,11 @@ jobs:
             mv "$file" "apk/pdm-android-${version}-${abi}.apk"
           done
           ls -la apk
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; uploading APKs."
           else
-            gh release create "$tag" --title "PDM Android v${version}" --verify-tag \
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --title "PDM Android v${version}" --verify-tag \
               --notes "PDM for Android v${version}. Shared Rust download engine build. These APKs are debug-signed for direct install; allow install from your file manager or browser when Android asks."
           fi
-          gh release upload "$tag" apk/*.apk --clobber
+          gh release upload "$tag" apk/*.apk --repo "$GITHUB_REPOSITORY" --clobber
