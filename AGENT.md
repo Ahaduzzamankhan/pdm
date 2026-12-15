@@ -231,6 +231,34 @@ A flashing console window is treated as a bug.
   CI. Resolution is not a build; never refresh the lockfile by
   compiling GPUI or Android targets.
 
+### 2.12 Comments — at most 20 words per block (strict)
+
+**No exceptions, no grandfathering. Every code comment block in this
+repo must contain at most 20 words:**
+
+- Applies to every comment form in every code file: `//`, `///`, `//!`,
+  `/* */`, `/** */`, `#` (shell, PowerShell, YAML, TOML), CSS, JS/TS/TSX.
+  A block is consecutive comment lines; blank comment lines (`//`, `#`)
+  inside it belong to the block. Count words after stripping comment
+  markers. Code fences, URLs, and example snippets inside a comment
+  count too.
+- A trailing (same-line) comment is its own block and counts the same
+  way. Never dodge the limit by moving excess words inline.
+- If a comment would exceed 20 words: shorten it until it fits, split
+  the explanation across the relevant code sites, or delete it. Never
+  exceed the limit, and never relitigate it per-instance.
+- Filler is forbidden: section banners (`====`, `----` dividers),
+  restating the next line of code, and history comments ("used to …")
+  must be deleted, not preserved.
+- In-tree `vendor/` copies and generated-file headers obey this too:
+  trim generated headers to ≤20 words.
+- **Before every commit:** scan `git diff` — every added or changed
+  comment block ≤20 words. When touching a file, compress any
+  pre-existing over-limit blocks in that file in the same commit.
+- Prose docs (`.md`) are not code comments; this rule governs comments
+  in code files (`.rs`, `.js`, `.ts`, `.tsx`, `.css`, `.sh`, `.ps1`,
+  `.yml`, `.yaml`, `.toml`, `.astro`, …).
+
 ---
 
 ## 3. Tech stack in depth
@@ -1314,6 +1342,9 @@ overridable per-download in the Add dialog and globally in Settings
    artifacts (`target/` is gitignored — verify with `git status`).
 10. **Handoff reports** state: what changed, how it was verified
     (local vs CI vs browser), and what remains unverified.
+11. **Comment limit (§2.12, strict):** ≤20 words per comment block, no
+    exceptions. Check the diff before committing; compress over-limit
+    blocks in any file you touch.
 
 ---
 
