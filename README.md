@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="crates/pdm-app/assets/icons/icon.png" width="96" alt="PDM icon">
+  <img src="readme-banner.png" alt="PDM — Public Download Manager" width="980">
 </p>
 
 # PDM — Public Download Manager
@@ -18,16 +18,13 @@ Get the latest version from the
 or directly from
 [**GitHub Releases**](https://github.com/Ahaduzzamankhan/pdm/releases/latest):
 
-- **Windows:** `pdm-*-windows-x86_64-setup.exe` installer (or the portable `pdm-*-windows-x86_64.exe`)
+- **Windows:** `pdm-*-windows-x86_64-setup.exe` installer, `pdm-*-windows-x86_64.msi`, or the portable `pdm-*-windows-x86_64.exe`
 - **Linux:** `pdm-*-linux-x86_64.deb` package (or the bare binary)
 - **macOS:** `pdm-*-macos-aarch64.dmg` (Apple silicon) / `pdm-*-macos-x86_64.dmg` (Intel)
 
-> ⚠️ **First-launch notes:** Windows release files from the official
-> workflow are Authenticode signed and verified when the release signing
-> certificate is configured; each release carries `signing-status.json` and
-> `checksums.txt` so you can check. A signature proves the publisher and
-> that the file was not changed after signing — it does not remove every
-> SmartScreen warning. Development builds are marked `-unsigned`.
+> ⚠️ **First-launch notes:** Windows builds are unsigned, so SmartScreen
+> may warn on first launch. Every release carries `checksums.txt`
+> (SHA-256) so you can verify your download before running it.
 > On macOS the app is not notarized yet: **right-click the app → Open**
 > (or *System Settings → Privacy & Security → Open Anyway*).
 
