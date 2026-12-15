@@ -36,9 +36,11 @@
               <!-- Per-user components must key off HKCU, not a file (ICE38). -->
               <RegistryValue Root="HKCU" Key="Software\PDM" Name="InstallPath"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
-              <!-- Profile folders need RemoveFile entries (ICE64). -->
-              <RemoveFile Id="RemoveInstallFolder" Directory="INSTALLFOLDER" Name="*" On="uninstall" />
-              <RemoveFile Id="RemoveProgramsFolder" Directory="ProgramsFolder" Name="*" On="uninstall" />
+              <!-- Profile folders need RemoveFolder entries (ICE64): they
+                   compile to RemoveFile rows with empty FileName, which is
+                   what ICE64 checks; RemoveFile Name="*" does not satisfy it. -->
+              <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+              <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
             </Component>
           </Directory>
         </Directory>
