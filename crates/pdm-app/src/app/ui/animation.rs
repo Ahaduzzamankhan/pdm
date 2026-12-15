@@ -119,6 +119,7 @@ impl PdmApp {
     ///   smoothing disabled apply the delta immediately (native-equivalent,
     ///   preserving trackpad momentum because the platform keeps sending
     ///   momentum events and each is applied in full).
+    ///
     /// Horizontal-only deltas fall through (the main list's horizontal
     /// scroller owns them); elsewhere they are swallowed to stop bleed.
     pub(crate) fn on_smooth_wheel(
