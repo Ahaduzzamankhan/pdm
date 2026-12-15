@@ -2916,7 +2916,7 @@ impl PdmApp {
                         // No byte total yet (connecting): sweep instead of
                         // showing a dead 0% bar.
                         if let Some(bar) = indeterminate.clone() {
-                            bar
+                            bar.into_any_element()
                         } else {
                             progress_bar(palette, fraction, bar_color, px(4.0))
                         },
