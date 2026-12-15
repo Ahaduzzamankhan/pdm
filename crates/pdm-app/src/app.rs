@@ -5253,7 +5253,42 @@ impl PdmApp {
                         rows.into_any_element()
                     })
                     .when(
-                        self.browser_statuses.iter().any(|status| status.needs_repair()),
+                        self.browser_statuses
+                            .iter()
+                            .any(|status| status.installed && status.host_missing),
+                        |this| {
+                            this.child(text_element(
+                                "pdm-native-host.exe is missing next to pdm.exe, so browser capture cannot work from this copy. Run the full PDM build (installer or portable zip, which includes pdm-native-host.exe) instead of the single pdm.exe file.",
+                                palette.warning,
+                                px(12.0),
+                                FontWeight::MEDIUM,
+                            ))
+                        },
+                    )
+                    .when(
+                        !self
+                            .browser_statuses
+                            .iter()
+                            .any(|status| status.installed && status.host_missing)
+                            && self
+                                .browser_statuses
+                                .iter()
+                                .any(|status| status.needs_repair())
+                            && crate::services::browsers::running_from_temp(),
+                        |this| {
+                            this.child(text_element(
+                                "PDM is running from a temporary folder that changes every launch, so browser registration keeps pointing at a folder that gets cleaned up. Install PDM (setup) or move it to a permanent folder, then click Install extension + host.",
+                                palette.warning,
+                                px(12.0),
+                                FontWeight::MEDIUM,
+                            ))
+                        },
+                    )
+                    .when(
+                        self.browser_statuses
+                            .iter()
+                            .any(|status| status.needs_repair())
+                            && !crate::services::browsers::running_from_temp(),
                         |this| {
                             this.child(text_element(
                                 "A browser is installed but its host registration is missing or points at an older PDM build. Click Install extension + host, then reload the extension in that browser.",

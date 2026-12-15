@@ -410,6 +410,10 @@ pub struct BrowserStatus {
     pub label: &'static str,
     pub installed: bool,
     pub registered: bool,
+    /// True when no native-host binary sits beside this exe (single-file
+    /// portable copy): registration can never succeed from this copy, so
+    /// the row reports "Host missing" instead of a misleading repair loop.
+    pub host_missing: bool,
     /// Registration location or, when the browser was not found, its hint.
     pub location: String,
     pub hint: &'static str,
@@ -418,17 +422,50 @@ pub struct BrowserStatus {
 impl BrowserStatus {
     /// Short state label for the UI.
     pub fn state_label(&self) -> &'static str {
-        match (self.installed, self.registered) {
-            (true, true) => "Connected",
-            (true, false) => "Needs repair",
-            (false, _) => "Not installed",
+        if !self.installed {
+            "Not installed"
+        } else if self.registered {
+            "Connected"
+        } else if self.host_missing {
+            "Host missing"
+        } else {
+            "Needs repair"
         }
     }
 
-    /// True when PDM can do something for this browser.
+    /// True when PDM can do something for this browser. A missing host
+    /// binary cannot be repaired by re-registering — it needs the full
+    /// build (installer/portable zip) instead.
     pub fn needs_repair(&self) -> bool {
-        self.installed && !self.registered
+        self.installed && !self.registered && !self.host_missing
     }
+}
+
+/// True when no `pdm-native-host` binary sits next to this exe (for
+/// example when running the single-file `pdm.exe` portable asset alone).
+pub fn host_binary_missing() -> bool {
+    native_host::host_exe_path()
+        .filter(|path| path.exists())
+        .is_none()
+}
+
+/// True when this exe runs from a temporary folder (e.g. an archive tool
+/// extracted the portable zip into `%TEMP%`). Such folders change every
+/// launch, so browser registration pointing into them breaks as soon as
+/// the temp folder is cleaned — repair writes there are churn, not fixes.
+pub fn running_from_temp() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    if exe.starts_with(std::env::temp_dir()) {
+        return true;
+    }
+    exe.components().any(|component| {
+        component
+            .as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("temp")
+    })
 }
 
 /// Major version of a Windows Chrome install, read from the version folder
@@ -454,6 +491,7 @@ fn chrome_major_version(exe: &Path) -> Option<u32> {
 /// `reg query` per installed browser).
 pub fn statuses() -> Vec<BrowserStatus> {
     let host = native_host::host_exe_path().filter(|path| path.exists());
+    let host_missing = host.is_none();
     BrowserKind::ALL
         .iter()
         .map(|browser| {
@@ -466,6 +504,7 @@ pub fn statuses() -> Vec<BrowserStatus> {
                 label: browser.label(),
                 installed,
                 registered,
+                host_missing,
                 location: browser.location(),
                 hint: browser.hint(),
             }
@@ -525,6 +564,15 @@ pub fn ensure_registered() -> Vec<&'static str> {
     let Some(host) = native_host::host_exe_path().filter(|path| path.exists()) else {
         return Vec::new();
     };
+    if running_from_temp() {
+        // The temp folder changes every launch and is cleaned up behind
+        // us; rewriting registration into it only creates a dangling host
+        // path. The Settings panel explains instead.
+        tracing::warn!(
+            "skipping browser registration repair: PDM is running from a temporary folder"
+        );
+        return Vec::new();
+    }
     let stale: Vec<&'static str> = BrowserKind::ALL
         .iter()
         .filter(|browser| browser.is_installed() && !browser.registered(&host))
@@ -685,6 +733,7 @@ mod tests {
             label: "Chrome",
             installed: true,
             registered: true,
+            host_missing: false,
             location: String::new(),
             hint: "",
         };
@@ -706,5 +755,12 @@ mod tests {
         };
         assert_eq!(missing.state_label(), "Not installed");
         assert!(!missing.needs_repair());
+
+        let host_gone = BrowserStatus {
+            host_missing: true,
+            ..broken.clone()
+        };
+        assert_eq!(host_gone.state_label(), "Host missing");
+        assert!(!host_gone.needs_repair());
     }
 }
