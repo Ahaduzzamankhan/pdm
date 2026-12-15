@@ -31,7 +31,7 @@ gh run view / gh run download         # read CI results, fetch artifacts
 | `installer-ci.yml` | installer paths, manual | installer crate tests, packager/runtime CLIs, `installer-ui` compile per target, install/uninstall smoke test |
 | `android.yml` | Android or engine paths | TypeScript check, Rust bridge, UniFFI bindings, `cargo-ndk`, Gradle APK splits |
 | `pages.yml` | website/extension changes on main | Astro build, extension zip, GitHub Pages deploy |
-| `release.yml` | tag `v*` or manual dispatch | 5-target builds, packaging (Inno Setup + WiX MSI installers, portable archives, deb/rpm/tar.zst/DMG), Windows Authenticode sign + verify, checksums, update manifest, GitHub Release, AppImage, Universal DMG/PKG |
+| `release.yml` | tag `v*` or manual dispatch | 5-target builds, packaging (Inno Setup + WiX MSI installers, portable archives, deb/rpm/tar.zst/DMG), checksums, update manifest, GitHub Release, AppImage, Universal DMG/PKG |
 
 Pull requests never see signing secrets: `release.yml` is the only workflow
 with access to them, and it only runs on a tag or a manual dispatch by a
@@ -107,68 +107,24 @@ does **not** publish a GitHub release.
 | macOS Apple silicon | `macos-latest` | `aarch64-apple-darwin` | DMG, installer manifest |
 | macOS universal | `macos-latest` | lipo of both | universal DMG + PKG |
 
-## 6. Windows Authenticode signing
+## 6. Windows signing
 
-Pipeline, all inside the Windows legs of `release.yml`:
+Windows artifacts are **not Authenticode-signed**. `release.yml` has no
+signing step and needs no certificate secrets. SmartScreen may therefore
+show a first-launch warning (documented on the website). Integrity comes
+from `checksums.txt` (SHA-256 for every asset) and the Ed25519-signed
+`update-manifest.json` — never claim a Windows build is signed.
 
-```text
-package assets → decode PFX from secret → import to Cert:\CurrentUser\My
-→ signtool sign /fd SHA256 /tr <ts> /td SHA256 /sha1 <thumbprint> <file>
-→ signtool verify /pa /v <file>
-→ write signing-status.json → upload artifacts
-```
+### Update-manifest signing
 
-`.github/scripts/sign-windows.ps1` does the signing and verification. Details:
-
-- digests: SHA-256 for the file and SHA-256 for the timestamp response.
-- timestamp: trusted RFC 3161 server (`WINDOWS_SIGNING_TIMESTAMP_URL`),
-  default `http://timestamp.acs.microsoft.com` (Microsoft TSA — fast from
-  Azure-hosted runners; the DigiCert endpoint took minutes per file).
-- signed files: `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe`, the Inno
-  Setup `…-setup.exe`, and the WiX `….msi`.
-- verification runs immediately after signing; any non-zero exit fails the
-  job, so the publish job cannot run.
-- the PFX is written only under `$RUNNER_TEMP`, removed in a `finally` block,
-  and the imported certificate is deleted from the store afterwards.
-- `signing-status.json` records `signed`, digest algorithms, timestamp URL,
-  certificate thumbprint, file list and a UTC timestamp. It ships with the
-  release assets.
-
-Unsigned behavior:
-
-| Situation | Result |
-| --- | --- |
-| Tag release, certificate configured | signed, verified, published |
-| Tag release, no certificate | **build fails** (`REQUIRE_WINDOWS_SIGNING` unset or `true`) |
-| Manual dispatch, no certificate | artifacts renamed `…-unsigned.exe` / `…-unsigned.msi` / `…-unsigned-portable.zip`, `signing-status.json` says `"signed": false`, no release published |
-| Owner sets `REQUIRE_WINDOWS_SIGNING=false` | unsigned artifacts may publish, and the release body is marked **UNSIGNED** |
-
-Never claim that a signature removes SmartScreen warnings. It shows the
-publisher identity and tamper protection; reputation is separate.
-
-### Required secrets
-
-Set them on the repository (Settings → Secrets and variables → Actions), not
-in the tree. Certificate format: base64 of a password-protected PFX.
-
-```bash
-base64 -w0 signing-cert.pfx > cert.b64         # macOS: base64 -i cert.pfx -o cert.b64
-gh secret set WINDOWS_SIGNING_CERTIFICATE < cert.b64
-gh secret set WINDOWS_SIGNING_CERTIFICATE_PASSWORD
-gh secret set WINDOWS_SIGNING_TIMESTAMP_URL --body "http://timestamp.acs.microsoft.com"
-rm cert.b64 signing-cert.pfx
-```
-
-Optional repository variables:
+Optional repository variables for the Ed25519 update-manifest signature:
 
 | Variable | Meaning |
 | --- | --- |
-| `REQUIRE_WINDOWS_SIGNING` | `false` allows unsigned development releases; unset means required |
 | `PDM_UPDATE_PUBKEY_HEX` | Ed25519 public key embedded in builds |
 | `PDM_UPDATE_SIGNING_KEY` (secret) | Ed25519 key that signs `update-manifest.json` |
 
-Keep private keys out of the repository and out of artifacts. The workflow
-never prints the certificate, the password or the PFX.
+Keep private keys out of the repository and out of artifacts.
 
 ## 7. Integrity and metadata
 
@@ -176,7 +132,6 @@ never prints the certificate, the password or the PFX.
   publish job.
 - `update-manifest.json` — version, tag, asset list with SHA-256 and size;
   Ed25519-signed when `PDM_UPDATE_SIGNING_KEY` exists.
-- `signing-status.json` — Windows Authenticode record (see above).
 - `pdm-installer-manifest-<platform>.json` — per-file SHA-256 for the custom
   installer, verified by `pdm-packager verify` in the same job.
 - Version consistency — `tools/check-versions.sh` runs in `ci.yml` and again
@@ -189,9 +144,7 @@ never prints the certificate, the password or the PFX.
 - macOS builds are not signed or notarized. Gatekeeper still asks on first
   launch (right-click → Open).
 - Linux packages are not GPG-signed; integrity comes from `checksums.txt`.
-- Authenticode signing depends on a certificate the project must own; a
-  self-signed certificate will not be trusted by other machines.
-- Signing does not guarantee the absence of SmartScreen or antivirus
-  warnings.
+- Windows builds are unsigned, so SmartScreen/antivirus may warn on first
+  launch; verify downloads against `checksums.txt`.
 - `release.yml` may replace the generated release body; re-apply curated
   notes with `gh release edit`.

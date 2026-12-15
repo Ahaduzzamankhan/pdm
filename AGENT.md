@@ -73,11 +73,9 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
 ### 1.2 Current status
 
 - Release line: **0.2.x** (workspace version in root `Cargo.toml`).
-- Windows artifacts are **Authenticode signed** by `release.yml` when the
-  signing certificate secrets are configured (§11.4); the CI script signs
-  and verifies with SHA-256 file and timestamp digests. macOS is still
-  unsigned/notarized-less. Development builds are explicitly `-unsigned`.
-  The website documents first-launch warnings honestly.
+- Windows artifacts are **unsigned** (no Authenticode signing in
+  `release.yml`, §11.4); macOS is likewise unsigned/notarized-less. The
+  website documents first-launch warnings honestly.
 - Windows ships with an **Inno Setup** installer; a custom GPUI
   installer exists in-tree but is **not shipped**.
 - Windows has a native system-tray implementation; macOS/Linux tray is
@@ -177,8 +175,7 @@ without explicit owner direction.
   `PDM_UPDATE_PUBKEY_HEX`). Never weaken this.
 - Updates never auto-install; the user confirms, then the verified
   setup asset (name ends in `-setup.exe` on Windows) is staged and run.
-- Windows signing is part of `release.yml` (§11.4). Never claim a build is
-  signed unless `signing-status.json` in its assets says `"signed": true`,
+- Windows artifacts ship unsigned (§11.4). Never claim a build is signed,
   and never claim signing removes SmartScreen warnings.
 
 ### 2.8 Subprocess hygiene
@@ -1081,23 +1078,13 @@ files, never delete history/settings/partials on upgrade or uninstall
 without explicit consent, refuse unsafe relative paths
 (`is_safe_relative_path`).
 
-### 11.4 Windows Authenticode signing
+### 11.4 Windows signing
 
-`.github/scripts/sign-windows.ps1`, called from the Windows legs of
-`release.yml`, imports the PFX from `WINDOWS_SIGNING_CERTIFICATE`
-(base64), signs `pdm.exe`, `pdm-cli.exe`, `pdm-native-host.exe`, the
-Inno `-setup.exe` and the WiX `.msi` with `signtool sign /fd SHA256 /tr <ts> /td SHA256
-/sha1 <thumbprint>`, then verifies each file with `signtool verify /pa
-/v` and fails the job on any nonzero exit. The PFX lives only in
-`$RUNNER_TEMP` and is deleted in a `finally` block; the certificate is
-removed from the store afterwards. `signing-status.json` (asset) records
-the outcome and is what the release body and docs quote.
-
-Without a certificate: a tag release fails (signing is required unless
-`vars.REQUIRE_WINDOWS_SIGNING=false`); a manual dispatch renames the
-artifacts `…-unsigned` and publishes nothing. The publish job only runs
-when signing is available or the owner explicitly opted out, and it
-marks the release body UNSIGNED in that case.
+Windows artifacts are **unsigned**: `release.yml` has no Authenticode
+step and needs no certificate secrets. Integrity comes from
+`checksums.txt` (SHA-256 per asset) and the update verifier (§2.7).
+SmartScreen first-launch warnings are expected and documented on the
+website; never claim a Windows build is signed.
 
 Ed25519 update-manifest signing is separate and still dormant until
 `PDM_UPDATE_SIGNING_KEY`/`PDM_UPDATE_PUBKEY_HEX` are configured.
@@ -1204,7 +1191,7 @@ quickly on this machine" exception.
 | `installer-ci.yml` | installer paths | installer crates check/test incl. `installer-ui` GPUI check per target |
 | `pages.yml` | main pushes touching website/extension | Astro build, extension zip generation, GitHub Pages deploy |
 | `android.yml` | apps/android + engine-path pushes | `npm install` → TypeScript typecheck → Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
-| `release.yml` | tag `v*` (or manual) | `sign-config` gate, 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/MSI/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), Windows Authenticode sign + verify (`signing-status.json`), publish job gated on signing (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
+| `release.yml` | tag `v*` (or manual) | `tag-check` gate, 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/MSI/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), publish job (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
 
 Notes: `release.yml` pins `RUST_TOOLCHAIN` and requires
 `TAG == workspace version`. macOS runners cancel intermittently —

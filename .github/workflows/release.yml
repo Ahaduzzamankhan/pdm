@@ -4,13 +4,9 @@ name: Release
 # Releases. Trigger by pushing a vX.Y.Z tag (which must match the workspace
 # Cargo version), or manually with workflow_dispatch.
 #
+# Windows artifacts ship unsigned (no Authenticode signing).
+#
 # Secrets/variables:
-#   secrets.WINDOWS_SIGNING_CERTIFICATE          - base64 PFX (Authenticode)
-#   secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD - PFX password
-#   secrets.WINDOWS_SIGNING_TIMESTAMP_URL        - RFC 3161 server (optional)
-#   vars.REQUIRE_WINDOWS_SIGNING                 - "false" allows an unsigned
-#                                                  development build; unset or
-#                                                  "true" makes signing required.
 #   secrets.MACOS_CERTIFICATE_P12                - base64 Developer ID
 #                                                  Application certificate (P12)
 #   secrets.MACOS_CERTIFICATE_PASSWORD           - P12 password
@@ -48,33 +44,10 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  sign-config:
-    name: Signing configuration
+  tag-check:
+    name: Verify release tag
     runs-on: ubuntu-24.04
-    outputs:
-      available: ${{ steps.check.outputs.available }}
-      required: ${{ steps.check.outputs.required }}
     steps:
-      - name: Check for Authenticode credentials
-        id: check
-        shell: bash
-        env:
-          CERT: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
-          REQUIRE: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
-        run: |
-          if [ -n "$CERT" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            echo "Windows Authenticode certificate: configured"
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "Windows Authenticode certificate: not configured"
-          fi
-          # Signing is mandatory unless the owner explicitly opts out.
-          if [ "$REQUIRE" = "false" ]; then
-            echo "required=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "required=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Verify release tag exists
         shell: bash
         env:
@@ -90,7 +63,7 @@ jobs:
 
   build:
     name: Release build (${{ matrix.os }})
-    needs: sign-config
+    needs: tag-check
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -105,10 +78,10 @@ jobs:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             asset_suffix: linux-x86_64
-          - os: macos-15
+          - os: macos-latest
             target: aarch64-apple-darwin
             asset_suffix: macos-aarch64
-          - os: macos-15
+          - os: macos-latest
             target: x86_64-apple-darwin
             asset_suffix: macos-x86_64
     steps:
@@ -377,22 +350,6 @@ jobs:
           & "target\${{ matrix.target }}\release\pdm-packager.exe" manifest --stage $stage --out "dist-assets\pdm-installer-manifest-$suffix.json" --version $version --os windows --arch $arch
           & "target\${{ matrix.target }}\release\pdm-packager.exe" verify --manifest "dist-assets\pdm-installer-manifest-$suffix.json" --stage $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "dist-assets\pdm-$version-$suffix-portable.zip" -Force
-      - name: Sign and verify Windows artifacts (Authenticode)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
-          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
-          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
-          REQUIRE_SIGNING: ${{ needs.sign-config.outputs.required }}
-        run: |
-          $arguments = @{
-            ArtifactDir = 'dist-assets'
-            Version     = '${{ steps.version.outputs.version }}'
-            Suffix      = '${{ matrix.asset_suffix }}'
-          }
-          if ($env:REQUIRE_SIGNING -ne 'false') { $arguments['RequireSigning'] = $true }
-          ./.github/scripts/sign-windows.ps1 @arguments
       - name: Upload assets
         uses: actions/upload-artifact@v4
         with:
@@ -402,11 +359,7 @@ jobs:
 
   publish:
     name: Checksums, manifest and GitHub Release
-    needs: [sign-config, build]
-    # Publish only when the Windows artifacts are signed, unless the owner
-    # explicitly allows unsigned development releases. A tag release with no
-    # certificate already fails in the build job.
-    if: ${{ needs.sign-config.outputs.available == 'true' || vars.REQUIRE_WINDOWS_SIGNING == 'false' }}
+    needs: [build]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -522,24 +475,7 @@ jobs:
           else
             gh release create "$TAG" --title "PDM $TAG" --generate-notes --verify-tag
           fi
-          gh release upload "$TAG" release-assets/pdm-* release-assets/checksums.txt release-assets/update-manifest.json release-assets/signing-status.json --clobber
-      - name: Note artifact signing in the release body
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SIGNED: ${{ needs.sign-config.outputs.available }}
-        shell: bash
-        run: |
-          if [ "$SIGNED" = "true" ]; then
-            note="Windows executables and the installer are Authenticode signed (SHA-256 file and timestamp digests) and were verified with signtool. Signing shows who built the files and that they were not modified after signing; it does not remove every SmartScreen warning."
-          else
-            note="UNSIGNED development build: no Authenticode certificate was configured. Check checksums.txt before you run these files."
-          fi
-          gh release view "$TAG" --json body -q .body > "$RUNNER_TEMP/body.md"
-          {
-            cat "$RUNNER_TEMP/body.md"
-            printf '\n\n---\n\n**Artifact signing:** %s\n\nThe machine-readable record is `signing-status.json`.\n' "$note"
-          } > "$RUNNER_TEMP/notes.md"
-          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release upload "$TAG" release-assets/pdm-* release-assets/checksums.txt release-assets/update-manifest.json --clobber
 
   appimage:
     name: AppImage (Linux x86_64)
@@ -587,7 +523,7 @@ jobs:
   universal-macos:
     name: Universal DMG + PKG (macOS)
     needs: [build, publish]
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
