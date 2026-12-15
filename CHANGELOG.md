@@ -6,6 +6,25 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
+### Added
+
+- Complete animation system: smooth mouse-wheel scrolling (trackpads keep
+  native momentum), smoothed download progress/speed display with
+  completion pulses and row entrances, updater spinner/indeterminate
+  states with smoothed progress, toast exit animations, settings section
+  transitions, animated checkboxes and nav indicator. New Smooth scrolling
+  setting; reduced motion snaps everything instantly.
+- Windows MSI installer (`pdm-<version>-windows-<arch>.msi`, WiX v3,
+  per-user) built by the release workflow alongside the Inno Setup
+  installer and Authenticode-signed with the other Windows artifacts.
+- Custom SVG icon set in pdm-ui (cloud download/upload, tray arrows,
+  spinner arc) on top of the Lucide assets.
+- Website redesign after the Scalar Astro template (announcement bar,
+  centered hero, compatibility panel, dark CTA band) on the existing
+  PDM color tokens, with a code-built app preview instead of screenshots.
+
 ### Performance
 
 - Download checkpoints now write progress, status and the segment map in
@@ -29,6 +48,24 @@ All notable changes to PDM are documented here. This project follows
 - Selection Clear button now uses the shared Button control and reliably
   clears checked rows, focus and the context menu. The search clear button
   also resets its scroll position.
+- Scroll shaking in lists and panels fixed: trackpad deltas are no longer
+  intercepted, wheel-event clock resets removed, and controllers reconcile
+  with GPUI's own scroll clamping. Wheel events no longer bleed from
+  dialogs to the main window underneath.
+- Settings/Batch dialogs no longer overflow their card (bounded flex
+  height chain); Cancel/Save footer stays pinned and visible.
+- Browser panel now reports "Host missing" when pdm-native-host is absent
+  next to pdm.exe instead of a permanent "Needs repair", and no longer
+  rewrites registration when running from a temporary folder.
+- Android releases no longer become GitHub's "Latest" release (which hid
+  the desktop binaries on the website and confused the updater); the
+  website also falls back to the newest release carrying desktop builds.
+- Website CSS/JS/images now load correctly on Vercel (root base instead of
+  the GitHub Pages `/pdm` prefix).
+- Release signing handles self-signed test certificates explicitly
+  (runner-local trust for verification, honestly labelled in
+  signing-status.json), and a dispatch naming a nonexistent tag now fails
+  fast with a clear message.
 
 ## [0.3.1] - 2026-12-15
 
