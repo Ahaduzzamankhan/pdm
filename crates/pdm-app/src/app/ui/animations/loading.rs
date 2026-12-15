@@ -33,7 +33,8 @@ pub(crate) fn spinner_element(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // No `use super::*`: gpui::* would shadow plain `#[test]` expansion.
+    use super::should_animate;
 
     #[test]
     fn loaders_only_animate_when_active_and_motion_allowed() {

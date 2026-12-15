@@ -6160,11 +6160,6 @@ impl PdmApp {
                             );
                     }
                     UpdateUiState::Available => {
-                        let fraction = if self.update_size > 0 {
-                            self.update_downloaded as f64 / self.update_size as f64
-                        } else {
-                            0.0
-                        };
                         let fraction = self.update_fraction_smooth() as f64;
                         content = content
                             .child(text_element(
@@ -6226,11 +6221,6 @@ impl PdmApp {
                         );
                     }
                     UpdateUiState::Downloading => {
-                        let fraction = if self.update_total > 0 {
-                            self.update_downloaded as f64 / self.update_total as f64
-                        } else {
-                            0.0
-                        };
                         let fraction = self.update_fraction_smooth() as f64;
                         content = content
                             .child(progress_bar(palette, fraction, palette.primary, px(6.0)))

@@ -19,7 +19,10 @@ pub(crate) fn lerp_color(from: Hsla, to: Hsla, t: f32) -> Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // NOTE: no `use super::*` here — gpui::* re-exports a `test` attribute
+    // macro that breaks plain `#[test]` expansion (recursion limit).
+    use super::lerp_color;
+    use gpui::Hsla;
 
     fn color(h: f32, s: f32, l: f32, a: f32) -> Hsla {
         Hsla { h, s, l, a }
