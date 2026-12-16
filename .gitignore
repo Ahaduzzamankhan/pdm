@@ -25,6 +25,7 @@
 !vendor/
 !apps/
 !assets/
+!scripts/
 
 # Nested build artifacts (override the allowlist above)
 target/

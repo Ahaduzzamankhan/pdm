@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="28" viewBox="0 0 160 28" role="img" aria-label="Downloads: 361">
-  <title>Downloads: 361</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="28" viewBox="0 0 160 28" role="img" aria-label="DOWNLOADS: 361">
+  <title>DOWNLOADS: 361</title>
   <defs>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.07"/>
@@ -15,9 +15,7 @@
   </g>
   <rect x="0.5" y="0.5" width="159" height="27" rx="5.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
   <g transform="translate(10 7)" fill="none" stroke="#D7DEE8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 1.8v7.2"/>
-    <path d="M4.2 6.2L7 9l2.8-2.8"/>
-    <path d="M2.2 9.6v2.2a2 2 0 0 0 2 2h5.6a2 2 0 0 0 2-2V9.6"/>
+    <path d="M7 1.8v7.2"/><path d="M4.2 6.2L7 9l2.8-2.8"/><path d="M2.2 9.6v2.2a2 2 0 0 0 2 2h5.6a2 2 0 0 0 2-2V9.6"/>
   </g>
   <text x="30" y="14" dominant-baseline="central" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.1" fill="#A7B0BE">DOWNLOADS</text>
   <text x="136" y="14" dominant-baseline="central" text-anchor="middle" font-family="'Space Mono', ui-monospace, 'SF Mono', monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">361</text>
