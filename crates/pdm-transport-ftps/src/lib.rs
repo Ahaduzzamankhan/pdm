@@ -263,6 +263,11 @@ fn remote_path(url: &Url) -> Result<String, ProtocolError> {
             "FTPS URL has no file path".to_string(),
         ));
     }
+    if path.contains(['\r', '\n', '\0']) {
+        return Err(ProtocolError::Protocol(
+            "control characters in FTPS path".to_string(),
+        ));
+    }
     Ok(path)
 }
 

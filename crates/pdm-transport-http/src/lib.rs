@@ -160,9 +160,7 @@ impl ProtocolAdapter for HttpAdapter {
             .unwrap_or(true);
 
         let total_bytes = if partial {
-            content_range
-                .and_then(|range| range.total)
-                .or(content_length)
+            content_range.and_then(|range| range.total)
         } else {
             content_length
         };
@@ -419,7 +417,8 @@ fn percent_decode(input: &str) -> String {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&input[index + 1..index + 3], 16) {
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or("");
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
                 out.push(byte);
                 index += 3;
                 continue;

@@ -91,6 +91,20 @@ impl Default for EngineConfig {
     }
 }
 
+/// Headers that must never leave the primary host for a mirror.
+fn is_sensitive_header(name: &str) -> bool {
+    [
+        "cookie",
+        "referer",
+        "authorization",
+        "proxy-authorization",
+        "x-api-key",
+        "x-auth-token",
+    ]
+    .iter()
+    .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
+}
+
 /// Token bucket shared by every connection. A rate of 0 means unlimited.
 pub struct SpeedLimiter {
     rate: AtomicU64,
@@ -522,12 +536,13 @@ impl Engine {
                 let mirror_headers: Vec<(String, String)> = spec
                     .headers
                     .iter()
-                    .filter(|(name, _)| !name.eq_ignore_ascii_case("cookie"))
+                    .filter(|(name, _)| !is_sensitive_header(name))
                     .cloned()
                     .collect();
                 match self.http.probe_with_headers(extra, &mirror_headers).await {
                     Ok(mirror)
                         if mirror.supports_ranges
+                            && mirror.total_bytes.is_some()
                             && mirror.total_bytes == probe.total_bytes
                             && (probe.etag.is_none()
                                 || mirror.etag.is_none()
@@ -1666,7 +1681,7 @@ impl Engine {
             .get(&request_url)
             .header(ACCEPT_ENCODING, "identity");
         for (name, value) in &runtime.headers {
-            if name.eq_ignore_ascii_case("cookie") && mirror.index != 0 {
+            if is_sensitive_header(name) && mirror.index != 0 {
                 continue;
             }
             request = request.header(name.as_str(), value.as_str());
@@ -1923,6 +1938,21 @@ fn map_protocol_error(error: ProtocolError) -> EngineError {
         ProtocolError::Authorization => EngineError::Other("access denied".to_string()),
         ProtocolError::NotFound => EngineError::Other("resource not found".to_string()),
         other => EngineError::Other(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_sensitive_header;
+
+    #[test]
+    fn sensitive_headers_are_case_insensitive() {
+        for name in ["Cookie", "REFERER", "Authorization", "X-Api-Key"] {
+            assert!(is_sensitive_header(name), "{name} must be sensitive");
+        }
+        for name in ["User-Agent", "Accept", "Range"] {
+            assert!(!is_sensitive_header(name), "{name} stays shareable");
+        }
     }
 }
 

@@ -6,6 +6,80 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `pdm-cli` liveness check spawns `tasklist` with `CREATE_NO_WINDOW` like
+  the app does, and both pid checks now match the pid as a whole output
+  token instead of a substring (a pid could match inside another column).
+- Pausing or removing a video download now aborts its yt-dlp subprocess
+  (previously only cancel did); a respawned video task aborts its
+  predecessor instead of orphaning it.
+- Browser captures are only acknowledged after the inbox write succeeds,
+  so a failed write no longer makes the extension cancel its download
+  into the void; capture filenames gained a sequence suffix.
+- Mirror requests no longer leak `Referer`, `Authorization`, or API-key
+  headers (only `Cookie` was stripped), including probes of suggested
+  third-party mirrors; mirrors must report a known matching size.
+- FTP: percent-decoded CR/LF/NUL in paths/credentials can no longer
+  inject control commands, PASV reply fields are range-checked instead
+  of overflowing `u16`, and multiline replies are bounded.
+- Segment table: a failed steal claim no longer orphans the slot, empty
+  resources split to zero ranges, inverted/over-claimed persisted rows
+  fail resume validation, and segment lengths cannot underflow.
+- `unique_destination` also avoids names whose `.pdm-part` is in flight;
+  long filenames are re-trimmed after truncation.
+- Percent-decoding no longer slices strings at non-char boundaries.
+- Probes report no total for 206 responses without a usable
+  `Content-Range` instead of the 1-byte range length; HTTP/3 rejects a
+  200 body for any non-trivial range request.
+- Updater manifests must use plain asset filenames with non-zero size,
+  and Windows setup execution requires the `-setup.exe` suffix.
+- Settings normalize clears a relative download directory and requires
+  the proxy to parse with a host (case-insensitive scheme).
+- `pdm-core` filename sanitizer also strips bidi/format controls and
+  caps length, matching the engine sanitizer.
+
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- Dashboard is the default page with a live download overview; queued
+  downloads count toward the Active section.
+- Keyboard page shortcuts, initial dialog focus, and modal focus
+  trapping: main-window actions stay gated while a dialog is open.
+- Localization groundwork (i18n module and string plumbing).
+- `pdm-cli` gains an MCP stdio server, so the same exe serves terminal
+  commands and MCP clients.
+- Release setups force-close a running PDM (Inno, MSI, DEB, RPM, PKG)
+  and register `pdm-cli` on PATH.
+- Linux video parity: static ffmpeg is provisioned on amd64/arm64.
+- Animated sidebar collapse and theme fade on the 60 FPS vsync scroll
+  loop; softened light theme (warm paper, no pure-white glare).
+- Website: live CI/release/download badges, Discord community links,
+  designed social-preview/OG assets, links pointed at
+  pdmdesktop.vercel.app.
+
+### Performance
+
+- Progress-event CPU cut: lean snapshots, throttled UI forwarding,
+  clone-free animator, opt-in segment loading (`include_segments`), no
+  duplicate list sort in the header.
+- Adaptive idle tick and saturating progress totals.
+
+### Fixed
+
+- Stuck video downloads: yt-dlp routing and merged-file adoption fixed,
+  plus a yt-dlp stall watchdog.
+- Dashboard nav bounce-back and the select-all handler after the header
+  visible-indices change.
+- Bidi control characters stripped from download filenames.
+- Security hardening: strict redirect policy for updater and tool
+  downloads, yt-dlp checksum verification, capped tool downloads,
+  archive-member validation, hardened embedded-payload parsing, capped
+  installer text responses.
+- Setup script fixes across Inno/WiX (ForceClose sequencing,
+  `SystemFolder` declaration, WPARAM typing, Pascal `Result` naming).
+
 ## [0.3.2] - 2026-12-15
 
 ### Added

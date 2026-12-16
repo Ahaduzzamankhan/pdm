@@ -181,11 +181,17 @@ fn pdm_pid(ctx: &Ctx) -> Option<i32> {
 fn pid_alive(pid: i32) -> bool {
     #[cfg(windows)]
     {
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output();
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("tasklist");
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        let out = cmd.args(["/FI", &format!("PID eq {pid}"), "/NH"]).output();
         match out {
-            Ok(out) => String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()),
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let pid = pid.to_string();
+                text.lines()
+                    .any(|line| line.split_whitespace().any(|token| token == pid))
+            }
             Err(_) => false,
         }
     }

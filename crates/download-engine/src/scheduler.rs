@@ -87,7 +87,7 @@ impl Scheduler {
             .filter(|(_, candidate)| candidate.scheduled_for.map(|at| at <= now).unwrap_or(true))
             .min_by_key(|(index, candidate)| {
                 (
-                    -candidate.priority,
+                    std::cmp::Reverse(candidate.priority),
                     candidate.scheduled_for.unwrap_or(0),
                     *index,
                 )

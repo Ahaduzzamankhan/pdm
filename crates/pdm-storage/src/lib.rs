@@ -192,7 +192,7 @@ impl StoredCheckpoint {
             ));
         }
         for segment in &self.state.segments {
-            if segment.downloaded > segment.end.saturating_sub(segment.start) + 1 {
+            if segment.downloaded > segment.end.saturating_sub(segment.start).saturating_add(1) {
                 return Err(StorageError::Checkpoint(format!(
                     "segment {} claims more bytes than its range",
                     segment.index

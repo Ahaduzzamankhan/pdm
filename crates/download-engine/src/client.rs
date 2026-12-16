@@ -175,7 +175,7 @@ pub fn percent_decode(input: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = &input[i + 1..i + 3];
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
             if let Ok(byte) = u8::from_str_radix(hex, 16) {
                 out.push(byte);
                 i += 3;
@@ -318,9 +318,7 @@ impl HttpClient {
 
         let partial = status == StatusCode::PARTIAL_CONTENT;
         let total_bytes = if partial {
-            content_range
-                .and_then(|range| range.total)
-                .or(content_length)
+            content_range.and_then(|range| range.total)
         } else {
             content_length
         };
