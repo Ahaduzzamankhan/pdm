@@ -367,6 +367,33 @@ pub async fn create(
     session.dto(&id).await?.ok_or(AppError::NotFound)
 }
 
+/// Header marking DB rows owned by the yt-dlp pipeline.
+const VIDEO_FORMAT_HEADER: &str = "X-PDM-Video-Format";
+
+fn video_format_of(row: &repo::DownloadRow) -> Option<String> {
+    let headers: Vec<(String, String)> = serde_json::from_str(&row.headers).ok()?;
+    headers
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(VIDEO_FORMAT_HEADER))
+        .map(|(_, format)| format)
+}
+
+/// Mark a download completed adopting its finished on-disk file.
+async fn adopt_completed(
+    session: &AppSession,
+    row: &repo::DownloadRow,
+    len: u64,
+) -> Result<(), AppError> {
+    repo::set_progress(&session.db, &row.id, len as i64, Some(len as i64)).await?;
+    repo::set_status(&session.db, &row.id, "completed", None).await?;
+    repo::mark_completed(&session.db, &row.id, &now_iso()).await?;
+    let _ = repo::push_history(&session.db, row, "completed", &now_iso()).await;
+    queue_repo::remove(&session.db, &row.id).await?;
+    super::send_loaded(session, &session.ui_sender()).await;
+    session.emit_queue().await;
+    Ok(())
+}
+
 /// Hand a queued download to the engine.
 async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
     let row = repo::get(&session.db, id)
@@ -381,6 +408,42 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
     // owning same id.
     if session.engine.contains(id) {
         session.engine.release(id);
+    }
+
+    // Video rows resume through yt-dlp, not the generic engine path.
+    if let Some(format) = video_format_of(&row) {
+        let dest = PathBuf::from(&row.destination);
+        if let Ok(meta) = tokio::fs::metadata(&dest).await {
+            if meta.is_file() && meta.len() > 0 && media_magic_ok(&dest) {
+                return adopt_completed(session, &row, meta.len()).await;
+            }
+        }
+        let Some(arc) = session.arc_self() else {
+            return Err(AppError::Invalid("session unavailable".to_string()));
+        };
+        let title = dest
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("video")
+            .to_string();
+        let dest_dir = dest
+            .parent()
+            .map(|parent| parent.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        repo::set_status(&session.db, id, "downloading", None).await?;
+        let _ = repo::mark_started(&session.db, id, &now_iso()).await;
+        spawn_video_task(&arc, id, &row.url, &format, &title, &dest_dir);
+        return Ok(());
+    }
+
+    // Rename-at-completion invariant: full-size destination was finished.
+    if let Some(total) = row.total_bytes.filter(|value| *value > 0) {
+        let dest = PathBuf::from(&row.destination);
+        if let Ok(meta) = tokio::fs::metadata(&dest).await {
+            if meta.is_file() && meta.len() == total as u64 {
+                return adopt_completed(session, &row, meta.len()).await;
+            }
+        }
     }
 
     let settings = session.settings_snapshot().await;
@@ -417,7 +480,10 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
         headers: serde_json::from_str::<Vec<(String, String)>>(&row.headers)
             .unwrap_or_default()
             .into_iter()
-            .filter(|(name, _)| !name.eq_ignore_ascii_case("X-PDM-Source"))
+            .filter(|(name, _)| {
+                !name.eq_ignore_ascii_case("X-PDM-Source")
+                    && !name.eq_ignore_ascii_case(VIDEO_FORMAT_HEADER)
+            })
             .collect(),
         destination: PathBuf::from(&row.destination),
         connections,
@@ -676,6 +742,43 @@ fn parse_yt_progress(line: &str) -> Option<YtProgress> {
     })
 }
 
+fn spawn_video_task(
+    session: &Arc<AppSession>,
+    id: &str,
+    url: &str,
+    format: &str,
+    title: &str,
+    dest_dir: &Path,
+) {
+    let task_session = session.clone();
+    let task_id = id.to_string();
+    let task_url = url.to_string();
+    let task_format = format.to_string();
+    let task_title = title.to_string();
+    let task_dest = dest_dir.to_path_buf();
+    let handle = tokio::spawn(async move {
+        let _ = run_video_download(
+            task_session.clone(),
+            &task_id,
+            &task_url,
+            &task_format,
+            &task_title,
+            &task_dest,
+        )
+        .await;
+        task_session
+            .video_tasks
+            .lock()
+            .expect("video tasks poisoned")
+            .remove(&task_id);
+    });
+    session
+        .video_tasks
+        .lock()
+        .expect("video tasks poisoned")
+        .insert(id.to_string(), handle.abort_handle());
+}
+
 /// Start yt-dlp video/audio download as pseudo row driven by subprocess.
 pub async fn download_video(
     session: &Arc<AppSession>,
@@ -713,6 +816,7 @@ pub async fn download_video(
         .map(|category| category.id);
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_iso();
+    let video_headers = serde_json::json!([[VIDEO_FORMAT_HEADER, format]]).to_string();
     repo::insert(
         &session.db,
         &NewDownload {
@@ -730,40 +834,46 @@ pub async fn download_video(
             status: "downloading",
             created_at: &created_at,
             mirrors: "[]",
-            headers: "[]",
+            headers: &video_headers,
             speed_limit: None,
         },
     )
     .await?;
     let _ = repo::mark_started(&session.db, &id, &now_iso()).await;
 
-    let task_session = session.clone();
-    let task_id = id.clone();
-    let task_url = url.to_string();
-    let task_format = format.to_string();
-    let task_title = unique_stem;
-    let handle = tokio::spawn(async move {
-        let _ = run_video_download(
-            task_session.clone(),
-            &task_id,
-            &task_url,
-            &task_format,
-            &task_title,
-            &dest_dir,
-        )
-        .await;
-        task_session
-            .video_tasks
-            .lock()
-            .expect("video tasks poisoned")
-            .remove(&task_id);
-    });
-    session
-        .video_tasks
-        .lock()
-        .expect("video tasks poisoned")
-        .insert(id.clone(), handle.abort_handle());
+    spawn_video_task(session, &id, url, format, &unique_stem, &dest_dir);
     session.dto(&id).await?.ok_or(AppError::NotFound)
+}
+
+/// Newest non-fragment file with `title` stem in `dest_dir`, if any.
+async fn find_merged_file(dest_dir: &Path, title: &str) -> Option<PathBuf> {
+    let mut found: Option<(PathBuf, Option<std::time::SystemTime>)> = None;
+    if let Ok(mut rd) = tokio::fs::read_dir(dest_dir).await {
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            if path.file_stem().and_then(|s| s.to_str()) != Some(title) {
+                continue;
+            }
+            if path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|name| is_fragment_file(title, name))
+            {
+                continue;
+            }
+            let modified = entry.metadata().await.and_then(|m| m.modified()).ok();
+            if found
+                .as_ref()
+                .is_none_or(|(_, current)| modified > *current)
+            {
+                found = Some((path, modified));
+            }
+        }
+    }
+    found.map(|(path, _)| path)
 }
 
 async fn run_video_download(
@@ -958,32 +1068,10 @@ async fn run_video_download(
     let status = child.wait().await.map_err(|err| err.to_string())?;
     remove_fragments(dest_dir, title).await;
     if status.success() {
-        let mut found: Option<(PathBuf, Option<std::time::SystemTime>)> = None;
-        if let Ok(mut rd) = tokio::fs::read_dir(dest_dir).await {
-            while let Ok(Some(entry)) = rd.next_entry().await {
-                let path = entry.path();
-                if !path.is_file() {
-                    continue;
-                }
-                if path.file_stem().and_then(|s| s.to_str()) != Some(title) {
-                    continue;
-                }
-                if path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|name| is_fragment_file(title, name))
-                {
-                    continue;
-                }
-                let modified = entry.metadata().await.and_then(|m| m.modified()).ok();
-                if found
-                    .as_ref()
-                    .is_none_or(|(_, current)| modified > *current)
-                {
-                    found = Some((path, modified));
-                }
-            }
-        }
+        let found: Option<(PathBuf, Option<std::time::SystemTime>)> =
+            find_merged_file(dest_dir, title)
+                .await
+                .map(|path| (path, None));
         if let Some((file, _)) = found {
             let file_len = tokio::fs::metadata(&file)
                 .await
@@ -1028,6 +1116,30 @@ async fn run_video_download(
             Err(message)
         }
     } else {
+        // yt-dlp can exit nonzero after merging; adopt valid merged file.
+        if let Some(file) = find_merged_file(dest_dir, title).await {
+            let len = tokio::fs::metadata(&file)
+                .await
+                .map(|m| m.len())
+                .unwrap_or(0);
+            if len > 0 && media_magic_ok(&file) {
+                let actual_name = file
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(title)
+                    .to_string();
+                let _ = repo::set_progress(&session.db, id, len as i64, Some(len as i64)).await;
+                let _ = repo::set_destination(&session.db, id, &file.display().to_string()).await;
+                let _ = repo::set_file_name(&session.db, id, &actual_name).await;
+                let _ = repo::set_status(&session.db, id, "completed", None).await;
+                let _ = repo::mark_completed(&session.db, id, &now_iso()).await;
+                if let Ok(Some(row)) = repo::get(&session.db, id).await {
+                    let _ = repo::push_history(&session.db, &row, "completed", &now_iso()).await;
+                }
+                session.emit_queue().await;
+                return Ok(());
+            }
+        }
         let message = if stalled {
             "yt-dlp stalled with no progress; resume to retry".to_string()
         } else if last_line.trim().is_empty() {

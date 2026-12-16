@@ -52,6 +52,7 @@ pub struct AppSession {
     receiver: StdMutex<Option<mpsc::UnboundedReceiver<EngineEvent>>>,
     last_progress_write: StdMutex<HashMap<String, Instant>>,
     last_ui_forward: StdMutex<HashMap<String, Instant>>,
+    weak_self: std::sync::OnceLock<std::sync::Weak<AppSession>>,
 }
 
 struct ChannelSink {
@@ -130,7 +131,7 @@ impl AppSession {
             max_concurrent: settings.max_concurrent,
         });
 
-        Ok(Arc::new(Self {
+        let session = Arc::new(Self {
             db,
             engine,
             settings: RwLock::new(settings),
@@ -142,7 +143,10 @@ impl AppSession {
             receiver: StdMutex::new(Some(rx)),
             last_progress_write: StdMutex::new(HashMap::new()),
             last_ui_forward: StdMutex::new(HashMap::new()),
-        }))
+            weak_self: std::sync::OnceLock::new(),
+        });
+        let _ = session.weak_self.set(std::sync::Weak::downgrade(&session));
+        Ok(session)
     }
 
     pub fn ui_sender(&self) -> std::sync::mpsc::Sender<UiEvent> {
@@ -338,6 +342,11 @@ impl AppSession {
             max_concurrent: settings.max_concurrent as i64,
             global_speed_limit: settings.global_speed_limit.map(|value| value as i64),
         })
+    }
+
+    /// Strong self reference for spawning tasks that outlive a call.
+    pub(crate) fn arc_self(&self) -> Option<Arc<AppSession>> {
+        self.weak_self.get().and_then(std::sync::Weak::upgrade)
     }
 
     /// Drop cached live progress for a download that no longer exists.
