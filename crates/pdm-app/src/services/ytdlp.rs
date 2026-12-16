@@ -86,12 +86,12 @@ async fn download_to_file_capped(url: &str, dest: &Path, max_bytes: u64) -> Resu
             response.status()
         )));
     }
-    if let Some(len) = response.content_length() {
-        if len > max_bytes {
-            return Err(AppError::Message(
-                "download failed: file exceeds size limit".to_string(),
-            ));
-        }
+    if let Some(len) = response.content_length()
+        && len > max_bytes
+    {
+        return Err(AppError::Message(
+            "download failed: file exceeds size limit".to_string(),
+        ));
     }
     let _ = tokio::fs::remove_file(dest).await;
     let mut file = tokio::fs::File::create_new(dest).await?;
