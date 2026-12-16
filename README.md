@@ -19,6 +19,9 @@ no browser clutter.
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases">
     <img alt="Downloads: 361 and counting" src="assets/badges/downloads.svg">
   </a>
+  <a href="https://pdmdesktop.vercel.app/">
+    <img alt="Website: pdmdesktop.vercel.app" src="assets/badges/website.svg">
+  </a>
   <a href="https://discord.gg/6qgtqcX6BM">
     <img alt="Discord: Join the server" src="assets/badges/discord.svg">
   </a>
@@ -32,7 +35,7 @@ no browser clutter.
 ## Download
 
 Get the latest version from the
-[**PDM download page**](https://ahaduzzamankhan.github.io/pdm/)
+[**PDM download page**](https://pdmdesktop.vercel.app/)
 or directly from
 [**GitHub Releases**](https://github.com/Ahaduzzamankhan/pdm/releases/latest):
 
@@ -161,7 +164,7 @@ release API to check for updates.
 
 ## Links
 
-- 🌐 Website: https://ahaduzzamankhan.github.io/pdm/
+- 🌐 Website: https://pdmdesktop.vercel.app/
 - ⬇️ Download: https://github.com/Ahaduzzamankhan/pdm/releases/latest
 - 🐛 Report a problem: https://github.com/Ahaduzzamankhan/pdm/issues
 

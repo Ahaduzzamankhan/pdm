@@ -1,73 +1,73 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/</loc>
+    <loc>https://pdmdesktop.vercel.app/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/download/</loc>
+    <loc>https://pdmdesktop.vercel.app/download/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/features/</loc>
+    <loc>https://pdmdesktop.vercel.app/features/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/cli/</loc>
+    <loc>https://pdmdesktop.vercel.app/cli/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/aiintegration/</loc>
+    <loc>https://pdmdesktop.vercel.app/aiintegration/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/changelog/</loc>
+    <loc>https://pdmdesktop.vercel.app/changelog/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/blogs/</loc>
+    <loc>https://pdmdesktop.vercel.app/blogs/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/more/</loc>
+    <loc>https://pdmdesktop.vercel.app/more/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/privacy/</loc>
+    <loc>https://pdmdesktop.vercel.app/privacy/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/terms/</loc>
+    <loc>https://pdmdesktop.vercel.app/terms/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/security/</loc>
+    <loc>https://pdmdesktop.vercel.app/security/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://ahaduzzamankhan.github.io/pdm/license/</loc>
+    <loc>https://pdmdesktop.vercel.app/license/</loc>
     <lastmod>2026-12-12</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>

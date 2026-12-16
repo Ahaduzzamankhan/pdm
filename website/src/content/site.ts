@@ -11,7 +11,7 @@ export const SITE = {
     "PDM is a fast, native desktop download manager for Windows, Linux and macOS. Multi-connection downloads, resume, queues, speed limits and automatic updates.",
   ogDescription:
     "Fast native desktop download manager for Windows, Linux and macOS. Up to 32 parallel connections per file, resume, multi-mirror, stall watchdog, browser capture. Free and open source.",
-  url: "https://ahaduzzamankhan.github.io/pdm/",
+  url: "https://pdmdesktop.vercel.app/",
   repoUrl: "https://github.com/Ahaduzzamankhan/pdm",
   releasesUrl: "https://github.com/Ahaduzzamankhan/pdm/releases/latest",
   discordUrl: "https://discord.gg/6qgtqcX6BM",

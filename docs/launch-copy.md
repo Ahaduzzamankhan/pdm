@@ -8,7 +8,7 @@ Keep facts in sync across sites; only titles/formatting differ per site.
 
 - **Name:** PDM — Public Download Manager
 - **Tagline:** Fast, free, open-source download manager for Windows, Linux and macOS
-- **Website:** https://ahaduzzamankhan.github.io/pdm/
+- **Website:** https://pdmdesktop.vercel.app/
 - **Repository:** https://github.com/Ahaduzzamankhan/pdm
 - **Releases:** https://github.com/Ahaduzzamankhan/pdm/releases/latest
 - **License:** MIT

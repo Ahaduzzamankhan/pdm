@@ -8,7 +8,7 @@ use crate::services::native_host;
 
 /// Manual-install website page, used when automatic extension loading
 /// fails (running browser, unsupported, Chrome 137+).
-pub const EXTENSION_FALLBACK_URL: &str = "https://ahaduzzamankhan.github.io/pdm/#extension";
+pub const EXTENSION_FALLBACK_URL: &str = "https://pdmdesktop.vercel.app/#extension";
 
 /// Supported browser families. Brave and Chromium use the Chromium
 /// native-messaging layout; Firefox has its own.

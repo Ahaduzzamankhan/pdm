@@ -1124,7 +1124,7 @@ Full setup, secrets and release steps: `docs/BUILD_AND_RELEASE.md`.
 
 Astro + GitHub Pages (`.github/workflows/pages.yml` → deploys on main
 pushes touching the site). Live at
-`https://ahaduzzamankhan.github.io/pdm/`.
+`https://pdmdesktop.vercel.app/`.
 
 - **Content source of truth:** `src/content/site.ts` — `SITE`,
   `NAV_LINKS`, `FEATURES`, `SHORTCUTS`, `REQUIREMENTS`,
@@ -1645,7 +1645,7 @@ About section; the running version is untouched on any failure.
   by detecting the version folder next to `chrome.exe`. Firefox cannot be
   loaded automatically. When any browser fails (or none is installed),
   `services::system::open_url` opens `EXTENSION_FALLBACK_URL`
-  (`https://ahaduzzamankhan.github.io/pdm/#extension`) so the user can
+  (`https://pdmdesktop.vercel.app/#extension`) so the user can
   download the zip manually; Settings also has a Manual install button.
 - `native_host_registered()` verifies the manifest exists *and* its
   origin/path still matches the running binary — stale origins from
