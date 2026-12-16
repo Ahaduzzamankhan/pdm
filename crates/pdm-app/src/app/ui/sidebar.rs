@@ -571,14 +571,21 @@ impl PdmApp {
                         .cursor_pointer()
                         .child(checkbox_visual(palette, all_visible_selected, "select-all", self.reduce_motion))
                         .on_click(cx.listener({
-                            let visible_ids = visible_ids.clone();
+                            let visible = visible.to_vec();
                             move |this: &mut Self, _, _, cx| {
-                                let all = !visible_ids.is_empty()
-                                    && visible_ids.iter().all(|id| this.selection.contains(id));
+                                let all = !visible.is_empty()
+                                    && visible
+                                        .iter()
+                                        .all(|&i| this.selection.contains(&this.downloads[i].id));
                                 if all {
-                                    this.selection.retain(|id| !visible_ids.contains(id));
+                                    let remove: Vec<String> = visible
+                                        .iter()
+                                        .map(|&i| this.downloads[i].id.clone())
+                                        .collect();
+                                    this.selection.retain(|id| !remove.contains(id));
                                 } else {
-                                    for id in &visible_ids {
+                                    for &i in &visible {
+                                        let id = &this.downloads[i].id;
                                         if !this.selection.contains(id) {
                                             this.selection.push(id.clone());
                                         }
