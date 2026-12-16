@@ -264,6 +264,10 @@ pub fn safe_file_name(raw: &str) -> String {
         .map(|ch| match ch {
             '<' | '>' | '"' | '|' | '?' | '*' | '/' | '\\' => '_',
             ch if ch.is_control() => '_',
+            '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}' => '_',
             ch => ch,
         })
         .collect();
@@ -278,6 +282,13 @@ pub fn safe_file_name(raw: &str) -> String {
     ];
     if RESERVED.contains(&stem.as_str()) {
         out = format!("_{out}");
+    }
+    if out.chars().count() > 150 {
+        out = out.chars().take(150).collect();
+        out = out.trim_end_matches(['.', ' ']).to_string();
+        if out.is_empty() {
+            return "download".to_string();
+        }
     }
     out
 }
@@ -326,5 +337,9 @@ mod tests {
         assert_eq!(safe_file_name("C:\\temp\\file.zip"), "file.zip");
         assert_eq!(safe_file_name("CON.txt"), "_CON.txt");
         assert_eq!(safe_file_name("   "), "download");
+        assert_eq!(safe_file_name("evil\u{202e}txt.exe"), "evil_txt.exe");
+        let long = safe_file_name(&format!("{}.{}", "a".repeat(149), "b".repeat(10)));
+        assert!(long.chars().count() <= 150);
+        assert!(!long.ends_with('.'));
     }
 }

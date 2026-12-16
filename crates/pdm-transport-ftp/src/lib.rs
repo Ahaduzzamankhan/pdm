@@ -314,19 +314,22 @@ impl Control {
                 "FTP control connection closed".to_string(),
             ));
         }
+        if line.len() > 8192 {
+            return Err(ProtocolError::Protocol("oversized FTP reply".to_string()));
+        }
         let code = line
             .get(..3)
             .and_then(|value| value.parse::<u16>().ok())
             .ok_or_else(|| ProtocolError::Protocol("malformed FTP reply".to_string()))?;
         if line.as_bytes().get(3) == Some(&b'-') {
             // Multiline reply: read until "NNN " with the same code.
-            loop {
+            for _ in 0..100 {
                 line.clear();
                 let read = tokio::time::timeout(CONTROL_TIMEOUT, self.reader.read_line(&mut line))
                     .await
                     .map_err(|_| ProtocolError::Timeout)?
                     .map_err(|err| ProtocolError::Network(err.to_string()))?;
-                if read == 0 {
+                if read == 0 || line.len() > 8192 {
                     break;
                 }
                 if line.starts_with(&format!("{code} ")) {
@@ -339,6 +342,11 @@ impl Control {
     }
 
     async fn command(&mut self, command: &str) -> Result<(u16, String), ProtocolError> {
+        if command.contains(['\r', '\n', '\0']) {
+            return Err(ProtocolError::Protocol(
+                "control characters in FTP command".to_string(),
+            ));
+        }
         let stream = self.reader.get_mut();
         stream
             .write_all(format!("{command}\r\n").as_bytes())
@@ -388,14 +396,14 @@ fn parse_epsv_port(reply: &str) -> Option<u16> {
 fn parse_pasv_port(reply: &str) -> Option<u16> {
     let start = reply.find('(')?;
     let end = reply[start..].find(')')? + start;
-    let values: Vec<u16> = reply[start + 1..end]
+    let values: Vec<u32> = reply[start + 1..end]
         .split(',')
-        .filter_map(|value| value.trim().parse::<u16>().ok())
+        .filter_map(|value| value.trim().parse::<u32>().ok())
         .collect();
-    if values.len() != 6 {
+    if values.len() != 6 || values.iter().any(|value| *value > 255) {
         return None;
     }
-    Some(values[4] * 256 + values[5])
+    u16::try_from(values[4] * 256 + values[5]).ok()
 }
 
 fn remote_path(url: &Url) -> Result<String, ProtocolError> {
@@ -405,6 +413,11 @@ fn remote_path(url: &Url) -> Result<String, ProtocolError> {
     if path.is_empty() || path == "/" {
         return Err(ProtocolError::Protocol(
             "FTP URL has no file path".to_string(),
+        ));
+    }
+    if path.contains(['\r', '\n', '\0']) {
+        return Err(ProtocolError::Protocol(
+            "control characters in FTP path".to_string(),
         ));
     }
     Ok(path.trim_start_matches('/').to_string())

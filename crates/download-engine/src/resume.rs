@@ -44,7 +44,12 @@ pub fn sanitize_file_name(raw: &str) -> String {
     }
     // Keep well below the 260 character path limit.
     if out.chars().count() > 150 {
-        return out.chars().take(150).collect();
+        let truncated: String = out.chars().take(150).collect();
+        let truncated = truncated.trim_end_matches(['.', ' ']);
+        if truncated.is_empty() {
+            return "download".to_string();
+        }
+        return truncated.to_string();
     }
     out.to_string()
 }
@@ -74,7 +79,7 @@ pub fn part_path(destination: &Path) -> PathBuf {
 /// Never overwrite an existing file: pick `name (1).ext`, `name (2).ext`, ...
 pub fn unique_destination(directory: &Path, file_name: &str) -> PathBuf {
     let candidate = directory.join(file_name);
-    if !candidate.exists() {
+    if !candidate.exists() && !part_path(&candidate).exists() {
         return candidate;
     }
     let path = Path::new(file_name);
@@ -265,5 +270,22 @@ mod tests {
         std::fs::write(dir.path().join("file.zip"), b"x").unwrap();
         let picked = unique_destination(dir.path(), "file.zip");
         assert_eq!(picked.file_name().unwrap(), "file (1).zip");
+    }
+
+    #[test]
+    fn unique_destination_avoids_inflight_part_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("file.zip.pdm-part"), b"x").unwrap();
+        let picked = unique_destination(dir.path(), "file.zip");
+        assert_eq!(picked.file_name().unwrap(), "file (1).zip");
+    }
+
+    #[test]
+    fn long_names_are_retrimmed_after_truncation() {
+        let raw = format!("{}.{}", "a".repeat(149), "b".repeat(10));
+        let cleaned = sanitize_file_name(&raw);
+        assert!(cleaned.chars().count() <= 150);
+        assert!(!cleaned.ends_with('.'));
+        assert!(!cleaned.ends_with(' '));
     }
 }

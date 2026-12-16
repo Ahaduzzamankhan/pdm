@@ -47,18 +47,19 @@ impl Http3Support {
         let (response, _stream) = request(target, Some(ByteRange { start: 0, end: 0 })).await?;
         let status = response.status();
         let headers = response.headers().clone();
-        let total = headers
-            .get("content-range")
-            .and_then(|value| value.to_str().ok())
-            .and_then(parse_content_range)
-            .and_then(|range| range.total)
-            .or_else(|| {
-                headers
-                    .get("content-length")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.trim().parse::<u64>().ok())
-            });
         let partial = status.as_u16() == 206;
+        let total = if partial {
+            headers
+                .get("content-range")
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_content_range)
+                .and_then(|range| range.total)
+        } else {
+            headers
+                .get("content-length")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.trim().parse::<u64>().ok())
+        };
         let accept_ranges = headers
             .get("accept-ranges")
             .and_then(|value| value.to_str().ok())
@@ -109,7 +110,7 @@ impl Http3Support {
     ) -> Result<ByteStream, ProtocolError> {
         let (response, mut stream) = request(target, range).await?;
         let status = response.status().as_u16();
-        if status == 200 && range.is_some_and(|range| range.end != u64::MAX) {
+        if status == 200 && range.is_some_and(|range| range.start != 0 || range.end != u64::MAX) {
             return Err(ProtocolError::RangeUnsupported);
         }
         if !(200..300).contains(&status) {
@@ -140,7 +141,7 @@ impl Http3Support {
                         "server returned more bytes than requested".to_string(),
                     ));
                 }
-            } else if range.end != u64::MAX {
+            } else if range.start != 0 || range.end != u64::MAX {
                 return Err(ProtocolError::RangeUnsupported);
             }
         }

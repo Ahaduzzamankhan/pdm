@@ -27,7 +27,7 @@ pub struct SegmentRange {
 
 impl SegmentRange {
     pub fn len(&self) -> u64 {
-        if self.end == u64::MAX {
+        if self.end == u64::MAX || self.end < self.start {
             return 0;
         }
         self.end - self.start + 1
@@ -49,7 +49,7 @@ pub struct SegmentState {
 
 impl SegmentState {
     pub fn len(&self) -> u64 {
-        if self.end == u64::MAX {
+        if self.end == u64::MAX || self.end < self.start {
             return 0;
         }
         self.end - self.start + 1
@@ -67,6 +67,9 @@ impl SegmentState {
 /// Split `total` bytes into `parts` contiguous ranges. The ranges always cover
 /// the whole file with no gaps and no overlap.
 pub fn split(total: u64, parts: usize) -> Vec<SegmentRange> {
+    if total == 0 {
+        return Vec::new();
+    }
     let parts = parts.max(1) as u64;
     let parts = parts.min(total.max(1));
     let chunk = total / parts;
@@ -282,7 +285,10 @@ impl SegmentTable {
         }
         let mut expected = 0u64;
         for state in states {
-            if state.start != expected || state.end == u64::MAX {
+            if state.start != expected || state.end == u64::MAX || state.end < state.start {
+                return false;
+            }
+            if state.downloaded > state.len() {
                 return false;
             }
             expected = state.end + 1;
@@ -511,6 +517,7 @@ impl SegmentTable {
             let current = slot.downloaded.load(Ordering::Relaxed);
             let remaining = limit.saturating_sub(current);
             if remaining < MIN_STEAL_BYTES {
+                slot.steal_claimed.store(false, Ordering::Relaxed);
                 return None;
             }
             let new_limit = current + remaining / 2;
@@ -643,6 +650,51 @@ mod tests {
             }
             assert_eq!(next, total);
         }
+    }
+
+    #[test]
+    fn split_of_empty_resource_is_empty() {
+        assert!(split(0, 4).is_empty());
+        assert!(split(0, 1).is_empty());
+    }
+
+    #[test]
+    fn inverted_range_has_zero_length() {
+        let range = SegmentRange { start: 10, end: 5 };
+        assert_eq!(range.len(), 0);
+        let state = SegmentState {
+            index: 0,
+            start: 10,
+            end: 5,
+            downloaded: 0,
+        };
+        assert_eq!(state.len(), 0);
+    }
+
+    #[test]
+    fn covers_total_rejects_overclaimed_and_inverted_rows() {
+        let overclaimed = vec![SegmentState {
+            index: 0,
+            start: 0,
+            end: 99,
+            downloaded: 101,
+        }];
+        assert!(!SegmentTable::covers_total(&overclaimed, Some(100)));
+        let inverted = vec![
+            SegmentState {
+                index: 0,
+                start: 0,
+                end: 99,
+                downloaded: 0,
+            },
+            SegmentState {
+                index: 1,
+                start: 100,
+                end: 50,
+                downloaded: 0,
+            },
+        ];
+        assert!(!SegmentTable::covers_total(&inverted, Some(100)));
     }
 
     #[test]
