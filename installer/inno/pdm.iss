@@ -58,7 +58,7 @@ Filename: "{app}\pdm.exe"; Description: "{cm:LaunchProgram,PDM}"; Flags: nowait 
 
 [Code]
 
-function SendTimeout(hWnd: HWND; Msg: UINT; wParam: UINT_PTR; lParam: string; fuFlags: UINT; uTimeout: UINT; var Result: DWORD_PTR): DWORD_PTR;
+function SendTimeout(hWnd: HWND; Msg: UINT; wParam: UINT_PTR; lParam: string; fuFlags: UINT; uTimeout: UINT; var OutResult: DWORD_PTR): DWORD_PTR;
   external 'SendMessageTimeoutW@user32.dll stdcall';
 
 procedure BroadcastPathChange;
@@ -71,7 +71,8 @@ end;
 function ModifyUserPath(AddEntry: Boolean): Boolean;
 var
   Current: string;
-  Parts: TArrayOfString;
+  Rest: string;
+  Part: string;
   I: Integer;
   Rebuilt: string;
   Found: Boolean;
@@ -81,18 +82,30 @@ begin
   AppDir := ExpandConstant('{app}');
   if not RegQueryStringValue(HKCU, 'Environment', 'Path', Current) then
     Current := '';
-  Parts := SplitString(Current, ';');
   Rebuilt := '';
   Found := False;
-  for I := 0 to GetArrayLength(Parts) - 1 do
+  Rest := Current;
+  while Rest <> '' do
   begin
-    if CompareText(Trim(Parts[I]), AppDir) = 0 then
+    I := Pos(';', Rest);
+    if I = 0 then
+    begin
+      Part := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Part := Copy(Rest, 1, I - 1);
+      Rest := Copy(Rest, I + 1, Length(Rest) - I);
+    end;
+    Part := Trim(Part);
+    if CompareText(Part, AppDir) = 0 then
       Found := True
-    else if Trim(Parts[I]) <> '' then
+    else if Part <> '' then
     begin
       if Rebuilt <> '' then
         Rebuilt := Rebuilt + ';';
-      Rebuilt := Rebuilt + Trim(Parts[I]);
+      Rebuilt := Rebuilt + Part;
     end;
   end;
   if AddEntry and not Found then
