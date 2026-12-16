@@ -4,28 +4,46 @@
 use std::io::Read as _;
 use std::path::PathBuf;
 
+/// Bounded entry size; payloads are binaries, not media.
+const MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
+
 pub fn embedded_payload_entries(blob: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     let mut pos = 0usize;
     while pos + 4 <= blob.len() {
         let name_len = u32::from_le_bytes(blob[pos..pos + 4].try_into().unwrap()) as usize;
         pos += 4;
-        if pos + name_len + 16 > blob.len() {
+        let Some(name_end) = pos
+            .checked_add(name_len)
+            .and_then(|end| end.checked_add(16))
+        else {
+            return Vec::new();
+        };
+        if name_end > blob.len() {
             return Vec::new();
         }
         let name = String::from_utf8_lossy(&blob[pos..pos + name_len]).into_owned();
         pos += name_len;
         let orig_len = u64::from_le_bytes(blob[pos..pos + 8].try_into().unwrap());
+        if orig_len > MAX_ENTRY_BYTES {
+            return Vec::new();
+        }
         pos += 8;
         let comp_len = u64::from_le_bytes(blob[pos..pos + 8].try_into().unwrap()) as usize;
         pos += 8;
-        if pos + comp_len > blob.len() {
+        let Some(comp_end) = pos.checked_add(comp_len) else {
+            return Vec::new();
+        };
+        if comp_end > blob.len() {
             return Vec::new();
         }
         let comp = &blob[pos..pos + comp_len];
-        pos += comp_len;
-        let mut data = Vec::with_capacity(orig_len as usize);
-        let mut decoder = flate2::read::ZlibDecoder::new(comp);
+        pos = comp_end;
+        let mut data = Vec::new();
+        if data.try_reserve_exact(orig_len as usize).is_err() {
+            return Vec::new();
+        }
+        let mut decoder = flate2::read::ZlibDecoder::new(comp).take(orig_len + 1);
         if decoder.read_to_end(&mut data).is_err() {
             return Vec::new();
         }
@@ -114,6 +132,7 @@ pub fn checksums_url(version: &str) -> String {
 fn http_client() -> Result<reqwest::blocking::Client, crate::RuntimeError> {
     reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
+        .redirect(pdm_network::redirect_policy(10))
         .build()
         .map_err(|err| {
             crate::RuntimeError::Io(std::io::Error::new(
@@ -123,8 +142,11 @@ fn http_client() -> Result<reqwest::blocking::Client, crate::RuntimeError> {
         })
 }
 
+/// Cap for small text responses (manifests, checksums).
+const MAX_SMALL_RESPONSE: usize = 64 * 1024 * 1024;
+
 pub fn http_get_bytes(url: &str) -> Result<Vec<u8>, crate::RuntimeError> {
-    let response = http_client()?
+    let mut response = http_client()?
         .get(url)
         .send()
         .map_err(|err| crate::RuntimeError::InvalidInput(format!("download failed: {err}")))?;
@@ -134,10 +156,23 @@ pub fn http_get_bytes(url: &str) -> Result<Vec<u8>, crate::RuntimeError> {
             response.status()
         )));
     }
-    response
-        .bytes()
-        .map(|bytes| bytes.to_vec())
-        .map_err(|err| crate::RuntimeError::InvalidInput(format!("download failed: {err}")))
+    let mut out = Vec::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = response.read(&mut buffer).map_err(|err| {
+            crate::RuntimeError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+        })?;
+        if read == 0 {
+            break;
+        }
+        if out.len() + read > MAX_SMALL_RESPONSE {
+            return Err(crate::RuntimeError::InvalidInput(
+                "download failed: response too large".to_string(),
+            ));
+        }
+        out.extend_from_slice(&buffer[..read]);
+    }
+    Ok(out)
 }
 
 /// Download `url` to `dest` with progress + cancellation; optionally verify
@@ -263,5 +298,14 @@ mod tests {
         // Corrupt blobs safely yield no entries.
         assert!(embedded_payload_entries(b"junkjunkjunk").is_empty());
         assert!(embedded_payload_entries(&[]).is_empty());
+        let mut evil = Vec::new();
+        evil.extend_from_slice(&1u32.to_le_bytes());
+        evil.extend_from_slice(b"a");
+        evil.extend_from_slice(&u64::MAX.to_le_bytes());
+        evil.extend_from_slice(&0u64.to_le_bytes());
+        assert!(embedded_payload_entries(&evil).is_empty());
+        let mut huge_name = Vec::new();
+        huge_name.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(embedded_payload_entries(&huge_name).is_empty());
     }
 }

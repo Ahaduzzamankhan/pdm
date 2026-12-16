@@ -26,40 +26,7 @@ mod payload {
 /// Decompress embedded payload (empty dev builds); per-entry
 /// name_len/name/lens/zlib format from build.rs.
 fn embedded_payload_entries() -> Vec<(String, Vec<u8>)> {
-    let blob = payload::PAYLOAD_BLOB;
-    let mut out = Vec::new();
-    let mut pos = 0usize;
-    while pos + 4 <= blob.len() {
-        let name_len = u32::from_le_bytes(blob[pos..pos + 4].try_into().unwrap()) as usize;
-        pos += 4;
-        if pos + name_len + 16 > blob.len() {
-            return Vec::new();
-        }
-        let name = String::from_utf8_lossy(&blob[pos..pos + name_len]).into_owned();
-        pos += name_len;
-        let orig_len = u64::from_le_bytes(blob[pos..pos + 8].try_into().unwrap());
-        pos += 8;
-        let comp_len = u64::from_le_bytes(blob[pos..pos + 8].try_into().unwrap()) as usize;
-        pos += 8;
-        if pos + comp_len > blob.len() {
-            return Vec::new();
-        }
-        let comp = &blob[pos..pos + comp_len];
-        pos += comp_len;
-        let mut data = Vec::with_capacity(orig_len as usize);
-        {
-            use std::io::Read as _;
-            let mut decoder = flate2::read::ZlibDecoder::new(comp);
-            if decoder.read_to_end(&mut data).is_err() {
-                return Vec::new();
-            }
-        }
-        if data.len() as u64 != orig_len {
-            return Vec::new();
-        }
-        out.push((name, data));
-    }
-    out
+    installer_runtime::embedded::embedded_payload_entries(payload::PAYLOAD_BLOB)
 }
 
 /// Extract the embedded payload to a temp staging dir and build its
