@@ -885,7 +885,16 @@ async fn run_video_download(
     let mut stream_downloaded: u64 = 0;
     let mut stream_total: Option<u64> = None;
     let mut max_total: u64 = 0;
-    while let Some(line) = rx.recv().await {
+    // No yt-dlp output for 120s means stalled; kill for retryable failure.
+    let mut stalled = false;
+    while let Some(line) = match tokio::time::timeout(Duration::from_secs(120), rx.recv()).await {
+        Ok(Some(line)) => Some(line),
+        Ok(None) => None,
+        Err(_) => {
+            stalled = true;
+            None
+        }
+    } {
         if !line.trim().is_empty() {
             last_line = line.clone();
         }
@@ -943,6 +952,9 @@ async fn run_video_download(
         }
     }
 
+    if stalled {
+        let _ = child.kill().await;
+    }
     let status = child.wait().await.map_err(|err| err.to_string())?;
     remove_fragments(dest_dir, title).await;
     if status.success() {
@@ -1016,7 +1028,9 @@ async fn run_video_download(
             Err(message)
         }
     } else {
-        let message = if last_line.trim().is_empty() {
+        let message = if stalled {
+            "yt-dlp stalled with no progress; resume to retry".to_string()
+        } else if last_line.trim().is_empty() {
             "yt-dlp failed".to_string()
         } else {
             last_line.trim().to_string()

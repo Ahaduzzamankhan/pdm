@@ -2658,14 +2658,12 @@ impl PdmApp {
         item: &DownloadDto,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_selected = self.selection.contains(&item.id);
         let is_focused = self.focused_id.as_deref() == Some(item.id.as_str());
         let fraction = format::progress_of(item.downloaded_bytes, item.total_bytes);
         let fraction = self.anims.downloads.fraction(&item.id, fraction);
         let status_color = palette.status_color(&item.status);
         let category_color = self.category_color(palette, item.category_id);
         let id = item.id.clone();
-        let checkbox_id = id.clone();
         let menu_id = id.clone();
         let active = format::is_active(&item.status);
         let animate = active && !self.reduce_motion;
@@ -2693,40 +2691,6 @@ impl PdmApp {
                 !self.reduce_motion,
             )
         });
-
-        let checkbox = div()
-            .id(SharedString::from(format!("check-{}", item.id)))
-            .size(px(16.0))
-            .rounded(px(4.0))
-            .border_1()
-            .border_color(if is_selected {
-                palette.primary
-            } else {
-                palette.border
-            })
-            .bg(if is_selected {
-                palette.primary
-            } else {
-                palette.background
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .cursor_pointer()
-            .when(is_selected, |this| {
-                this.child(icon_element(AssetIcon::Check, palette.primary_fg, px(12.0)))
-            })
-            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                cx.stop_propagation();
-                if let Some(pos) = this.selection.iter().position(|x| x == &checkbox_id) {
-                    this.selection.remove(pos);
-                } else {
-                    this.selection.push(checkbox_id.clone());
-                }
-                this.focused_id = Some(checkbox_id.clone());
-                cx.notify();
-            }));
 
         // Fixed width keeps captions aligned: header reserves same width
         // for these trailing buttons.
@@ -2945,7 +2909,6 @@ impl PdmApp {
                     },
                 ),
             )
-            .child(checkbox)
             .child({
                 let icon_open_id = item.id.clone();
                 div()
