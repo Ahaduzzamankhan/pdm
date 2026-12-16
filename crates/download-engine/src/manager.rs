@@ -631,7 +631,7 @@ impl Engine {
             .expect("engine registry poisoned")
             .insert(spec.id, Arc::clone(&runtime));
         self.spawn_worker(&runtime);
-        Ok(Self::snapshot_of(&runtime))
+        Ok(Self::snapshot_of(&runtime, true))
     }
 
     /// Start non-HTTP download via protocol adapter as one stream;
@@ -714,7 +714,7 @@ impl Engine {
             .expect("engine registry poisoned")
             .insert(spec.id, Arc::clone(&runtime));
         self.spawn_worker(&runtime);
-        Ok(Self::snapshot_of(&runtime))
+        Ok(Self::snapshot_of(&runtime, true))
     }
 
     fn spawn_worker(self: &Arc<Self>, runtime: &Arc<Runtime>) {
@@ -737,7 +737,7 @@ impl Engine {
         }
         runtime.pause.store(true, Ordering::SeqCst);
         Self::wait_finished(&runtime).await;
-        Ok(Self::snapshot_of(&runtime))
+        Ok(Self::snapshot_of(&runtime, true))
     }
 
     /// Abort the transfer, keeping partial data on disk so it can be resumed.
@@ -749,10 +749,10 @@ impl Engine {
         runtime.cancel.store(true, Ordering::SeqCst);
         let current = runtime.status();
         if !current.is_active() {
-            return Ok(Self::snapshot_of(&runtime));
+            return Ok(Self::snapshot_of(&runtime, true));
         }
         Self::wait_finished(&runtime).await;
-        Ok(Self::snapshot_of(&runtime))
+        Ok(Self::snapshot_of(&runtime, true))
     }
 
     /// Drop finished runtime from registry so new worker may start; false
