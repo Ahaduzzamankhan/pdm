@@ -145,7 +145,7 @@ impl AppSession {
             last_ui_forward: StdMutex::new(HashMap::new()),
             weak_self: std::sync::OnceLock::new(),
         });
-        let _ = session.weak_self.set(std::sync::Weak::downgrade(&session));
+        let _ = session.weak_self.set(Arc::downgrade(&session));
         Ok(session)
     }
 
