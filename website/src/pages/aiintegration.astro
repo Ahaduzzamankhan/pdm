@@ -18,7 +18,7 @@ const FIELDS = [
 
 <BaseLayout
   title={`AI integration — ${SITE.name}`}
-  description="Let an AI agent queue downloads in PDM. Use pdm-cli or write a capture file to the local inbox folder. No server and no account."
+  description="Let an AI agent queue downloads in PDM via the built-in MCP server, pdm-cli, or the local inbox folder file protocol."
 >
   <TopBar />
   <main class="wrap" id="top">
@@ -26,28 +26,35 @@ const FIELDS = [
       <div class="kicker reveal">AI integration</div>
       <h1 class="reveal">Let an agent queue the download.</h1>
       <p class="lede reveal">
-        PDM has a local inbox folder. An agent writes a small JSON file there,
-        and PDM imports it as a normal download with all connections, resume and
-        queue support. The same path works when PDM is closed.
+        Since 0.4.0, <code>pdm-cli mcp</code> gives agents structured tools to
+        queue and control downloads. The CLI and the local inbox folder remain
+        available — all three feed the same queue, resume and scheduling.
       </p>
     </div>
 
     <section id="ways">
-      <div class="kicker reveal">01 — Two ways</div>
-      <h2 class="reveal">Use the CLI, or write the file</h2>
+      <div class="kicker reveal">01 — Three ways</div>
+      <h2 class="reveal">MCP, the CLI, or the file</h2>
       <p class="section-sub reveal">
-        Both use the same local folder. Pick the one your agent can run.
+        All three use the same local machinery. Pick the one your agent can run.
       </p>
       <div class="grid">
         <div class="card reveal">
-          <h3>1. Run pdm-cli</h3>
+          <h3>1. Connect via MCP</h3>
+          <p>
+            Built into pdm-cli since 0.4.0. Structured tools your agent calls
+            directly — the recommended path.
+          </p>
+        </div>
+        <div class="card reveal">
+          <h3>2. Run pdm-cli</h3>
           <p>
             The CLI is in every release. This is the shortest path for an agent
             with a shell.
           </p>
         </div>
         <div class="card reveal">
-          <h3>2. Write a capture file</h3>
+          <h3>3. Write a capture file</h3>
           <p>
             No CLI needed. Write one JSON file to <code>inbox/</code> with a
             safe name, then rename it into place.
@@ -58,14 +65,66 @@ const FIELDS = [
 pdm-cli status --json
 pdm-cli list --status completed --json</code></pre>
       <p class="note reveal">
-        <strong>There is no MCP server and no network API.</strong>
-        Integration uses files in the PDM data folder. The app watches the
-        folder; nothing listens on a port.
+        <strong>MCP is local stdio, not a network API.</strong>
+        The server speaks to your agent over pipes and reuses the same local
+        paths below; nothing listens on a port.
       </p>
     </section>
 
+    <section id="mcp">
+      <div class="kicker reveal">02 — MCP server</div>
+      <h2 class="reveal">Connect your agent with MCP</h2>
+      <p class="section-sub reveal">
+        Since 0.4.0, <code>pdm-cli mcp</code> is a built-in MCP server (stdio)
+        inside the same binary — no separate install. Point your client at it;
+        tools reuse the inbox, command files and the read-only database. The
+        0.4.0 setup installers also put <code>pdm-cli</code> on your PATH.
+      </p>
+      <pre class="code reveal"><code>// OpenCode — global config (~/.config/opencode/opencode.json)
+&#123;
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": &#123;
+    "servers": &#123;
+      "pdm": &#123;
+        "type": "local",
+        "command": ["C:\\Users\\you\\AppData\\Local\\Programs\\PDM\\pdm-cli.exe", "mcp"],
+        "protocol": "legacy"
+      &#125;
+    &#125;
+  &#125;
+&#125;</code></pre>
+      <pre class="code reveal"><code>// Claude Desktop · Cursor · most MCP clients
+&#123;
+  "mcpServers": &#123;
+    "pdm": &#123;
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\PDM\\pdm-cli.exe",
+      "args": ["mcp"]
+    &#125;
+  &#125;
+&#125;</code></pre>
+      <p class="section-sub reveal">
+        On macOS/Linux use the installed <code>pdm-cli</code> path instead
+        (the PKG/DEB/RPM installs put it on PATH already). Then ask your agent
+        to download something — it queues through <code>pdm_add</code> like
+        any other capture.
+      </p>
+      <div class="cmd-list reveal">
+        <div class="cmd"><code>pdm_add</code><span>Queue download URL(s) via the inbox — works even while PDM is closed; imports within ~2s once running.</span></div>
+        <div class="cmd"><code>pdm_list</code><span>List downloads from the local database (status/search filters).</span></div>
+        <div class="cmd"><code>pdm_status</code><span>Running state, download counts, downloaded bytes and queue settings.</span></div>
+        <div class="cmd"><code>pdm_pause</code><span>Pause downloads by id/prefix, or ["all"].</span></div>
+        <div class="cmd"><code>pdm_resume</code><span>Resume paused downloads by id/prefix, or ["all"].</span></div>
+        <div class="cmd"><code>pdm_cancel</code><span>Cancel downloads by id/prefix; ["all"] cancels active/queued only.</span></div>
+        <div class="cmd"><code>pdm_remove</code><span>Remove downloads by id/prefix (delete_files also deletes files — destructive).</span></div>
+        <div class="cmd"><code>pdm_open</code><span>Open a completed download's file with its default app.</span></div>
+        <div class="cmd"><code>pdm_reveal</code><span>Reveal a download's file in the system file manager.</span></div>
+        <div class="cmd"><code>pdm_history</code><span>Recent download history rows.</span></div>
+        <div class="cmd"><code>pdm_settings</code><span>Read settings (read-only; change them in the PDM UI or CLI).</span></div>
+      </div>
+    </section>
+
     <section id="inbox">
-      <div class="kicker reveal">02 — Capture file</div>
+      <div class="kicker reveal">03 — Capture file</div>
       <h2 class="reveal">The inbox format</h2>
       <p class="section-sub reveal">
         Write the file with a <code>.tmp</code> name, then rename it to
@@ -109,7 +168,7 @@ pdm-cli list --status completed --json</code></pre>
     </section>
 
     <section id="windows">
-      <div class="kicker reveal">03 — Windows helper</div>
+      <div class="kicker reveal">04 — Windows helper</div>
       <h2 class="reveal">The PowerShell script</h2>
       <p class="section-sub reveal">
         The repository has <code>tools/agent-inbox.ps1</code>. It writes the
@@ -130,7 +189,7 @@ pdm-cli list --status completed --json</code></pre>
     </section>
 
     <section id="wait">
-      <div class="kicker reveal">04 — Confirm</div>
+      <div class="kicker reveal">05 — Confirm</div>
       <h2 class="reveal">Check that the import worked</h2>
       <p class="section-sub reveal">
         PDM removes the capture file when it imports it. A missing file means
@@ -168,7 +227,7 @@ pdm-cli list --status failed</code></pre>
     </section>
 
     <section id="rules">
-      <div class="kicker reveal">05 — Rules</div>
+      <div class="kicker reveal">06 — Rules</div>
       <h2 class="reveal">Keep it safe and honest</h2>
       <div class="cmd-list reveal">
         <div class="cmd"><code>http / https</code><span>Only these two schemes are accepted.</span></div>
