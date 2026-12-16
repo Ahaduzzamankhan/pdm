@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -102,8 +103,10 @@ fn pid_alive(pid: u32) -> bool {
             .args(["/FI", &format!("PID eq {pid}"), "/NH"])
             .output()
             .map(|out| {
-                let text = String::from_utf8_lossy(&out.stdout).to_string();
-                text.contains(&pid.to_string()) && !text.contains("No tasks")
+                let text = String::from_utf8_lossy(&out.stdout);
+                let pid = pid.to_string();
+                text.lines()
+                    .any(|line| line.split_whitespace().any(|token| token == pid))
             })
             .unwrap_or(false)
     }
@@ -315,21 +318,24 @@ pub fn native_host_registered() -> bool {
     false
 }
 
-fn enqueue_capture(request: &CaptureRequest) {
-    let Some(inbox) = inbox_dir() else {
-        return;
-    };
+fn enqueue_capture(request: &CaptureRequest) -> Result<(), String> {
+    let inbox = inbox_dir().ok_or_else(|| "no inbox directory".to_string())?;
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let final_path = inbox.join(format!("{}-{}.json", millis, std::process::id()));
-    let temp_path = inbox.join(format!("{}-{}.tmp", millis, std::process::id()));
-    if let Ok(text) = serde_json::to_string(request)
-        && std::fs::write(&temp_path, text).is_ok()
-    {
-        let _ = std::fs::rename(&temp_path, &final_path);
+    static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let stem = format!("{}-{}-{}", millis, std::process::id(), seq);
+    let final_path = inbox.join(format!("{stem}.json"));
+    let temp_path = inbox.join(format!("{stem}.tmp"));
+    let text = serde_json::to_string(request).map_err(|err| err.to_string())?;
+    std::fs::write(&temp_path, &text).map_err(|err| err.to_string())?;
+    if let Err(err) = std::fs::rename(&temp_path, &final_path) {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(err.to_string());
     }
+    Ok(())
 }
 
 /// Serve native-messaging requests on stdio until EOF; stdout
@@ -364,11 +370,19 @@ pub fn run_native_host() -> i32 {
                 br#"{"ok":true}"#.to_vec()
             }
             _ => {
-                if !request.url.is_empty() {
-                    enqueue_capture(&request);
-                    ensure_gui_running();
+                if request.url.is_empty() {
+                    br#"{"ok":true}"#.to_vec()
+                } else {
+                    match enqueue_capture(&request) {
+                        Ok(()) => {
+                            ensure_gui_running();
+                            br#"{"ok":true}"#.to_vec()
+                        }
+                        Err(err) => serde_json::json!({ "ok": false, "error": err })
+                            .to_string()
+                            .into_bytes(),
+                    }
                 }
-                br#"{"ok":true}"#.to_vec()
             }
         };
         let mut out = Vec::with_capacity(4 + response.len());

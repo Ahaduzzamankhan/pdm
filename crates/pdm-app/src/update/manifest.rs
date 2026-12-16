@@ -47,6 +47,18 @@ impl ReleaseManifest {
                     "manifest contains an asset with an empty name".to_string(),
                 ));
             }
+            if asset.name.contains(['/', '\\', ':']) || asset.name == "." || asset.name == ".." {
+                return Err(UpdateError::InvalidManifest(format!(
+                    "asset name {:?} is not a plain file name",
+                    asset.name
+                )));
+            }
+            if asset.size == 0 {
+                return Err(UpdateError::InvalidManifest(format!(
+                    "asset {} has a zero size",
+                    asset.name
+                )));
+            }
             if asset.sha256.len() != 64 || !asset.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Err(UpdateError::InvalidManifest(format!(
                     "asset {} has an invalid SHA-256 checksum",
@@ -213,6 +225,12 @@ mod tests {
         // No assets.
         let empty = br#"{"version":"0.2.0","tag":"v0.2.0","assets":[]}"#;
         assert!(parse(empty).is_err());
+        // Path traversal in an asset name must not escape staging.
+        let traversal = br#"{"version":"0.2.0","tag":"v0.2.0","assets":[{"name":"../../evil.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1,"download_url":"https://example.invalid/a"}]}"#;
+        assert!(parse(traversal).is_err());
+        // Zero size disables the download cap; reject it.
+        let zero = br#"{"version":"0.2.0","tag":"v0.2.0","assets":[{"name":"a.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":0,"download_url":"https://example.invalid/a"}]}"#;
+        assert!(parse(zero).is_err());
     }
 
     #[test]

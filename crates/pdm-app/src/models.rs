@@ -450,6 +450,12 @@ impl AppSettings {
 
     /// Clamp anything a user or a stale config could have produced.
     pub fn normalize(&mut self) {
+        self.download_directory = self.download_directory.trim().to_string();
+        if !self.download_directory.is_empty()
+            && !std::path::Path::new(&self.download_directory).is_absolute()
+        {
+            self.download_directory = String::new();
+        }
         self.max_concurrent = self.max_concurrent.clamp(1, 16);
         self.max_connections = self
             .max_connections
@@ -481,16 +487,12 @@ impl AppSettings {
             self.completion_action = "none".to_string();
         }
         let proxy = self.proxy.trim().to_string();
-        self.proxy = if proxy.is_empty()
-            || proxy.starts_with("http://")
-            || proxy.starts_with("https://")
-            || proxy.starts_with("socks5://")
-            || proxy.starts_with("socks5h://")
-        {
-            proxy
-        } else {
-            String::new()
-        };
+        let proxy_ok = proxy.is_empty()
+            || url::Url::parse(&proxy).is_ok_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https" | "socks5" | "socks5h")
+                    && parsed.host_str().is_some_and(|host| !host.is_empty())
+            });
+        self.proxy = if proxy_ok { proxy } else { String::new() };
         self.schedule_pause_time = valid_hhmm(&self.schedule_pause_time).unwrap_or_default();
         self.schedule_resume_time = valid_hhmm(&self.schedule_resume_time).unwrap_or_default();
         self.clipboard_capture_hosts = self.clipboard_capture_hosts.trim().to_ascii_lowercase();
@@ -575,6 +577,35 @@ mod tests {
         assert!(!restored.tray_notifications);
         assert!(restored.tray_progress);
         assert!(restored.start_with_windows);
+    }
+
+    #[test]
+    fn relative_download_directory_is_cleared() {
+        let mut settings = AppSettings::default();
+        settings.apply("download_directory", "relative/dir");
+        settings.normalize();
+        assert_eq!(settings.download_directory, "");
+        let absolute = std::env::temp_dir().join("pdm-dir");
+        settings.apply("download_directory", &absolute.to_string_lossy());
+        settings.normalize();
+        assert_eq!(settings.download_directory, absolute.to_string_lossy());
+    }
+
+    #[test]
+    fn proxy_must_parse_with_a_host() {
+        let mut settings = AppSettings::default();
+        settings.apply("proxy", "http://");
+        settings.normalize();
+        assert_eq!(settings.proxy, "");
+        settings.apply("proxy", "HTTP://127.0.0.1:8080");
+        settings.normalize();
+        assert_eq!(settings.proxy, "HTTP://127.0.0.1:8080");
+        settings.apply("proxy", "socks5://user:pass@host:1080");
+        settings.normalize();
+        assert_eq!(settings.proxy, "socks5://user:pass@host:1080");
+        settings.apply("proxy", "ftp://host:21");
+        settings.normalize();
+        assert_eq!(settings.proxy, "");
     }
 
     #[test]

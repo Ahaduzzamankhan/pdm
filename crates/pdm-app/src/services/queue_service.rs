@@ -565,7 +565,19 @@ pub async fn pump(session: &AppSession) -> Result<(), AppError> {
     Ok(())
 }
 
+fn abort_video_task(session: &AppSession, id: &str) {
+    if let Some(handle) = session
+        .video_tasks
+        .lock()
+        .expect("video tasks poisoned")
+        .remove(id)
+    {
+        handle.abort();
+    }
+}
+
 pub async fn pause(session: &AppSession, id: &str) -> Result<(), AppError> {
+    abort_video_task(session, id);
     if session.engine.contains(id)
         && let Some(snapshot) = session.engine.snapshot(id)
         && snapshot.status.is_active()
@@ -668,6 +680,24 @@ async fn probe_suggested_mirrors(
     if candidates.is_empty() {
         return Vec::new();
     }
+    // Suggested mirrors are third-party hosts: never send capture secrets.
+    let safe_headers: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(name, _)| {
+            ![
+                "cookie",
+                "referer",
+                "authorization",
+                "proxy-authorization",
+                "x-api-key",
+                "x-auth-token",
+            ]
+            .iter()
+            .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
+        })
+        .cloned()
+        .collect();
+    let headers: &[(String, String)] = &safe_headers;
     let probes = futures_util::future::join_all(candidates.into_iter().map(|candidate| {
         let headers = headers.to_vec();
         async move {
@@ -775,11 +805,14 @@ fn spawn_video_task(
             .expect("video tasks poisoned")
             .remove(&task_id);
     });
-    session
+    let previous = session
         .video_tasks
         .lock()
         .expect("video tasks poisoned")
         .insert(id.to_string(), handle.abort_handle());
+    if let Some(previous) = previous {
+        previous.abort();
+    }
 }
 
 /// Start yt-dlp video/audio download as pseudo row driven by subprocess.
@@ -1316,14 +1349,7 @@ pub async fn resolve_file(session: &AppSession, id: &str) -> Result<PathBuf, App
 }
 
 pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
-    if let Some(handle) = session
-        .video_tasks
-        .lock()
-        .expect("video tasks poisoned")
-        .remove(id)
-    {
-        handle.abort();
-    }
+    abort_video_task(session, id);
     if session.engine.contains(id) {
         let _ = session.engine.cancel(id).await;
     }
@@ -1334,6 +1360,7 @@ pub async fn cancel(session: &AppSession, id: &str) -> Result<(), AppError> {
 }
 
 pub async fn remove(session: &AppSession, id: &str, delete_files: bool) -> Result<(), AppError> {
+    abort_video_task(session, id);
     if session.engine.contains(id) {
         // Always signal stop when runtime exists, even if snapshot looks
         // inactive; worker must never outlive removed row.
