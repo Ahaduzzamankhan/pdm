@@ -475,8 +475,7 @@ impl PdmApp {
                         let session_total: i64 = self
                             .downloads
                             .iter()
-                            .map(|d| d.downloaded_bytes.max(0))
-                            .sum();
+                            .fold(0i64, |acc, d| acc.saturating_add(d.downloaded_bytes.max(0)));
                         let limit_text = self
                             .settings
                             .global_speed_limit

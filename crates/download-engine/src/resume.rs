@@ -22,7 +22,12 @@ pub fn sanitize_file_name(raw: &str) -> String {
     for ch in trimmed.chars() {
         let mapped = match ch {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if (c as u32) < 0x20 => '_',
+            c if (c as u32) < 0x20
+                || c == '\u{7f}'
+                || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}') =>
+            {
+                '_'
+            }
             c => c,
         };
         out.push(mapped);
@@ -241,6 +246,8 @@ mod tests {
         assert_eq!(sanitize_file_name("  trailing.  "), "trailing");
         assert_eq!(sanitize_file_name("CON"), "_CON");
         assert_eq!(sanitize_file_name(""), "download");
+        assert_eq!(sanitize_file_name("evil\u{202e}txt.exe"), "evil_txt.exe");
+        assert_eq!(sanitize_file_name("a\u{7f}b"), "a_b");
     }
 
     #[test]

@@ -595,9 +595,10 @@ impl PdmApp {
         // Repaint tick: poll service events; notify only on new events,
         // due toasts, or active animations. Idle windows cost ~nothing.
         let _tick = cx.spawn(async move |this, cx| {
+            let mut delay_ms = 120u64;
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(120))
+                    .timer(Duration::from_millis(delay_ms))
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.poll_clipboard(cx);
@@ -616,9 +617,15 @@ impl PdmApp {
                         this.exit_sent = true;
                         let _ = this.cmd_tx.send(Command::Exit);
                     }
-                    if this.poll_events() || this.pending_clipboard_url.is_some() {
+                    let events_pending = this.poll_events() || this.pending_clipboard_url.is_some();
+                    if events_pending {
                         cx.notify();
                     }
+                    delay_ms = if events_pending || this.tick_fast_needed() {
+                        120
+                    } else {
+                        500
+                    };
                 });
             }
         });
@@ -772,6 +779,13 @@ impl PdmApp {
             self.suggested_urls.insert(key);
             self.pending_clipboard_url = Some(url);
         }
+    }
+
+    /// True when fast 120ms ticking is needed (active or visible motion).
+    fn tick_fast_needed(&self) -> bool {
+        self.anims.scroll_loop_running
+            || !self.notices.is_empty()
+            || self.downloads.iter().any(|d| format::is_active(&d.status))
     }
 
     fn poll_events(&mut self) -> bool {

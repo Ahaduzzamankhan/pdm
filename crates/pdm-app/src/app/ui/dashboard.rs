@@ -323,8 +323,7 @@ impl PdmApp {
         let total_bytes: i64 = self
             .downloads
             .iter()
-            .map(|d| d.downloaded_bytes.max(0))
-            .sum();
+            .fold(0i64, |acc, d| acc.saturating_add(d.downloaded_bytes.max(0)));
         let speed_sub = if total_speed > 0 {
             format::format_speed(total_speed)
         } else {
