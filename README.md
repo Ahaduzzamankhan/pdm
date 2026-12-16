@@ -26,6 +26,11 @@ or directly from
 > On macOS the app is not notarized yet: **right-click the app → Open**
 > (or *System Settings → Privacy & Security → Open Anyway*).
 
+## Community
+
+Questions, ideas and help: join the
+[PDM Discord server](https://discord.gg/6qgtqcX6BM).
+
 ## Support the project
 
 PDM is free and open source. If it saves you time, consider supporting
