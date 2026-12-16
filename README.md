@@ -9,6 +9,26 @@ PDM downloads files over many parallel connections, resumes exactly where it
 stopped, and keeps everything in one compact window — no account, no ads,
 no browser clutter.
 
+<p align="center">
+  <a href="https://github.com/Ahaduzzamankhan/pdm/actions/workflows/ci.yml">
+    <img alt="CI: GitHub Actions" src="assets/badges/ci.svg">
+  </a>
+  <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest">
+    <img alt="Release: v0.3.2 (latest)" src="assets/badges/release.svg">
+  </a>
+  <a href="https://github.com/Ahaduzzamankhan/pdm/releases">
+    <img alt="Downloads: 361 and counting" src="assets/badges/downloads.svg">
+  </a>
+  <a href="https://discord.gg/6qgtqcX6BM">
+    <img alt="Discord: Join the server" src="assets/badges/discord.svg">
+  </a>
+  <a href="LICENSE">
+    <img alt="License: MIT" src="assets/badges/license.svg">
+  </a>
+  <img alt="Platforms: Win, Linux, Mac" src="assets/badges/platforms.svg">
+  <img alt="Built with Rust" src="assets/badges/rust.svg">
+</p>
+
 ## Download
 
 Get the latest version from the
