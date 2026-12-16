@@ -11,25 +11,25 @@ no browser clutter.
 
 <p align="center">
   <a href="https://github.com/Ahaduzzamankhan/pdm/actions/workflows/ci.yml">
-    <img alt="CI: GitHub Actions" src="assets/badges/ci.svg">
+    <img alt="CI workflow status" src="https://badgecrafts.vercel.app/api/v1/badge/github/workflow/Ahaduzzamankhan/pdm/ci.yml.svg?label=CI&amp;icon=circle-check">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest">
-    <img alt="Release: v0.3.2 (latest)" src="assets/badges/release.svg">
+    <img alt="Latest release" src="https://badgecrafts.vercel.app/api/v1/badge/github/version/Ahaduzzamankhan/pdm.svg?label=release&amp;icon=tag">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases">
-    <img alt="Downloads: 361 and counting" src="assets/badges/downloads.svg">
+    <img alt="Release downloads" src="https://badgecrafts.vercel.app/api/v1/badge/github/downloads/Ahaduzzamankhan/pdm.svg?label=downloads&amp;icon=download">
   </a>
   <a href="https://pdmdesktop.vercel.app/">
-    <img alt="Website: pdmdesktop.vercel.app" src="assets/badges/website.svg">
+    <img alt="Website: pdmdesktop.vercel.app" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=website&amp;value=pdmdesktop.vercel.app&amp;icon=globe">
   </a>
   <a href="https://discord.gg/6qgtqcX6BM">
-    <img alt="Discord: Join the server" src="assets/badges/discord.svg">
+    <img alt="Discord community" src="https://badgecrafts.vercel.app/api/v1/badge/discord/members/6qgtqcX6BM.svg?label=discord&amp;icon=message-circle">
   </a>
   <a href="LICENSE">
-    <img alt="License: MIT" src="assets/badges/license.svg">
+    <img alt="License: MIT" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=license&amp;value=MIT&amp;icon=scale">
   </a>
-  <img alt="Platforms: Win, Linux, Mac" src="assets/badges/platforms.svg">
-  <img alt="Built with Rust" src="assets/badges/rust.svg">
+  <img alt="Platforms: Windows, Linux, macOS" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=platforms&amp;value=Windows%20%7C%20Linux%20%7C%20macOS&amp;icon=rocket">
+  <img alt="Built with Rust" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=built%20with&amp;value=Rust&amp;icon=code">
 </p>
 
 ## Download
