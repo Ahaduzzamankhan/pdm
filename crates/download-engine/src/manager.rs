@@ -1941,21 +1941,6 @@ fn map_protocol_error(error: ProtocolError) -> EngineError {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::is_sensitive_header;
-
-    #[test]
-    fn sensitive_headers_are_case_insensitive() {
-        for name in ["Cookie", "REFERER", "Authorization", "X-Api-Key"] {
-            assert!(is_sensitive_header(name), "{name} must be sensitive");
-        }
-        for name in ["User-Agent", "Accept", "Range"] {
-            assert!(!is_sensitive_header(name), "{name} stays shareable");
-        }
-    }
-}
-
 /// Sleep waking early on pause/cancel/adaptive retirement.
 async fn sleep_interruptible(runtime: &Runtime, retire: &AtomicBool, total: Duration) -> bool {
     let deadline = Instant::now() + total;
@@ -1968,5 +1953,20 @@ async fn sleep_interruptible(runtime: &Runtime, retire: &AtomicBool, total: Dura
             return true;
         }
         sleep((deadline - now).min(Duration::from_millis(100))).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_sensitive_header;
+
+    #[test]
+    fn sensitive_headers_are_case_insensitive() {
+        for name in ["Cookie", "REFERER", "Authorization", "X-Api-Key"] {
+            assert!(is_sensitive_header(name), "{name} must be sensitive");
+        }
+        for name in ["User-Agent", "Accept", "Range"] {
+            assert!(!is_sensitive_header(name), "{name} stays shareable");
+        }
     }
 }
