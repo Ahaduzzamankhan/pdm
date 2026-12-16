@@ -732,10 +732,37 @@ fn quiet_command(program: &str) -> std::process::Command {
     cmd
 }
 
+/// True when every listed member stays inside extraction root.
+pub(crate) fn archive_listing_is_safe(listing: &str) -> bool {
+    listing.lines().all(|raw| {
+        let name = raw.trim();
+        if name.is_empty() {
+            return true;
+        }
+        if name.starts_with('/') || name.starts_with('\\') {
+            return false;
+        }
+        let bytes = name.as_bytes();
+        if bytes.len() >= 2 && bytes[1] == b':' {
+            return false;
+        }
+        !name.split(['/', '\\']).any(|part| part == "..")
+    })
+}
+
 fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(out_dir).map_err(|err| err.to_string())?;
     #[cfg(windows)]
     {
+        let listing = quiet_command("tar.exe")
+            .args(["-tf", &path.display().to_string()])
+            .output()
+            .map_err(|err| err.to_string())?;
+        if !listing.status.success()
+            || !archive_listing_is_safe(&String::from_utf8_lossy(&listing.stdout))
+        {
+            return Err("unsafe archive members".to_string());
+        }
         let status = quiet_command("tar.exe")
             .args([
                 "-xf",
@@ -778,6 +805,20 @@ fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
                 ],
             )
         };
+        let (list_program, list_args): (&str, Vec<String>) = if ext == "zip" {
+            ("unzip", vec!["-Z1".to_string(), path.display().to_string()])
+        } else {
+            ("tar", vec!["-tf".to_string(), path.display().to_string()])
+        };
+        let listing = std::process::Command::new(list_program)
+            .args(&list_args)
+            .output()
+            .map_err(|err| err.to_string())?;
+        if !listing.status.success()
+            || !archive_listing_is_safe(&String::from_utf8_lossy(&listing.stdout))
+        {
+            return Err("unsafe archive members".to_string());
+        }
         let status = std::process::Command::new(program)
             .args(&args)
             .status()
@@ -816,4 +857,25 @@ fn scan_file_blocking(path: &Path) -> Option<i32> {
 
 pub fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+#[cfg(test)]
+mod archive_safety_tests {
+    use super::archive_listing_is_safe;
+
+    #[test]
+    fn safe_relative_members_pass() {
+        assert!(archive_listing_is_safe("folder/file.txt\nfile2.bin\n"));
+        assert!(archive_listing_is_safe(""));
+        assert!(archive_listing_is_safe("a..b/c.txt\n"));
+    }
+
+    #[test]
+    fn traversal_and_absolute_members_fail() {
+        assert!(!archive_listing_is_safe("../evil.txt\n"));
+        assert!(!archive_listing_is_safe("ok/../../evil.txt\n"));
+        assert!(!archive_listing_is_safe("/etc/passwd\n"));
+        assert!(!archive_listing_is_safe("C:\\evil.txt\n"));
+        assert!(!archive_listing_is_safe("good.txt\n..\\evil.txt\n"));
+    }
 }

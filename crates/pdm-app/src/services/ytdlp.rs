@@ -62,9 +62,17 @@ fn quiet_std_command(program: &str) -> std::process::Command {
     }
 }
 
+/// Cap for provisioned tool downloads (binaries, archives).
+const MAX_TOOL_BYTES: u64 = 512 * 1024 * 1024;
+
 async fn download_to_file(url: &str, dest: &Path) -> Result<(), AppError> {
+    download_to_file_capped(url, dest, MAX_TOOL_BYTES).await
+}
+
+async fn download_to_file_capped(url: &str, dest: &Path, max_bytes: u64) -> Result<(), AppError> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(600))
+        .redirect(pdm_network::redirect_policy(10))
         .build()
         .map_err(|err| AppError::Message(format!("download failed: {err}")))?;
     let mut response = client
@@ -78,16 +86,68 @@ async fn download_to_file(url: &str, dest: &Path) -> Result<(), AppError> {
             response.status()
         )));
     }
-    let mut file = tokio::fs::File::create(dest).await?;
+    if let Some(len) = response.content_length() {
+        if len > max_bytes {
+            return Err(AppError::Message(
+                "download failed: file exceeds size limit".to_string(),
+            ));
+        }
+    }
+    let _ = tokio::fs::remove_file(dest).await;
+    let mut file = tokio::fs::File::create_new(dest).await?;
+    let mut written: u64 = 0;
     while let Some(chunk) = response
         .chunk()
         .await
         .map_err(|err| AppError::Message(format!("download failed: {err}")))?
     {
+        written += chunk.len() as u64;
+        if written > max_bytes {
+            drop(file);
+            let _ = tokio::fs::remove_file(dest).await;
+            return Err(AppError::Message(
+                "download failed: file exceeds size limit".to_string(),
+            ));
+        }
         file.write_all(&chunk).await?;
     }
     file.flush().await?;
     Ok(())
+}
+
+/// Expected hash for `name` in SHA2-256SUMS text, if listed.
+fn parse_sha256_sums(text: &str, name: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let file = parts.next()?;
+        if file.trim_start_matches('*') == name
+            && hash.len() == 64
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            Some(hash.to_ascii_lowercase())
+        } else {
+            None
+        }
+    })
+}
+
+/// Streaming SHA-256 of a file as lowercase hex.
+async fn sha256_file_hex(path: &Path) -> Result<String, AppError> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt as _;
+
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).await?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 static YTDLP_LAST_FAILURE: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
@@ -117,6 +177,26 @@ pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
     })?;
     tokio::fs::create_dir_all(&dir).await?;
     let dest = dir.join(binary_name());
+    let sums_url = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
+    let sums_dest = dir.join(".yt-dlp-sums.tmp");
+    if let Err(err) = download_to_file(sums_url, &sums_dest).await {
+        if let Ok(mut slot) = ytdlp_failure_cell().lock() {
+            *slot = Some(std::time::Instant::now());
+        }
+        return Err(err);
+    }
+    let sums_text = tokio::fs::read_to_string(&sums_dest)
+        .await
+        .unwrap_or_default();
+    let _ = tokio::fs::remove_file(&sums_dest).await;
+    let Some(expected) = parse_sha256_sums(&sums_text, binary_name()) else {
+        if let Ok(mut slot) = ytdlp_failure_cell().lock() {
+            *slot = Some(std::time::Instant::now());
+        }
+        return Err(AppError::Message(
+            "yt-dlp checksum could not be verified".to_string(),
+        ));
+    };
     let url = format!(
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/{}",
         binary_name()
@@ -127,6 +207,16 @@ pub async fn ensure_ytdlp() -> Result<PathBuf, AppError> {
             *slot = Some(std::time::Instant::now());
         }
         return Err(err);
+    }
+    let actual = sha256_file_hex(&temp).await.unwrap_or_default();
+    if actual != expected {
+        let _ = tokio::fs::remove_file(&temp).await;
+        if let Ok(mut slot) = ytdlp_failure_cell().lock() {
+            *slot = Some(std::time::Instant::now());
+        }
+        return Err(AppError::Message(
+            "yt-dlp download failed integrity check".to_string(),
+        ));
     }
     if let Ok(mut slot) = ytdlp_failure_cell().lock() {
         *slot = None;
@@ -208,43 +298,51 @@ fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn ps_quote(value: &str) -> String {
-    value.replace('\'', "''")
+fn system_tar() -> Option<PathBuf> {
+    std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join("System32").join("tar.exe"))
+        .filter(|path| path.is_file())
 }
 
-/// Extract zip: Windows bsdtar if present, else PowerShell
-/// Expand-Archive; GNU tar cannot read zips (left ffmpeg unprovisioned).
+/// Extract zip after listing members; unsafe members abort extraction.
 fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
     #[cfg(windows)]
     {
-        let system_tar = std::env::var_os("SystemRoot")
-            .map(|root| PathBuf::from(root).join("System32").join("tar.exe"))
-            .filter(|path| path.is_file());
-        if let Some(tar) = system_tar {
-            let status = quiet_std_command(&tar.display().to_string())
-                .args([
-                    "-xf",
-                    &archive.display().to_string(),
-                    "-C",
-                    &out_dir.display().to_string(),
-                ])
-                .status();
-            if matches!(status, Ok(status) if status.success()) {
-                return true;
-            }
+        let Some(tar) = system_tar() else {
+            return false;
+        };
+        let listing = quiet_std_command(&tar.display().to_string())
+            .args(["-tf", &archive.display().to_string()])
+            .output();
+        let safe = matches!(listing, Ok(out) if out.status.success()
+        && crate::services::session::archive_listing_is_safe(
+            &String::from_utf8_lossy(&out.stdout)
+        ));
+        if !safe {
+            return false;
         }
-        let script = format!(
-            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-            ps_quote(&archive.display().to_string()),
-            ps_quote(&out_dir.display().to_string())
-        );
-        let status = quiet_std_command("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        let status = quiet_std_command(&tar.display().to_string())
+            .args([
+                "-xf",
+                &archive.display().to_string(),
+                "-C",
+                &out_dir.display().to_string(),
+            ])
             .status();
         matches!(status, Ok(status) if status.success())
     }
     #[cfg(not(windows))]
     {
+        let listing = quiet_std_command("tar")
+            .args(["-tf", &archive.display().to_string()])
+            .output();
+        let safe = matches!(listing, Ok(out) if out.status.success()
+        && crate::services::session::archive_listing_is_safe(
+            &String::from_utf8_lossy(&out.stdout)
+        ));
+        if !safe {
+            return false;
+        }
         let status = quiet_std_command("tar")
             .args([
                 "-xf",
@@ -576,7 +674,7 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
     if let Some(runtime) = &runtime {
         command.args(["--js-runtimes", runtime]);
     }
-    let output = tokio::time::timeout(Duration::from_secs(90), command.arg(url).output())
+    let output = tokio::time::timeout(Duration::from_secs(90), command.args(["--", url]).output())
         .await
         .map_err(|_| {
             AppError::Message(
@@ -604,4 +702,51 @@ pub async fn probe_video(url: &str) -> Result<VideoProbeDto, AppError> {
         max_height,
         size_bytes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{download_to_file_capped, parse_sha256_sums};
+
+    #[test]
+    fn parses_sha256_sums_entries() {
+        let hash = "A".repeat(64);
+        let text = format!("{hash}  yt-dlp.exe\n{hash}  other.bin\n");
+        assert_eq!(
+            parse_sha256_sums(&text, "yt-dlp.exe").as_deref(),
+            Some("a".repeat(64).as_str())
+        );
+        assert_eq!(parse_sha256_sums(&text, "missing.bin"), None);
+        let starred = format!("{hash} *yt-dlp\n");
+        assert!(parse_sha256_sums(&starred, "yt-dlp").is_some());
+    }
+
+    #[tokio::test]
+    async fn download_cap_rejects_oversized_body() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = [0u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let body = vec![b'x'; 4096];
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&body).await;
+                let _ = socket.flush().await;
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("tool.bin");
+        let url = format!("http://{addr}/tool");
+        let result = download_to_file_capped(&url, &dest, 1024).await;
+        assert!(result.is_err());
+        assert!(!dest.exists());
+        let _ = server.await;
+    }
 }
