@@ -1774,6 +1774,9 @@ impl PdmApp {
     }
 
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_dialog_open() {
+            return;
+        }
         self.search_focus_pending = true;
         let input = self.search_input.clone();
         input.update(cx, |state, cx| state.focus(window, cx));
@@ -1781,6 +1784,9 @@ impl PdmApp {
     }
 
     fn pause_selection(&mut self, cx: &mut Context<Self>) {
+        if self.modal_dialog_open() {
+            return;
+        }
         let ids = self.effective_selection();
         if !ids.is_empty() {
             self.send(Command::Pause(ids));
@@ -1789,6 +1795,9 @@ impl PdmApp {
     }
 
     fn resume_selection(&mut self, cx: &mut Context<Self>) {
+        if self.modal_dialog_open() {
+            return;
+        }
         let ids = self.effective_selection();
         if !ids.is_empty() {
             self.send(Command::Start(ids));
@@ -1797,6 +1806,9 @@ impl PdmApp {
     }
 
     fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+        if self.modal_dialog_open() {
+            return;
+        }
         let ids = self.effective_selection();
         if !ids.is_empty() {
             self.send(Command::Cancel(ids));
@@ -1805,6 +1817,9 @@ impl PdmApp {
     }
 
     fn request_remove(&mut self, cx: &mut Context<Self>) {
+        if self.modal_dialog_open() {
+            return;
+        }
         if !self.effective_selection().is_empty() {
             self.show_confirm_delete = true;
             cx.notify();
@@ -2051,6 +2066,15 @@ impl PdmApp {
 
     /// True when a text input owns keyboard focus (arrow/space/delete must
     /// edit text, not drive the table).
+    /// True while any modal dialog covers the main window.
+    fn modal_dialog_open(&self) -> bool {
+        self.show_add
+            || self.show_batch
+            || self.show_settings
+            || self.show_history
+            || self.show_confirm_delete
+    }
+
     fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
         let inputs: [&Entity<InputState>; 16] = [
             &self.search_input,
@@ -2076,7 +2100,7 @@ impl PdmApp {
     }
 
     fn move_focus(&mut self, delta: i32, window: &Window, cx: &mut Context<Self>) {
-        if self.text_input_focused(window, cx) {
+        if self.text_input_focused(window, cx) || self.modal_dialog_open() {
             return;
         }
         let visible = self.visible_indices();
@@ -2099,12 +2123,7 @@ impl PdmApp {
     }
 
     fn toggle_focused_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.text_input_focused(window, cx)
-            || self.show_add
-            || self.show_settings
-            || self.show_history
-            || self.show_confirm_delete
-        {
+        if self.text_input_focused(window, cx) || self.modal_dialog_open() {
             return;
         }
         let Some(id) = self.focused_id.clone() else {
@@ -2273,6 +2292,9 @@ impl Render for PdmApp {
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle.clone())
             .on_action(cx.listener(|this: &mut Self, _: &AddDownload, window, cx| {
+                if this.modal_dialog_open() {
+                    return;
+                }
                 this.open_add(window, cx);
             }))
             .on_action(cx.listener(|this: &mut Self, _: &PauseSelected, _, cx| {
@@ -2299,10 +2321,16 @@ impl Render for PdmApp {
                 this.close_top(cx);
             }))
             .on_action(cx.listener(|this: &mut Self, _: &RefreshDownloads, _, cx| {
+                if this.modal_dialog_open() {
+                    return;
+                }
                 this.send(Command::Load);
                 cx.notify();
             }))
             .on_action(cx.listener(|this: &mut Self, _: &SelectAllVisible, _, cx| {
+                if this.modal_dialog_open() {
+                    return;
+                }
                 let visible = this.visible_indices();
                 this.selection = visible
                     .iter()
@@ -2314,6 +2342,9 @@ impl Render for PdmApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this: &mut Self, _: &ToggleDetails, _, cx| {
+                if this.modal_dialog_open() {
+                    return;
+                }
                 this.show_details = !this.show_details;
                 cx.notify();
             }))
@@ -3750,6 +3781,12 @@ impl PdmApp {
             .items_center()
             .justify_center()
             .p_4()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| {
+                    cx.stop_propagation();
+                }),
+            )
             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                 this.close_top(cx);
             }))
@@ -3773,6 +3810,12 @@ impl PdmApp {
                     .border_color(palette.border)
                     .bg(palette.surface_raised)
                     .shadow_lg()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_, _, _, cx| {
+                            cx.stop_propagation();
+                        }),
+                    )
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
                     }))
