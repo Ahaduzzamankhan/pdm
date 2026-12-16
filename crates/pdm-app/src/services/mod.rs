@@ -67,7 +67,7 @@ pub enum Command {
         ids: Vec<String>,
         delete_files: bool,
     },
-    SaveSettings(AppSettings),
+    SaveSettings(Box<AppSettings>),
     LoadHistory,
     PickDirectory {
         target: PickTarget,
@@ -679,7 +679,7 @@ async fn execute_cli_command(
                 settings.apply(key, &text_val);
             }
             settings.normalize();
-            Command::SaveSettings(settings)
+            Command::SaveSettings(Box::new(settings))
         }
         "exit" => Command::Exit,
         other => return Err(format!("unknown action: {other}")),
@@ -1136,7 +1136,7 @@ async fn handle(
         }
         Command::SaveSettings(settings) => {
             let result = session
-                .save_settings(settings)
+                .save_settings(*settings)
                 .await
                 .map_err(|err| err.to_string());
             let ok = result.is_ok();

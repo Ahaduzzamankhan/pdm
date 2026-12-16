@@ -78,10 +78,10 @@ pub fn resolve_locale(setting: &str) -> Locale {
 
 fn system_tag() -> String {
     for key in ["PDM_LOCALE", "LC_ALL", "LANG"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.trim().is_empty() {
-                return value;
-            }
+        if let Ok(value) = std::env::var(key)
+            && !value.trim().is_empty()
+        {
+            return value;
         }
     }
     String::new()

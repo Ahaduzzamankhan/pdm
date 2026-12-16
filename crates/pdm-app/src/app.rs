@@ -1156,7 +1156,7 @@ impl PdmApp {
             "dark".to_string()
         };
         self.settings = next.clone();
-        self.send(Command::SaveSettings(next));
+        self.send(Command::SaveSettings(Box::new(next)));
         self.apply_theme(window, cx);
         cx.notify();
     }
@@ -1172,7 +1172,7 @@ impl PdmApp {
         let mut next = self.settings.clone();
         next.global_speed_limit = next_limit;
         self.settings = next.clone();
-        self.send(Command::SaveSettings(next));
+        self.send(Command::SaveSettings(Box::new(next)));
         cx.notify();
     }
 
@@ -1212,7 +1212,7 @@ impl PdmApp {
         next.window_width = Some(f32::from(bounds.size.width) as i64);
         next.window_height = Some(f32::from(bounds.size.height) as i64);
         self.settings = next.clone();
-        self.send(Command::SaveSettings(next));
+        self.send(Command::SaveSettings(Box::new(next)));
     }
 
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2045,7 +2045,7 @@ impl PdmApp {
         }
         self.saving_settings = true;
         self.settings_error = None;
-        self.send(Command::SaveSettings(next));
+        self.send(Command::SaveSettings(Box::new(next)));
         cx.notify();
     }
 
