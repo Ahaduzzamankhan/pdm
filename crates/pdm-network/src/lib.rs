@@ -157,6 +157,57 @@ pub fn redirect_policy(max_redirects: usize) -> Policy {
     })
 }
 
+/// True for loopback/private/link-local/metadata hosts (automatic fetches).
+pub fn is_blocked_automatic_host(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return true;
+    };
+    let lower = host.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower == "metadata"
+        || lower == "metadata.google.internal"
+        || lower.ends_with(".local")
+    {
+        return true;
+    }
+    match lower.parse::<std::net::IpAddr>() {
+        Ok(ip) => is_blocked_ip(ip),
+        Err(_) => false,
+    }
+}
+
+fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 0x40)
+        }
+        IpAddr::V6(v6) => {
+            if v6.is_loopback() || v6.is_unspecified() {
+                return true;
+            }
+            let seg = v6.segments();
+            if (seg[0] & 0xfe00) == 0xfc00 || (seg[0] & 0xffc0) == 0xfe80 {
+                return true;
+            }
+            if seg[..5] == [0, 0, 0, 0, 0] && seg[5] == 0xffff {
+                let mapped = std::net::Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    seg[6] as u8,
+                    (seg[7] >> 8) as u8,
+                    seg[7] as u8,
+                );
+                return is_blocked_ip(IpAddr::V4(mapped));
+            }
+            false
+        }
+    }
+}
+
 /// Build shared HTTP client; TLS stays on; cross-scheme or over-limit
 /// redirects refused.
 pub fn build_http_client(config: &NetworkConfig) -> Result<reqwest::Client, NetworkError> {
@@ -259,6 +310,33 @@ mod tests {
             redirect_decision(&prev, &url("file:///etc/passwd"), 10),
             RedirectDecision::Stop
         );
+    }
+
+    #[test]
+    fn automatic_host_blocks_local_and_metadata() {
+        for blocked in [
+            "http://169.254.169.254/latest/meta-data/",
+            "http://127.0.0.1/admin",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://10.0.0.5/",
+            "http://192.168.1.1/",
+            "http://172.16.0.1/",
+            "http://100.64.0.1/",
+            "http://[fe80::1]/",
+            "http://localhost:8080/",
+            "http://metadata.google.internal/",
+            "http://printer.local/",
+        ] {
+            assert!(is_blocked_automatic_host(&url(blocked)), "{blocked}");
+        }
+        for allowed in [
+            "https://8.8.8.8/",
+            "https://example.com/",
+            "https://[2606:4700:4700::1111]/",
+        ] {
+            assert!(!is_blocked_automatic_host(&url(allowed)), "{allowed}");
+        }
     }
 
     #[test]

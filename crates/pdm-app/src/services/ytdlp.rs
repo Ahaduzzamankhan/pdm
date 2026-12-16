@@ -328,6 +328,16 @@ fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
         if !safe {
             return false;
         }
+        let verbose = quiet_std_command(&tar.display().to_string())
+            .args(["-tvf", &archive.display().to_string()])
+            .output();
+        let links_safe = matches!(verbose, Ok(out) if out.status.success()
+        && !crate::services::session::archive_listing_has_links(
+            &String::from_utf8_lossy(&out.stdout)
+        ));
+        if !links_safe {
+            return false;
+        }
         let status = quiet_std_command(&tar.display().to_string())
             .args([
                 "-xf",
@@ -348,6 +358,16 @@ fn extract_zip_archive(archive: &Path, out_dir: &Path) -> bool {
             &String::from_utf8_lossy(&out.stdout)
         ));
         if !safe {
+            return false;
+        }
+        let verbose = quiet_std_command("tar")
+            .args(["-tvf", &archive.display().to_string()])
+            .output();
+        let links_safe = matches!(verbose, Ok(out) if out.status.success()
+        && !crate::services::session::archive_listing_has_links(
+            &String::from_utf8_lossy(&out.stdout)
+        ));
+        if !links_safe {
             return false;
         }
         let status = quiet_std_command("tar")

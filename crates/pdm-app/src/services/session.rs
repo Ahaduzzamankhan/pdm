@@ -573,22 +573,41 @@ impl AppSession {
     async fn verify_sidecar(&self, row: &DownloadRow) -> SidecarVerdict {
         let base = row.final_url.clone().unwrap_or_else(|| row.url.clone());
         let sidecar_url = format!("{base}.sha256");
+        let Ok(parsed) = url::Url::parse(&sidecar_url) else {
+            return SidecarVerdict::Skipped;
+        };
+        if pdm_network::is_blocked_automatic_host(&parsed) {
+            return SidecarVerdict::Skipped;
+        }
         let client = match reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
+            .redirect(pdm_network::redirect_policy(5))
             .build()
         {
             Ok(client) => client,
             Err(_) => return SidecarVerdict::Skipped,
         };
-        let Ok(response) = client.get(&sidecar_url).send().await else {
+        let Ok(mut response) = client.get(&sidecar_url).send().await else {
             return SidecarVerdict::Skipped;
         };
         if !response.status().is_success() {
             return SidecarVerdict::Skipped;
         }
-        let Ok(text) = response.text().await else {
+        if pdm_network::is_blocked_automatic_host(response.url()) {
             return SidecarVerdict::Skipped;
-        };
+        }
+        let mut text = String::new();
+        let mut overflow = false;
+        while let Ok(Some(chunk)) = response.chunk().await {
+            if text.len() + chunk.len() > 64 * 1024 {
+                overflow = true;
+                break;
+            }
+            text.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        if overflow {
+            return SidecarVerdict::Skipped;
+        }
         let Some(expected) = text
             .split_whitespace()
             .next()
@@ -804,6 +823,14 @@ pub(crate) fn archive_listing_is_safe(listing: &str) -> bool {
     })
 }
 
+/// True when a verbose listing shows symlink or hardlink members.
+pub(crate) fn archive_listing_has_links(listing: &str) -> bool {
+    listing.lines().any(|line| {
+        let first = line.split_whitespace().next().unwrap_or("");
+        matches!(first.chars().next(), Some('l' | 'h'))
+    })
+}
+
 fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(out_dir).map_err(|err| err.to_string())?;
     #[cfg(windows)]
@@ -814,6 +841,15 @@ fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
             .map_err(|err| err.to_string())?;
         if !listing.status.success()
             || !archive_listing_is_safe(&String::from_utf8_lossy(&listing.stdout))
+        {
+            return Err("unsafe archive members".to_string());
+        }
+        let verbose = quiet_command("tar.exe")
+            .args(["-tvf", &path.display().to_string()])
+            .output()
+            .map_err(|err| err.to_string())?;
+        if !verbose.status.success()
+            || archive_listing_has_links(&String::from_utf8_lossy(&verbose.stdout))
         {
             return Err("unsafe archive members".to_string());
         }
@@ -873,6 +909,38 @@ fn extract_archive(path: &Path, out_dir: &Path) -> Result<(), String> {
         {
             return Err("unsafe archive members".to_string());
         }
+        let links_safe = if ext == "zip" {
+            let bsdtar = std::process::Command::new("bsdtar")
+                .args(["-tvf", &path.display().to_string()])
+                .output();
+            match bsdtar {
+                Ok(out) if out.status.success() => {
+                    !archive_listing_has_links(&String::from_utf8_lossy(&out.stdout))
+                }
+                _ => match std::process::Command::new("unzip")
+                    .args(["-Z", "-l", &path.display().to_string()])
+                    .output()
+                {
+                    Ok(out) if out.status.success() => {
+                        !archive_listing_has_links(&String::from_utf8_lossy(&out.stdout))
+                    }
+                    _ => false,
+                },
+            }
+        } else {
+            match std::process::Command::new("tar")
+                .args(["-tvf", &path.display().to_string()])
+                .output()
+            {
+                Ok(out) if out.status.success() => {
+                    !archive_listing_has_links(&String::from_utf8_lossy(&out.stdout))
+                }
+                _ => false,
+            }
+        };
+        if !links_safe {
+            return Err("unsafe archive members".to_string());
+        }
         let status = std::process::Command::new(program)
             .args(&args)
             .status()
@@ -915,7 +983,7 @@ pub fn now_iso() -> String {
 
 #[cfg(test)]
 mod archive_safety_tests {
-    use super::archive_listing_is_safe;
+    use super::{archive_listing_has_links, archive_listing_is_safe};
 
     #[test]
     fn safe_relative_members_pass() {
@@ -931,5 +999,21 @@ mod archive_safety_tests {
         assert!(!archive_listing_is_safe("/etc/passwd\n"));
         assert!(!archive_listing_is_safe("C:\\evil.txt\n"));
         assert!(!archive_listing_is_safe("good.txt\n..\\evil.txt\n"));
+    }
+
+    #[test]
+    fn verbose_listings_with_links_fail() {
+        assert!(!archive_listing_has_links(
+            "-rw-r--r-- 0 user group 12 Jan 01 00:00 file.txt\n"
+        ));
+        assert!(archive_listing_has_links(
+            "lrwxrwxrwx 0 user group 7 Jan 01 00:00 link -> target\n"
+        ));
+        assert!(archive_listing_has_links(
+            "hrw-r--r-- 0 user group 12 Jan 01 00:00 hard.bin\n"
+        ));
+        assert!(!archive_listing_has_links(
+            "Archive:  test.zip\nZip file size: 123 bytes\n-rw-r--r-- 3.0 unx 12 b- storable file.txt\n"
+        ));
     }
 }
