@@ -112,9 +112,14 @@ async fn handle(ctx: &Ctx, req: &Value) -> Option<Value> {
 
 fn tool_ok(value: Value) -> Value {
     let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+    let structured = if value.is_object() {
+        value
+    } else {
+        json!({ "items": value })
+    };
     json!({
         "content": [{ "type": "text", "text": text }],
-        "structuredContent": value,
+        "structuredContent": structured,
     })
 }
 
@@ -545,6 +550,19 @@ mod tests {
         .await
         .expect("response");
         assert_eq!(bad["result"]["isError"], true);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn list_result_structured_content_is_object() {
+        let (ctx, dir) = test_ctx();
+        let resp = handle(
+            &ctx,
+            &req(6, "tools/call", json!({ "name": "pdm_list", "arguments": {} })),
+        )
+        .await
+        .expect("response");
+        assert!(resp["result"]["structuredContent"].is_object());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
