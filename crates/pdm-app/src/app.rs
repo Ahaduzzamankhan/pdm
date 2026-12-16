@@ -76,6 +76,7 @@ pub fn bind_keys(cx: &mut App) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Filter {
+    Dashboard,
     All,
     Downloading,
     Queued,
@@ -87,6 +88,7 @@ pub(crate) enum Filter {
 impl Filter {
     fn label(self) -> &'static str {
         match self {
+            Filter::Dashboard => "Dashboard",
             Filter::All => "All Downloads",
             Filter::Downloading => "Downloading",
             Filter::Queued => "Queues",
@@ -97,7 +99,7 @@ impl Filter {
     }
     fn matches(self, item: &DownloadDto) -> bool {
         match self {
-            Filter::All => true,
+            Filter::Dashboard | Filter::All => true,
             Filter::Downloading => format::is_active(&item.status),
             Filter::Queued => item.status == "queued" || item.queued,
             Filter::Paused => matches!(item.status.as_str(), "paused" | "canceled"),
@@ -167,6 +169,7 @@ pub struct PdmApp {
     batch_scroll: ScrollHandle,
     history_scroll: ScrollHandle,
     details_scroll: ScrollHandle,
+    dashboard_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 
     downloads: Vec<DownloadDto>,
@@ -414,6 +417,7 @@ impl PdmApp {
             batch_scroll: ScrollHandle::new(),
             history_scroll: ScrollHandle::new(),
             details_scroll: ScrollHandle::new(),
+            dashboard_scroll: ScrollHandle::new(),
             _subscriptions: Vec::new(),
             downloads: Vec::new(),
             settings: AppSettings::default(),
@@ -431,7 +435,7 @@ impl PdmApp {
             applied_theme: None,
             theme_dark: false,
             reduce_motion: false,
-            filter: Filter::All,
+            filter: Filter::Dashboard,
             category_filter: None,
             search_input: search_input.clone(),
             search_query: String::new(),
@@ -2235,7 +2239,11 @@ impl Render for PdmApp {
         // next repaint, without extra plumbing.
         self.reduce_motion = self.settings.reduce_motion;
         let palette = Palette::from_theme(cx);
-        let visible = self.visible_indices();
+        let visible = if self.filter == Filter::Dashboard {
+            Vec::new()
+        } else {
+            self.visible_indices()
+        };
         let (all, downloading, queued, paused, completed, failed) = self.counts();
 
         let root = div()
@@ -2313,6 +2321,29 @@ impl Render for PdmApp {
             .bg(palette.background)
             .text_color(palette.text);
 
+        let content: AnyElement = if self.filter == Filter::Dashboard {
+            self.render_dashboard(&palette, window, cx)
+        } else {
+            div()
+                .id("list-scroll-x")
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_x_scroll()
+                .track_scroll(&self.list_scroll_x)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(if self.show_details { 440.0 } else { 820.0 }))
+                        .h_full()
+                        .min_h_0()
+                        .child(self.render_list_header(&palette, visible.len(), cx))
+                        .child(self.render_list(&palette, &visible, window, cx)),
+                )
+                .into_any_element()
+        };
+
         let root = root
             .child(self.render_titlebar(&palette, window, cx))
             .child(self.render_toolbar(&palette, cx))
@@ -2335,28 +2366,11 @@ impl Render for PdmApp {
                             cx,
                         ))
                     })
-                    .child(
-                        div()
-                            .id("list-scroll-x")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_x_scroll()
-                            .track_scroll(&self.list_scroll_x)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .min_w(px(if self.show_details { 440.0 } else { 820.0 }))
-                                    .h_full()
-                                    .min_h_0()
-                                    .child(self.render_list_header(&palette, visible.len(), cx))
-                                    .child(self.render_list(&palette, &visible, window, cx)),
-                            ),
-                    )
-                    .when(self.show_details, |this| {
-                        this.child(self.render_details(&palette, cx))
-                    }),
+                    .child(content)
+                    .when(
+                        self.show_details && self.filter != Filter::Dashboard,
+                        |this| this.child(self.render_details(&palette, cx)),
+                    ),
             )
             .child(self.render_status_bar(&palette, cx));
 
