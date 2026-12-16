@@ -558,7 +558,11 @@ mod tests {
         let (ctx, dir) = test_ctx();
         let resp = handle(
             &ctx,
-            &req(6, "tools/call", json!({ "name": "pdm_list", "arguments": {} })),
+            &req(
+                6,
+                "tools/call",
+                json!({ "name": "pdm_list", "arguments": {} }),
+            ),
         )
         .await
         .expect("response");
