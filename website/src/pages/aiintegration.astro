@@ -80,8 +80,17 @@ pdm-cli list --status completed --json</code></pre>
         tools reuse the inbox, command files and the read-only database. The
         0.4.0 setup installers also put <code>pdm-cli</code> on your PATH.
       </p>
-      <pre class="code reveal"><code>// OpenCode — global config (~/.config/opencode/opencode.json)
-&#123;
+      <h3 class="subhead reveal">OpenCode</h3>
+      <p class="section-sub reveal">
+        Merge this into your global config —
+        <code>%USERPROFILE%\.config\opencode\opencode.json</code> on Windows,
+        <code>~/.config/opencode/opencode.json</code> elsewhere (the same shape
+        works in a project <code>opencode.json</code>). Restart OpenCode, run
+        <code>/mcps</code>, and check <code>pdm</code> shows connected. The
+        <code>protocol: "legacy"</code> line matches PDM's classic initialize
+        handshake. Test it by asking the agent to list your PDM downloads.
+      </p>
+      <pre class="code reveal"><code>&#123;
   "$schema": "https://opencode.ai/config.json",
   "mcp": &#123;
     "servers": &#123;
@@ -93,8 +102,80 @@ pdm-cli list --status completed --json</code></pre>
     &#125;
   &#125;
 &#125;</code></pre>
-      <pre class="code reveal"><code>// Claude Desktop · Cursor · most MCP clients
-&#123;
+      <h3 class="subhead reveal">Claude Code</h3>
+      <p class="section-sub reveal">
+        Run this in a terminal, not inside a Claude Code session.
+        <code>--scope user</code> makes PDM available in every project; drop it
+        for the current project only. Verify the entry, then start Claude Code
+        and run <code>/mcp</code> to see the tools.
+      </p>
+      <pre class="code reveal"><code># Windows
+claude mcp add --scope user pdm -- "C:\Users\you\AppData\Local\Programs\PDM\pdm-cli.exe" mcp
+
+# macOS / Linux (pdm-cli is on PATH after install)
+claude mcp add --scope user pdm -- pdm-cli mcp
+
+# Verify
+claude mcp list
+claude mcp get pdm</code></pre>
+      <p class="section-sub reveal">
+        Prefer a file? Put this in <code>.mcp.json</code> at your project root
+        and restart Claude Code:
+      </p>
+      <pre class="code reveal"><code>&#123;
+  "mcpServers": &#123;
+    "pdm": &#123;
+      "type": "stdio",
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\PDM\\pdm-cli.exe",
+      "args": ["mcp"],
+      "env": &#123;&#125;
+    &#125;
+  &#125;
+&#125;</code></pre>
+      <h3 class="subhead reveal">Google Antigravity</h3>
+      <p class="section-sub reveal">
+        In Antigravity IDE, click <code>…</code> at the top of the agent side
+        panel, then <b>MCP Servers → Manage MCP Servers → View raw config</b>.
+        Or edit the file directly:
+        <code>~/.gemini/config/mcp_config.json</code> for all projects
+        (Windows: <code>%USERPROFILE%\.gemini\config\mcp_config.json</code>), or
+        <code>.agents/mcp_config.json</code> inside a workspace for that project
+        only. Save it and click <b>Refresh</b> — in the CLI, run <code>agy</code>
+        then <code>/mcp</code>.
+      </p>
+      <pre class="code reveal"><code>&#123;
+  "mcpServers": &#123;
+    "pdm": &#123;
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\PDM\\pdm-cli.exe",
+      "args": ["mcp"]
+    &#125;
+  &#125;
+&#125;</code></pre>
+      <h3 class="subhead reveal">OpenAI Codex</h3>
+      <p class="section-sub reveal">
+        Add PDM from the CLI, or append the TOML table to
+        <code>~/.codex/config.toml</code> by hand (a project
+        <code>.codex/config.toml</code> also works for trusted projects).
+        Verify with <code>codex mcp list</code>, and inside Codex run
+        <code>/mcp</code> to inspect the connection.
+      </p>
+      <pre class="code reveal"><code># CLI — Windows
+codex mcp add pdm -- "C:\Users\you\AppData\Local\Programs\PDM\pdm-cli.exe" mcp
+
+# CLI — macOS / Linux (pdm-cli is on PATH after install)
+codex mcp add pdm -- pdm-cli mcp
+codex mcp list
+
+# Or append to ~/.codex/config.toml (forward slashes also work on Windows):
+[mcp_servers.pdm]
+command = "C:/Users/you/AppData/Local/Programs/PDM/pdm-cli.exe"
+args = ["mcp"]</code></pre>
+      <p class="section-sub reveal">
+        On macOS/Linux you can also use plain <code>pdm-cli</code> as the
+        command wherever it is on your PATH. Other stdio MCP clients (Claude
+        Desktop, Cursor, …) take the same generic shape:
+      </p>
+      <pre class="code reveal"><code>&#123;
   "mcpServers": &#123;
     "pdm": &#123;
       "command": "C:\\Users\\you\\AppData\\Local\\Programs\\PDM\\pdm-cli.exe",
@@ -103,10 +184,8 @@ pdm-cli list --status completed --json</code></pre>
   &#125;
 &#125;</code></pre>
       <p class="section-sub reveal">
-        On macOS/Linux use the installed <code>pdm-cli</code> path instead
-        (the PKG/DEB/RPM installs put it on PATH already). Then ask your agent
-        to download something — it queues through <code>pdm_add</code> like
-        any other capture.
+        Then ask your agent to download something — it queues through
+        <code>pdm_add</code> like any other capture.
       </p>
       <div class="cmd-list reveal">
         <div class="cmd"><code>pdm_add</code><span>Queue download URL(s) via the inbox — works even while PDM is closed; imports within ~2s once running.</span></div>
