@@ -6,6 +6,8 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-16
+
 ### Fixed
 
 - `pdm-cli` liveness check spawns `tasklist` with `CREATE_NO_WINDOW` like
@@ -38,6 +40,10 @@ All notable changes to PDM are documented here. This project follows
   the proxy to parse with a host (case-insensitive scheme).
 - `pdm-core` filename sanitizer also strips bidi/format controls and
   caps length, matching the engine sanitizer.
+- Automatic fetches to local/metadata hosts are blocked, and archive
+  extraction rejects link members that could escape the output folder.
+- Website responses carry Vercel security headers (CSP, nosniff, frame
+  denial).
 
 ## [0.4.0] - 2026-12-16
 
