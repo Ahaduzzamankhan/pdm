@@ -52,6 +52,7 @@ impl PdmApp {
         failed: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let strings = crate::i18n::strings_for(&self.settings.locale);
         let collapsed = self.sidebar_collapsed;
         let width_start = if collapsed { 216.0 } else { 56.0 };
         let width_target = if collapsed { 56.0 } else { 216.0 };
@@ -93,7 +94,7 @@ impl PdmApp {
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(palette.muted_text)
-                                .child("LIBRARY"),
+                                .child(strings.section_library),
                         )
                     })
                     .when(collapsed, |this| this.justify_center())
@@ -119,7 +120,7 @@ impl PdmApp {
                 palette,
                 "dashboard",
                 AssetIcon::Gauge,
-                "Dashboard",
+                strings.nav_dashboard,
                 None,
                 self.filter == Filter::Dashboard && self.category_filter.is_none(),
                 Some(Filter::Dashboard),
@@ -132,7 +133,7 @@ impl PdmApp {
                 palette,
                 "all",
                 AssetIcon::Inbox,
-                "All Downloads",
+                strings.nav_all,
                 Some(all),
                 self.filter == Filter::All && self.category_filter.is_none(),
                 Some(Filter::All),
@@ -145,7 +146,7 @@ impl PdmApp {
                 palette,
                 "downloading",
                 AssetIcon::Download,
-                "Downloading",
+                strings.nav_downloading,
                 Some(downloading),
                 self.filter == Filter::Downloading && self.category_filter.is_none(),
                 Some(Filter::Downloading),
@@ -158,7 +159,7 @@ impl PdmApp {
                 palette,
                 "queued",
                 AssetIcon::ListChecks,
-                "Queues",
+                strings.nav_queued,
                 Some(queued),
                 self.filter == Filter::Queued && self.category_filter.is_none(),
                 Some(Filter::Queued),
@@ -171,7 +172,7 @@ impl PdmApp {
                 palette,
                 "paused",
                 AssetIcon::CirclePause,
-                "Paused",
+                strings.nav_paused,
                 Some(paused),
                 self.filter == Filter::Paused && self.category_filter.is_none(),
                 Some(Filter::Paused),
@@ -184,7 +185,7 @@ impl PdmApp {
                 palette,
                 "completed",
                 AssetIcon::CircleCheck,
-                "Completed",
+                strings.nav_completed,
                 Some(completed),
                 self.filter == Filter::Completed && self.category_filter.is_none(),
                 Some(Filter::Completed),
@@ -197,7 +198,7 @@ impl PdmApp {
                 palette,
                 "failed",
                 AssetIcon::CircleAlert,
-                "Failed",
+                strings.nav_failed,
                 Some(failed),
                 self.filter == Filter::Failed && self.category_filter.is_none(),
                 Some(Filter::Failed),
@@ -208,13 +209,13 @@ impl PdmApp {
             ))
             .child(div().h(px(6.0)))
             .when(!collapsed, |this| {
-                this.child(self.sidebar_section_label(palette, "CATEGORIES"))
+                this.child(self.sidebar_section_label(palette, strings.section_categories))
             })
             .child(self.nav_item(
                 palette,
                 "cat-all",
                 AssetIcon::Tag,
-                "All Categories",
+                strings.nav_all_categories,
                 None,
                 self.category_filter.is_none(),
                 None,
@@ -254,7 +255,7 @@ impl PdmApp {
         col.child(div().flex_1())
             .child(div().h(px(1.0)).mx_2().my_1().bg(palette.border_subtle))
             .when(!collapsed, |this| {
-                this.child(self.sidebar_section_label(palette, "ADDITIONAL"))
+                this.child(self.sidebar_section_label(palette, strings.section_additional))
             })
             .child(
                 div()
@@ -278,7 +279,7 @@ impl PdmApp {
                                 .truncate()
                                 .text_sm()
                                 .text_color(palette.text)
-                                .child("History"),
+                                .child(strings.nav_history),
                         )
                     })
                     .on_click(cx.listener(|this: &mut Self, _, _, cx| {
@@ -309,7 +310,7 @@ impl PdmApp {
                                 .truncate()
                                 .text_sm()
                                 .text_color(palette.text)
-                                .child("Settings"),
+                                .child(strings.nav_settings),
                         )
                     })
                     .on_click(cx.listener(|this: &mut Self, _, window, cx| {
@@ -336,6 +337,7 @@ impl PdmApp {
         visible: &[usize],
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let strings = crate::i18n::strings_for(&self.settings.locale);
         let title = self
             .category_filter
             .and_then(|id| {
@@ -344,7 +346,7 @@ impl PdmApp {
                     .find(|c| c.id == id)
                     .map(|c| c.name.clone())
             })
-            .unwrap_or_else(|| self.filter.label().to_string());
+            .unwrap_or_else(|| self.filter.label(strings).to_string());
         let pill_title = title.clone();
         let all_visible_selected = !visible.is_empty()
             && visible

@@ -43,6 +43,13 @@ gpui::actions!(
         FocusPrevRow,
         FocusNextRow,
         ToggleFocusedRow,
+        GoDashboard,
+        GoAllDownloads,
+        GoDownloading,
+        GoQueued,
+        GoPaused,
+        GoCompleted,
+        GoFailed,
     ]
 );
 
@@ -68,6 +75,20 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("cmd-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("f5", RefreshDownloads, Some(CONTEXT)),
+        KeyBinding::new("ctrl-1", GoDashboard, Some(CONTEXT)),
+        KeyBinding::new("cmd-1", GoDashboard, Some(CONTEXT)),
+        KeyBinding::new("ctrl-2", GoAllDownloads, Some(CONTEXT)),
+        KeyBinding::new("cmd-2", GoAllDownloads, Some(CONTEXT)),
+        KeyBinding::new("ctrl-3", GoDownloading, Some(CONTEXT)),
+        KeyBinding::new("cmd-3", GoDownloading, Some(CONTEXT)),
+        KeyBinding::new("ctrl-4", GoQueued, Some(CONTEXT)),
+        KeyBinding::new("cmd-4", GoQueued, Some(CONTEXT)),
+        KeyBinding::new("ctrl-5", GoPaused, Some(CONTEXT)),
+        KeyBinding::new("cmd-5", GoPaused, Some(CONTEXT)),
+        KeyBinding::new("ctrl-6", GoCompleted, Some(CONTEXT)),
+        KeyBinding::new("cmd-6", GoCompleted, Some(CONTEXT)),
+        KeyBinding::new("ctrl-7", GoFailed, Some(CONTEXT)),
+        KeyBinding::new("cmd-7", GoFailed, Some(CONTEXT)),
         KeyBinding::new("up", FocusPrevRow, Some(CONTEXT)),
         KeyBinding::new("down", FocusNextRow, Some(CONTEXT)),
         KeyBinding::new("space", ToggleFocusedRow, Some(CONTEXT)),
@@ -86,15 +107,15 @@ pub(crate) enum Filter {
 }
 
 impl Filter {
-    fn label(self) -> &'static str {
+    fn label(self, strings: &crate::i18n::Strings) -> &'static str {
         match self {
-            Filter::Dashboard => "Dashboard",
-            Filter::All => "All Downloads",
-            Filter::Downloading => "Downloading",
-            Filter::Queued => "Queues",
-            Filter::Paused => "Paused",
-            Filter::Completed => "Completed",
-            Filter::Failed => "Failed",
+            Filter::Dashboard => strings.nav_dashboard,
+            Filter::All => strings.nav_all,
+            Filter::Downloading => strings.nav_downloading,
+            Filter::Queued => strings.nav_queued,
+            Filter::Paused => strings.nav_paused,
+            Filter::Completed => strings.nav_completed,
+            Filter::Failed => strings.nav_failed,
         }
     }
     fn matches(self, item: &DownloadDto) -> bool {
@@ -1583,6 +1604,8 @@ impl PdmApp {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.load_batch_text(&text);
         }
+        let dir_input = self.batch_dir.clone();
+        dir_input.update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
     }
 
@@ -1629,6 +1652,8 @@ impl PdmApp {
         self.settings_error = None;
         self.sync_settings_inputs(window, cx);
         self.show_settings = true;
+        let dir_input = self.set_dir.clone();
+        dir_input.update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
     }
 
@@ -2072,6 +2097,17 @@ impl PdmApp {
         cx.notify();
     }
 
+    /// Switch main page; ignored while a modal dialog is open.
+    fn goto_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        if self.modal_dialog_open() {
+            return;
+        }
+        self.filter = filter;
+        self.category_filter = None;
+        self.selection.clear();
+        cx.notify();
+    }
+
     /// True while any modal dialog covers the main window.
     fn modal_dialog_open(&self) -> bool {
         self.show_add
@@ -2359,6 +2395,27 @@ impl Render for PdmApp {
             .on_action(cx.listener(|this: &mut Self, _: &ToggleSidebar, _, cx| {
                 this.show_sidebar = !this.show_sidebar;
                 cx.notify();
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoDashboard, _, cx| {
+                this.goto_filter(Filter::Dashboard, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoAllDownloads, _, cx| {
+                this.goto_filter(Filter::All, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoDownloading, _, cx| {
+                this.goto_filter(Filter::Downloading, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoQueued, _, cx| {
+                this.goto_filter(Filter::Queued, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoPaused, _, cx| {
+                this.goto_filter(Filter::Paused, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoCompleted, _, cx| {
+                this.goto_filter(Filter::Completed, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _: &GoFailed, _, cx| {
+                this.goto_filter(Filter::Failed, cx);
             }))
             .on_action(
                 cx.listener(|this: &mut Self, _: &FocusPrevRow, window, cx| {

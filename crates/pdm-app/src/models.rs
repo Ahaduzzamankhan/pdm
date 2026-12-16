@@ -109,6 +109,8 @@ pub struct AppSettings {
     pub global_speed_limit: Option<u64>,
     /// `system`, `light` or `dark`.
     pub theme: String,
+    /// UI language tag; system resolves from environment.
+    pub locale: String,
     /// Reduced-motion preference: collapse every non-essential transition
     /// to a single frame. Engine progress is unaffected.
     pub reduce_motion: bool,
@@ -181,6 +183,7 @@ impl Default for AppSettings {
             max_total_connections: 64,
             global_speed_limit: None,
             theme: "system".to_string(),
+            locale: "system".to_string(),
             reduce_motion: false,
             scroll_smoothing: true,
             start_queued_automatically: true,
@@ -234,6 +237,7 @@ impl AppSettings {
                     .unwrap_or_default(),
             ),
             ("theme", self.theme.clone()),
+            ("locale", self.locale.clone()),
             (
                 "reduce_motion",
                 if self.reduce_motion { "1" } else { "0" }.to_string(),
@@ -374,6 +378,9 @@ impl AppSettings {
                     self.theme = value.to_string();
                 }
             }
+            "locale" => {
+                self.locale = value.trim().to_string();
+            }
             "reduce_motion" => {
                 self.reduce_motion = value == "1" || value == "true";
             }
@@ -491,6 +498,9 @@ impl AppSettings {
             .clipboard_capture_extensions
             .trim()
             .to_ascii_lowercase();
+        if self.locale.trim().is_empty() || self.locale.len() > 32 {
+            self.locale = "system".to_string();
+        }
     }
 }
 

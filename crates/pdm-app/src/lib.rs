@@ -7,6 +7,7 @@ pub mod database;
 pub mod detect;
 pub mod error;
 pub mod format;
+pub mod i18n;
 pub mod media;
 pub mod models;
 pub mod profiles;

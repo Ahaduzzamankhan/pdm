@@ -165,6 +165,7 @@ fn stat_card(
 
 fn section_header(
     palette: &Palette,
+    strings: &crate::i18n::Strings,
     id: &'static str,
     title: &'static str,
     count: Option<String>,
@@ -193,7 +194,7 @@ fn section_header(
                 .rounded(px(6.0))
                 .ghost()
                 .small()
-                .label("View all")
+                .label(strings.view_all)
                 .on_click(cx.listener(move |this: &mut PdmApp, _, _, cx| {
                     this.filter = target;
                     this.category_filter = None;
@@ -325,6 +326,7 @@ impl PdmApp {
                 .into_any_element();
         }
         let (all, downloading, _queued, _paused, completed, failed) = self.counts();
+        let strings = crate::i18n::strings_for(&self.settings.locale);
         let total_speed: i64 = self
             .downloads
             .iter()
@@ -360,13 +362,13 @@ impl PdmApp {
                     .flex_col()
                     .gap_0()
                     .child(text_element(
-                        "Dashboard",
+                        strings.dashboard_title,
                         palette.text,
                         px(20.0),
                         FontWeight::SEMIBOLD,
                     ))
                     .child(text_element(
-                        "Overview of your download activity.",
+                        strings.dashboard_subtitle,
                         palette.faint,
                         px(12.0),
                         FontWeight::NORMAL,
@@ -421,7 +423,7 @@ impl PdmApp {
                 "stat-active",
                 AssetIcon::Download,
                 palette.primary,
-                "ACTIVE DOWNLOADS",
+                strings.stat_active,
                 downloading.to_string(),
                 speed_sub,
                 Filter::Downloading,
@@ -432,7 +434,7 @@ impl PdmApp {
                 "stat-completed",
                 AssetIcon::CircleCheck,
                 palette.success,
-                "COMPLETED",
+                strings.stat_completed,
                 completed.to_string(),
                 completed_sub,
                 Filter::Completed,
@@ -443,7 +445,7 @@ impl PdmApp {
                 "stat-total",
                 AssetIcon::DownloadTray,
                 palette.info,
-                "TOTAL DOWNLOADED",
+                strings.stat_total,
                 format::format_bytes(Some(total_bytes)),
                 "all listed downloads".to_string(),
                 Filter::All,
@@ -454,7 +456,7 @@ impl PdmApp {
                 "stat-failed",
                 AssetIcon::CircleAlert,
                 palette.danger,
-                "FAILED",
+                strings.stat_failed,
                 failed.to_string(),
                 "open failed list".to_string(),
                 Filter::Failed,
@@ -480,8 +482,9 @@ impl PdmApp {
             .flex_col()
             .child(section_header(
                 palette,
+                strings,
                 "dash-view-active",
-                "Active downloads",
+                strings.section_active,
                 Some(actives.len().to_string()),
                 Some(Filter::Downloading),
                 cx,
@@ -509,8 +512,9 @@ impl PdmApp {
             .flex_col()
             .child(section_header(
                 palette,
+                strings,
                 "dash-view-recent",
-                "Recent downloads",
+                strings.section_recent,
                 None,
                 Some(Filter::All),
                 cx,
@@ -547,8 +551,9 @@ impl PdmApp {
             .flex_col()
             .child(section_header(
                 palette,
+                strings,
                 "dash-view-activity",
-                "Download activity",
+                strings.section_activity,
                 None,
                 None,
                 cx,
