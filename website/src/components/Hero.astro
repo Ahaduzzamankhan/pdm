@@ -1,5 +1,6 @@
 ---
 import { SITE } from "../content/site";
+import DiscordIcon from "./DiscordIcon.astro";
 
 const STATS = [
   { value: "32", label: "parallel connections per file" },
@@ -23,6 +24,10 @@ const STATS = [
     </a>
     <a class="dl-btn big ghost" href={SITE.repoUrl} target="_blank" rel="noopener">
       <span>View on GitHub</span>
+    </a>
+    <a class="dl-btn big discord" href={SITE.discordUrl} target="_blank" rel="noopener">
+      <DiscordIcon size={20} />
+      <span>Join our Discord</span>
     </a>
   </div>
   <p class="dl-other-label" id="dl-other-label" hidden>Other platforms</p>

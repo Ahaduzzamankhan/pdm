@@ -1040,3 +1040,17 @@ a.card:hover .more { color: var(--text); }
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .js .reveal { opacity: 1; transform: none; }
 }
+
+/* Discord: flat blurple accents, hairline topbar button. */
+.discord-top {
+  width: 34px; height: 34px; border-radius: 8px; flex: none;
+  display: grid; place-items: center;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.discord-top:hover { background: #5865F2; border-color: #5865F2; color: #FFFFFF; }
+.dl-btn.discord { background: #5865F2; border-color: #5865F2; color: #FFFFFF; }
+.dl-btn.discord:hover { background: #4752C4; border-color: #4752C4; transform: translateY(-1px); }
+.cta-card .dl-btn.discord { margin-top: 10px; }
+.foot-discord { display: inline-flex; align-items: center; gap: 6px; }
+.foot-links a.foot-discord:hover { color: #7289DA; }

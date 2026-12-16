@@ -1,5 +1,6 @@
 ---
 import { SITE } from "../content/site";
+import DiscordIcon from "./DiscordIcon.astro";
 
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 ---
@@ -31,12 +32,17 @@ const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
         <p class="cta-price">MIT <span>/ licensed</span></p>
         <ul class="cta-list">
           <li>Full source on GitHub — Rust + GPUI</li>
+          <li>Community chat, help &amp; ideas on Discord</li>
           <li>Issues, roadmap &amp; discussions welcome</li>
           <li>Browser extension included in every build</li>
           <li>Local-first: no telemetry, ever</li>
         </ul>
         <a class="dl-btn cta-ghost" href={SITE.repoUrl} target="_blank" rel="noopener">
           <span>View on GitHub</span>
+        </a>
+        <a class="dl-btn discord" href={SITE.discordUrl} target="_blank" rel="noopener">
+          <DiscordIcon size={17} />
+          <span>Join the Discord server</span>
         </a>
         <a class="cta-alt" href={`${base}roadmap`}>See the roadmap →</a>
       </div>
