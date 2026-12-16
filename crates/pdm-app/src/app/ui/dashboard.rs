@@ -21,21 +21,34 @@ fn recent_ts(item: &DownloadDto) -> &str {
     item.completed_at.as_deref().unwrap_or(&item.created_at)
 }
 
-/// Active downloads, fastest first.
+/// Transferring downloads first (fastest), then queued (oldest first).
 fn active_indices(items: &[DownloadDto]) -> Vec<usize> {
-    let mut indices: Vec<usize> = items
+    let mut active: Vec<usize> = items
         .iter()
         .enumerate()
         .filter(|(_, item)| format::is_active(&item.status))
         .map(|(index, _)| index)
         .collect();
-    indices.sort_by(|&a, &b| {
+    active.sort_by(|&a, &b| {
         items[b]
             .speed
             .cmp(&items[a].speed)
             .then_with(|| items[a].file_name.cmp(&items[b].file_name))
     });
-    indices
+    let mut queued: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.status == "queued" || item.queued)
+        .map(|(index, _)| index)
+        .collect();
+    queued.sort_by(|&a, &b| {
+        items[a]
+            .created_at
+            .cmp(&items[b].created_at)
+            .then_with(|| items[a].id.cmp(&items[b].id))
+    });
+    active.extend(queued);
+    active
 }
 
 /// All downloads, most recently completed/created first.
@@ -128,7 +141,6 @@ fn stat_card(
         .child(
             div()
                 .min_w_0()
-                .truncate()
                 .text_size(px(20.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(palette.text)
@@ -137,7 +149,6 @@ fn stat_card(
         .child(
             div()
                 .min_w_0()
-                .truncate()
                 .font_family("Space Mono")
                 .text_xs()
                 .text_color(palette.faint)
@@ -471,7 +482,7 @@ impl PdmApp {
                 palette,
                 "dash-view-active",
                 "Active downloads",
-                Some(downloading.to_string()),
+                Some(actives.len().to_string()),
                 Some(Filter::Downloading),
                 cx,
             ))
@@ -974,11 +985,12 @@ mod tests {
     #[test]
     fn active_sorted_fastest_first() {
         let items = vec![
-            dto("a", "downloading", 100, "2026-01-01T00:00:00Z", None),
+            dto("a", "downloading", 100, "2026-01-02T00:00:00Z", None),
             dto("b", "paused", 999, "2026-01-02T00:00:00Z", None),
             dto("c", "connecting", 500, "2026-01-03T00:00:00Z", None),
+            dto("d", "queued", 10000, "2026-01-01T00:00:00Z", None),
         ];
-        assert_eq!(active_indices(&items), vec![2, 0]);
+        assert_eq!(active_indices(&items), vec![2, 0, 3]);
     }
 
     #[test]
