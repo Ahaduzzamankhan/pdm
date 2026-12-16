@@ -31,20 +31,30 @@ impl DownloadAnimator {
             live.push(item.id.as_str());
             let raw_fraction = crate::format::progress_of(item.downloaded_bytes, item.total_bytes)
                 .clamp(0.0, 1.0) as f32;
-            let fraction = self
-                .fractions
-                .entry(item.id.clone())
-                .or_insert_with(|| AnimatedValue::new(raw_fraction));
-            fraction.set_target(raw_fraction);
-            animating |= fraction.tick(dt, reduced);
+            match self.fractions.get_mut(&item.id) {
+                Some(fraction) => {
+                    fraction.set_target(raw_fraction);
+                    animating |= fraction.tick(dt, reduced);
+                }
+                None => {
+                    let mut fraction = AnimatedValue::new(raw_fraction);
+                    animating |= fraction.tick(dt, reduced);
+                    self.fractions.insert(item.id.clone(), fraction);
+                }
+            }
 
             let raw_speed = item.speed.max(0) as f32;
-            let speed = self
-                .speeds
-                .entry(item.id.clone())
-                .or_insert_with(|| AnimatedValue::new(raw_speed));
-            speed.set_target(raw_speed);
-            animating |= speed.tick(dt, reduced);
+            match self.speeds.get_mut(&item.id) {
+                Some(speed) => {
+                    speed.set_target(raw_speed);
+                    animating |= speed.tick(dt, reduced);
+                }
+                None => {
+                    let mut speed = AnimatedValue::new(raw_speed);
+                    animating |= speed.tick(dt, reduced);
+                    self.speeds.insert(item.id.clone(), speed);
+                }
+            }
 
             match self.status_seen.get(&item.id) {
                 Some(seen) if seen == &item.status => {}
@@ -56,11 +66,14 @@ impl DownloadAnimator {
                 }
             }
         }
-        self.fractions.retain(|id, _| live.contains(&id.as_str()));
-        self.speeds.retain(|id, _| live.contains(&id.as_str()));
-        self.status_seen.retain(|id, _| live.contains(&id.as_str()));
+        let live_set: std::collections::HashSet<&str> = live.iter().copied().collect();
+        self.fractions
+            .retain(|id, _| live_set.contains(id.as_str()));
+        self.speeds.retain(|id, _| live_set.contains(id.as_str()));
+        self.status_seen
+            .retain(|id, _| live_set.contains(id.as_str()));
         self.status_changed_at
-            .retain(|id, _| live.contains(&id.as_str()));
+            .retain(|id, _| live_set.contains(id.as_str()));
         animating
     }
 

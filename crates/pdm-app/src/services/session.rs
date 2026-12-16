@@ -26,6 +26,9 @@ use crate::services::UiEvent;
 /// seconds, plus every state change) are always flushed.
 const PROGRESS_WRITE_INTERVAL: Duration = Duration::from_secs(2);
 
+/// Rate limit for forwarding progress events to the UI.
+const UI_FORWARD_INTERVAL: Duration = Duration::from_millis(250);
+
 #[derive(Debug, Clone)]
 pub struct LiveInfo {
     pub speed: i64,
@@ -48,6 +51,7 @@ pub struct AppSession {
     pub video_tasks: StdMutex<HashMap<String, tokio::task::AbortHandle>>,
     receiver: StdMutex<Option<mpsc::UnboundedReceiver<EngineEvent>>>,
     last_progress_write: StdMutex<HashMap<String, Instant>>,
+    last_ui_forward: StdMutex<HashMap<String, Instant>>,
 }
 
 struct ChannelSink {
@@ -137,6 +141,7 @@ impl AppSession {
             video_tasks: StdMutex::new(HashMap::new()),
             receiver: StdMutex::new(Some(rx)),
             last_progress_write: StdMutex::new(HashMap::new()),
+            last_ui_forward: StdMutex::new(HashMap::new()),
         }))
     }
 
@@ -342,6 +347,10 @@ impl AppSession {
             .lock()
             .expect("progress write mutex poisoned")
             .remove(id);
+        self.last_ui_forward
+            .lock()
+            .expect("ui forward mutex poisoned")
+            .remove(id);
     }
 
     pub async fn emit_queue(&self) {
@@ -373,7 +382,12 @@ impl AppSession {
             warn!(download = %snapshot.id, error = %err, "failed to persist download state");
         }
 
-        let _ = self.ui.send(UiEvent::Engine(event.clone()));
+        let forward = !matches!(event.phase, EnginePhase::Progress)
+            || event.checkpoint
+            || self.should_forward_ui(&snapshot.id);
+        if forward {
+            let _ = self.ui.send(UiEvent::Engine(event.clone()));
+        }
 
         if matches!(event.phase, EnginePhase::Finished) {
             self.finish_download(snapshot).await;
@@ -388,7 +402,25 @@ impl AppSession {
 
     async fn update_live(&self, snapshot: &DownloadSnapshot) {
         let mut live = self.live.write().await;
-        if snapshot.status.is_active() {
+        let active = snapshot.status.is_active();
+        if let Some(entry) = live.get_mut(&snapshot.id) {
+            entry.speed = if active { snapshot.speed as i64 } else { 0 };
+            entry.eta_secs = if active {
+                snapshot.eta_secs.map(|value| value as i64)
+            } else {
+                None
+            };
+            entry.downloaded = snapshot.downloaded_bytes as i64;
+            entry.total = snapshot.total_bytes.map(|value| value as i64);
+            if entry.status != snapshot.status.as_str() {
+                entry.status = snapshot.status.as_str().to_string();
+            }
+            entry.active_connections = if active {
+                snapshot.active_connections as i64
+            } else {
+                0
+            };
+        } else if active {
             live.insert(
                 snapshot.id.clone(),
                 LiveInfo {
@@ -400,12 +432,6 @@ impl AppSession {
                     active_connections: snapshot.active_connections as i64,
                 },
             );
-        } else if let Some(entry) = live.get_mut(&snapshot.id) {
-            entry.speed = 0;
-            entry.eta_secs = None;
-            entry.active_connections = 0;
-            entry.downloaded = snapshot.downloaded_bytes as i64;
-            entry.status = snapshot.status.as_str().to_string();
         }
     }
 
@@ -417,6 +443,21 @@ impl AppSession {
         let now = Instant::now();
         match guard.get(id) {
             Some(last) if now.duration_since(*last) < PROGRESS_WRITE_INTERVAL => false,
+            _ => {
+                guard.insert(id.to_string(), now);
+                true
+            }
+        }
+    }
+
+    fn should_forward_ui(&self, id: &str) -> bool {
+        let mut guard = self
+            .last_ui_forward
+            .lock()
+            .expect("ui forward mutex poisoned");
+        let now = Instant::now();
+        match guard.get(id) {
+            Some(last) if now.duration_since(*last) < UI_FORWARD_INTERVAL => false,
             _ => {
                 guard.insert(id.to_string(), now);
                 true
@@ -494,6 +535,10 @@ impl AppSession {
                 self.last_progress_write
                     .lock()
                     .expect("progress write mutex poisoned")
+                    .remove(&snapshot.id);
+                self.last_ui_forward
+                    .lock()
+                    .expect("ui forward mutex poisoned")
                     .remove(&snapshot.id);
                 // The finished runtime no longer owns anything.
                 self.engine.release(&snapshot.id);

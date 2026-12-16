@@ -779,7 +779,7 @@ impl Engine {
             .read()
             .expect("engine registry poisoned")
             .get(id)
-            .map(|runtime| Self::snapshot_of(runtime))
+            .map(|runtime| Self::snapshot_of(runtime, true))
     }
 
     pub fn snapshots(&self) -> Vec<DownloadSnapshot> {
@@ -787,7 +787,7 @@ impl Engine {
             .read()
             .expect("engine registry poisoned")
             .values()
-            .map(|runtime| Self::snapshot_of(runtime))
+            .map(|runtime| Self::snapshot_of(runtime, true))
             .collect()
     }
 
@@ -849,7 +849,7 @@ impl Engine {
         }
     }
 
-    fn snapshot_of(runtime: &Runtime) -> DownloadSnapshot {
+    fn snapshot_of(runtime: &Runtime, include_segments: bool) -> DownloadSnapshot {
         let downloaded = runtime.table.downloaded();
         let status = runtime.status();
         let speed = runtime.speed.load(Ordering::Relaxed);
@@ -878,15 +878,21 @@ impl Engine {
                 0
             },
             supports_ranges: runtime.supports_ranges,
-            segments: runtime.table.states(),
+            segments: if include_segments {
+                runtime.table.states()
+            } else {
+                Vec::new()
+            },
             error: runtime.error.lock().expect("error mutex poisoned").clone(),
         }
     }
 
     fn emit(&self, runtime: &Runtime, phase: EnginePhase, checkpoint: bool) {
+        // Progress-only snapshots skip segment clones; checkpoints carry them.
+        let include = checkpoint || !matches!(phase, EnginePhase::Progress);
         self.sink.emit(EngineEvent {
             phase,
-            snapshot: Self::snapshot_of(runtime),
+            snapshot: Self::snapshot_of(runtime, include),
             checkpoint,
         });
     }
