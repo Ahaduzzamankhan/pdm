@@ -1,10 +1,5 @@
-; PDM — Public Download Manager
-; Inno Setup script (restored for the 0.2.1 release; the custom GPUI
-; installer remains in-tree but is not shipped for now).
-;
-; Build (from repo root):
-;   ISCC.exe /DAppVersion=0.2.1 /DStageDir=<abs stage dir> installer\inno\pdm.iss
-; The stage dir must contain: pdm.exe, pdm-native-host.exe, pdm-cli.exe, README.md, LICENSE.
+; PDM Inno Setup (per-user). Stage dir: pdm.exe, pdm-native-host.exe,
+; pdm-cli.exe, README.md, LICENSE. Build via ISCC /DAppVersion /DStageDir.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"
@@ -36,12 +31,16 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\pdm.exe
+CloseApplications=yes
+CloseApplicationsFilter=pdm.exe,pdm-native-host.exe
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "addtopath"; Description: "Add pdm-cli to PATH (per-user)"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "{#StageDir}\pdm.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -56,3 +55,76 @@ Name: "{autodesktop}\PDM"; Filename: "{app}\pdm.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\pdm.exe"; Description: "{cm:LaunchProgram,PDM}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+
+function SendTimeout(hWnd: HWND; Msg: UINT; wParam: WPARAM; lParam: string; fuFlags: UINT; uTimeout: UINT; var Result: DWORD_PTR): DWORD_PTR;
+  external 'SendMessageTimeoutW@user32.dll stdcall';
+
+procedure BroadcastPathChange;
+var
+  Res: DWORD_PTR;
+begin
+  SendTimeout(HWND_BROADCAST, $001A, 0, 'Environment', 2, 5000, Res);
+end;
+
+function ModifyUserPath(AddEntry: Boolean): Boolean;
+var
+  Current: string;
+  Parts: TArrayOfString;
+  I: Integer;
+  Rebuilt: string;
+  Found: Boolean;
+  AppDir: string;
+begin
+  Result := False;
+  AppDir := ExpandConstant('{app}');
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', Current) then
+    Current := '';
+  Parts := SplitString(Current, ';');
+  Rebuilt := '';
+  Found := False;
+  for I := 0 to GetArrayLength(Parts) - 1 do
+  begin
+    if CompareText(Trim(Parts[I]), AppDir) = 0 then
+      Found := True
+    else if Trim(Parts[I]) <> '' then
+    begin
+      if Rebuilt <> '' then
+        Rebuilt := Rebuilt + ';';
+      Rebuilt := Rebuilt + Trim(Parts[I]);
+    end;
+  end;
+  if AddEntry and not Found then
+  begin
+    if Rebuilt <> '' then
+      Rebuilt := Rebuilt + ';';
+    Rebuilt := Rebuilt + AppDir;
+  end;
+  if RegWriteStringValue(HKCU, 'Environment', 'Path', Rebuilt) then
+  begin
+    Result := True;
+    BroadcastPathChange;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM pdm.exe /IM pdm-native-host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(300);
+  Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+    ModifyUserPath(True);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    ModifyUserPath(False);
+end;

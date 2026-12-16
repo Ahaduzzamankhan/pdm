@@ -155,6 +155,20 @@ jobs:
            A fast native desktop download manager with multi-connection
            downloads, resume, queues and automatic updates.
           EOF
+          cat > "$root/DEBIAN/preinst" <<'EOF'
+          #!/bin/sh
+          # Force-close running PDM before upgrade replaces binaries.
+          for name in pdm pdm-native-host; do
+            for pid in $(pgrep -x "$name" 2>/dev/null || true); do
+              kill -TERM "$pid" 2>/dev/null || true
+            done
+          done
+          sleep 1
+          pkill -9 -x pdm 2>/dev/null || true
+          pkill -9 -x pdm-native-host 2>/dev/null || true
+          exit 0
+          EOF
+          chmod 755 "$root/DEBIAN/preinst"
           dpkg-deb --root-owner-group --build "$root" "dist-assets/pdm-$version-linux-x86_64.deb"
       - name: Package portable tar.zst, RPM and manifest
         if: runner.os == 'Linux'
@@ -552,12 +566,34 @@ jobs:
             sips -z $((size * 2)) $((size * 2)) crates/pdm-app/assets/icons/icon.png --out "icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
           done
           iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
-          mkdir -p dmg-stage pkgroot
+          mkdir -p dmg-stage pkgroot pkgscripts
           cp -R "$app" dmg-stage/PDM.app
           cp -R "$app" pkgroot/PDM.app
+          cat > pkgscripts/preinstall <<'EOF'
+          #!/bin/sh
+          # Force-close running PDM before replacing the app bundle.
+          for name in pdm pdm-native-host; do
+            pkill -TERM -x "$name" 2>/dev/null || true
+          done
+          sleep 1
+          for name in pdm pdm-native-host; do
+            pkill -9 -x "$name" 2>/dev/null || true
+          done
+          exit 0
+          EOF
+          cat > pkgscripts/postinstall <<'EOF'
+          #!/bin/sh
+          # Put bundled pdm-cli on PATH via /usr/local/bin symlink.
+          CLI="/Applications/PDM.app/Contents/MacOS/pdm-cli"
+          if [ -x "$CLI" ]; then
+            ln -sf "$CLI" /usr/local/bin/pdm-cli || true
+          fi
+          exit 0
+          EOF
+          chmod +x pkgscripts/preinstall pkgscripts/postinstall
           ln -s /Applications dmg-stage/Applications
           hdiutil create -volname "PDM" -srcfolder dmg-stage -ov -format UDZO "pdm-$version-macos-universal.dmg"
-          pkgbuild --root pkgroot --identifier app.pdm.desktop --version "$version" --install-location /Applications "pdm-$version-macos-universal.pkg"
+          pkgbuild --root pkgroot --scripts pkgscripts --identifier app.pdm.desktop --version "$version" --install-location /Applications "pdm-$version-macos-universal.pkg"
       - name: Upload universal artifacts to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

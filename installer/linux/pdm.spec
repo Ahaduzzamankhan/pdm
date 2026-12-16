@@ -1,6 +1,5 @@
-# PDM RPM spec. Build from the repository root (see release.yml):
-#   rpmbuild --define "_topdir $PWD/rpmbuild" --define "_version <version>" -bb installer/linux/pdm.spec
-# SOURCES must contain: pdm, pdm-native-host, pdm-cli, pdm.desktop, icon.png
+# PDM RPM. Build: rpmbuild -bb installer/linux/pdm.spec (see release.yml).
+# SOURCES: pdm, pdm-native-host, pdm-cli, pdm.desktop, icon.png
 
 Name:           pdm
 Version:        %{_version}
@@ -20,6 +19,15 @@ install -D -m 0755 %{_sourcedir}/pdm-native-host %{buildroot}%{_bindir}/pdm-nati
 install -D -m 0755 %{_sourcedir}/pdm-cli %{buildroot}%{_bindir}/pdm-cli
 install -D -m 0644 %{_sourcedir}/pdm.desktop %{buildroot}%{_datadir}/applications/pdm.desktop
 install -D -m 0644 %{_sourcedir}/icon.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/pdm.png
+
+%pre
+# Force-close running PDM before upgrade replaces binaries.
+for name in pdm pdm-native-host; do
+  for pid in $(pgrep -x "$name" 2>/dev/null || true); do kill -TERM "$pid" 2>/dev/null || true; done
+done
+sleep 1
+pkill -9 -x pdm 2>/dev/null || true
+pkill -9 -x pdm-native-host 2>/dev/null || true
 
 %files
 %{_bindir}/pdm

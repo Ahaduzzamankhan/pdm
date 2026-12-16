@@ -1,20 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  PDM MSI (WiX v3). Built by release.yml on both Windows legs; manual build
-  from the repo root (stage dir must hold pdm.exe, pdm-native-host.exe and
-  pdm-cli.exe):
-    candle.exe -arch x64   -dVersion=<version> -dSourceDir=<stage dir> installer\windows\pdm.wxs
-    candle.exe -arch arm64 -dVersion=<version> -dSourceDir=<stage dir> installer\windows\pdm.wxs
-    light.exe -out pdm-<version>-windows-<arch>.msi pdm.wixobj
-  Some WiX 3.14 builds reject -arch arm64; CI then falls back to -arch x64
-  for the ARM64 package (same ARM64 payload binaries, x64-declared package).
-  Per-user install (no admin), MajorUpgrade, Start Menu shortcut.
-  The Product/@UpgradeCode is stable across versions so MSI installs
-  upgrade in place. It is not the Inno Setup AppId: the two installers are
-  separate product registrations installing to the same per-user folder.
-  Component GUIDs are fixed: MainFiles carries several versioned files,
-  so an auto-generated Guid="*" is rejected (LGHT0368).
--->
+<!-- WiX v3 MSI: per-user, MajorUpgrade, stable UpgradeCode/GUIDs.
+     Stage: pdm.exe, pdm-native-host.exe, pdm-cli.exe. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="PDM" Language="1033" Version="$(var.Version)"
            Manufacturer="PDM"
@@ -24,6 +10,14 @@
     <MajorUpgrade Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of PDM is already installed." />
     <MediaTemplate EmbedCab="yes" />
+
+    <!-- Force-close running PDM before files are replaced. -->
+    <CustomAction Id="ForceClosePdm" Directory="SystemFolder"
+                  ExeCommand="taskkill.exe /F /IM pdm.exe /IM pdm-native-host.exe"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <CustomAction Id="ForceClosePdm" Before="RemoveExistingProducts" />
+    </InstallExecuteSequence>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
@@ -36,11 +30,16 @@
               <!-- Per-user components must key off HKCU, not a file (ICE38). -->
               <RegistryValue Root="HKCU" Key="Software\PDM" Name="InstallPath"
                              Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
-              <!-- Profile folders need RemoveFolder entries (ICE64): they
-                   compile to RemoveFile rows with empty FileName, which is
-                   what ICE64 checks; RemoveFile Name="*" does not satisfy it. -->
+              <!-- Profile folders need RemoveFolder entries for ICE64. -->
               <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
               <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+            </Component>
+            <!-- Append CLI dir to per-user PATH; removed on uninstall. -->
+            <Component Id="CliPath" Guid="*">
+              <Environment Id="PdmCliPath" Name="PATH" Value="[INSTALLFOLDER]"
+                           Permanent="no" System="no" Part="last" Action="set" />
+              <RegistryValue Root="HKCU" Key="Software\PDM" Name="CliPathAdded"
+                             Type="string" Value="installed" KeyPath="yes" />
             </Component>
           </Directory>
         </Directory>
@@ -63,6 +62,7 @@
     <Feature Id="MainFeature" Title="PDM" Level="1">
       <ComponentRef Id="MainFiles" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="CliPath" />
     </Feature>
   </Product>
 </Wix>
