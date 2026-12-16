@@ -255,6 +255,13 @@ fn ffmpeg_archive_urls() -> &'static [&'static str] {
         ]
     } else if cfg!(target_os = "macos") {
         &["https://evermeet.cx/ffmpeg/getrelease/zip"]
+    } else if cfg!(target_os = "linux") {
+        match std::env::consts::ARCH {
+            "aarch64" => {
+                &["https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz"]
+            }
+            _ => &["https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"],
+        }
     } else {
         &[]
     }
