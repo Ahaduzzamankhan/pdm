@@ -333,7 +333,7 @@ impl PdmApp {
     pub(crate) fn render_list_header(
         &self,
         palette: &Palette,
-        visible_count: usize,
+        visible: &[usize],
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let title = self
@@ -346,13 +346,10 @@ impl PdmApp {
             })
             .unwrap_or_else(|| self.filter.label().to_string());
         let pill_title = title.clone();
-        let visible_ids: Vec<String> = self
-            .visible_indices()
-            .iter()
-            .map(|i| self.downloads[*i].id.clone())
-            .collect();
-        let all_visible_selected =
-            !visible_ids.is_empty() && visible_ids.iter().all(|id| self.selection.contains(id));
+        let all_visible_selected = !visible.is_empty()
+            && visible
+                .iter()
+                .all(|&i| self.selection.contains(&self.downloads[i].id));
         // Sort controls live on the title row, right-aligned.
         let keys = [
             SortKey::Name,
@@ -462,7 +459,7 @@ impl PdmApp {
                             )
                             .child(div().text_xs().text_color(palette.faint).child(format!(
                                 "{} of {} download{}",
-                                visible_count,
+                                visible.len(),
                                 self.downloads.len(),
                                 if self.downloads.len() == 1 { "" } else { "s" }
                             ))),

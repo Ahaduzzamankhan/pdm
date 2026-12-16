@@ -1236,18 +1236,26 @@ impl PdmApp {
     fn apply_engine_event(&mut self, event: &EngineEvent) {
         let snapshot = &event.snapshot;
         if let Some(item) = self.downloads.iter_mut().find(|d| d.id == snapshot.id) {
-            item.status = snapshot.status.as_str().to_string();
+            let new_status = snapshot.status.as_str();
+            if item.status != new_status {
+                item.status = new_status.to_string();
+            }
             item.total_bytes = snapshot.total_bytes.map(|v| v as i64);
             item.downloaded_bytes = snapshot.downloaded_bytes as i64;
             item.speed = snapshot.speed as i64;
             item.eta_secs = snapshot.eta_secs.map(|v| v as i64);
-            item.error = snapshot.error.clone();
+            if item.error != snapshot.error {
+                item.error = snapshot.error.clone();
+            }
             item.supports_ranges = snapshot.supports_ranges;
             item.connections = snapshot.connections as i64;
             item.active_connections = snapshot.active_connections as i64;
             // Segment details render only in details panel; skip per-event
             // Vec allocation while closed.
-            if self.show_details && self.focused_id.as_deref() == Some(snapshot.id.as_str()) {
+            if self.show_details
+                && self.focused_id.as_deref() == Some(snapshot.id.as_str())
+                && !snapshot.segments.is_empty()
+            {
                 item.segments = snapshot
                     .segments
                     .iter()
@@ -2391,7 +2399,7 @@ impl Render for PdmApp {
                         .min_w(px(if self.show_details { 440.0 } else { 820.0 }))
                         .h_full()
                         .min_h_0()
-                        .child(self.render_list_header(&palette, visible.len(), cx))
+                        .child(self.render_list_header(&palette, &visible, cx))
                         .child(self.render_list(&palette, &visible, window, cx)),
                 )
                 .into_any_element()
