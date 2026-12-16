@@ -151,36 +151,18 @@ impl PdmApp {
         self.ensure_scroll_loop(cx);
     }
 
-    /// Start shared scroll loop if not running; ~60fps ticks, stops
-    /// when all settle.
+    /// Start vsync scroll loop if idle; render steps it per frame.
     fn ensure_scroll_loop(&mut self, cx: &mut Context<Self>) {
         if self.anims.scroll_loop_running {
             return;
         }
         self.anims.scroll_loop_running = true;
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(16))
-                    .await;
-                let mut still_animating = false;
-                let _ = this.update(cx, |this, cx| {
-                    still_animating = this.tick_scrolls(cx);
-                });
-                if !still_animating {
-                    break;
-                }
-            }
-            let _ = this.update(cx, |this, _cx| {
-                this.anims.scroll_loop_running = false;
-            });
-        })
-        .detach();
+        cx.notify();
     }
 
     /// One frame of scroll easing for every controller. Returns `true`
     /// while any controller is still moving.
-    fn tick_scrolls(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn tick_scrolls(&mut self, cx: &mut Context<Self>) -> bool {
         let reduced = self.settings.reduce_motion;
         let kinds = [
             ScrollKind::MainList,

@@ -53,6 +53,8 @@ impl PdmApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let collapsed = self.sidebar_collapsed;
+        let width_start = if collapsed { 216.0 } else { 56.0 };
+        let width_target = if collapsed { 56.0 } else { 216.0 };
         let mut col = div()
             .id("sidebar")
             .flex()
@@ -313,6 +315,17 @@ impl PdmApp {
                     .on_click(cx.listener(|this: &mut Self, _, window, cx| {
                         this.open_settings(window, cx);
                     })),
+            )
+            .with_animation(
+                SharedString::from(format!("sidebar-width-{collapsed}")),
+                Animation::new(pdm_ui::motion::duration(
+                    pdm_ui::motion::BASE_MS,
+                    self.reduce_motion,
+                ))
+                .with_easing(pdm_ui::motion::ease_in_out),
+                move |this, delta| {
+                    this.w(px(pdm_ui::motion::lerp(width_start, width_target, delta)))
+                },
             )
             .into_any_element()
     }

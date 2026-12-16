@@ -2238,6 +2238,14 @@ impl Render for PdmApp {
         // Read motion preference once per frame so saved setting applies
         // next repaint, without extra plumbing.
         self.reduce_motion = self.settings.reduce_motion;
+        // Scroll easing steps on vsync frames, stopping when settled.
+        if self.anims.scroll_loop_running {
+            if self.tick_scrolls(cx) {
+                window.request_animation_frame();
+            } else {
+                self.anims.scroll_loop_running = false;
+            }
+        }
         let palette = Palette::from_theme(cx);
         let visible = if self.filter == Filter::Dashboard {
             Vec::new()
@@ -2395,6 +2403,15 @@ impl Render for PdmApp {
         .when(self.context_menu.is_some(), |this| {
             this.child(self.render_context_menu(&palette, window, cx))
         })
+        .with_animation(
+            SharedString::from(format!(
+                "theme-fade-{}",
+                self.applied_theme.as_deref().unwrap_or("system")
+            )),
+            Animation::new(motion::duration(motion::SLOW_MS, self.reduce_motion))
+                .with_easing(motion::ease_out_cubic),
+            |this, delta| this.opacity(0.6 + 0.4 * delta),
+        )
     }
 }
 
