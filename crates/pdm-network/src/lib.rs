@@ -159,20 +159,17 @@ pub fn redirect_policy(max_redirects: usize) -> Policy {
 
 /// True for loopback/private/link-local/metadata hosts (automatic fetches).
 pub fn is_blocked_automatic_host(url: &Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return true;
-    };
-    let lower = host.to_ascii_lowercase();
-    if lower == "localhost"
-        || lower == "metadata"
-        || lower == "metadata.google.internal"
-        || lower.ends_with(".local")
-    {
-        return true;
-    }
-    match lower.parse::<std::net::IpAddr>() {
-        Ok(ip) => is_blocked_ip(ip),
-        Err(_) => false,
+    match url.host() {
+        Some(url::Host::Ipv4(v4)) => is_blocked_ip(std::net::IpAddr::V4(v4)),
+        Some(url::Host::Ipv6(v6)) => is_blocked_ip(std::net::IpAddr::V6(v6)),
+        Some(url::Host::Domain(domain)) => {
+            let lower = domain.to_ascii_lowercase();
+            lower == "localhost"
+                || lower == "metadata"
+                || lower == "metadata.google.internal"
+                || lower.ends_with(".local")
+        }
+        None => true,
     }
 }
 
