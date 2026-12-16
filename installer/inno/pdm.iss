@@ -58,7 +58,7 @@ Filename: "{app}\pdm.exe"; Description: "{cm:LaunchProgram,PDM}"; Flags: nowait 
 
 [Code]
 
-function SendTimeout(hWnd: HWND; Msg: UINT; wParam: WPARAM; lParam: string; fuFlags: UINT; uTimeout: UINT; var Result: DWORD_PTR): DWORD_PTR;
+function SendTimeout(hWnd: HWND; Msg: UINT; wParam: UINT_PTR; lParam: string; fuFlags: UINT; uTimeout: UINT; var Result: DWORD_PTR): DWORD_PTR;
   external 'SendMessageTimeoutW@user32.dll stdcall';
 
 procedure BroadcastPathChange;

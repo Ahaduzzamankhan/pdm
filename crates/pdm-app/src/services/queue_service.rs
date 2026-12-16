@@ -413,10 +413,12 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
     // Video rows resume through yt-dlp, not the generic engine path.
     if let Some(format) = video_format_of(&row) {
         let dest = PathBuf::from(&row.destination);
-        if let Ok(meta) = tokio::fs::metadata(&dest).await {
-            if meta.is_file() && meta.len() > 0 && media_magic_ok(&dest) {
-                return adopt_completed(session, &row, meta.len()).await;
-            }
+        if let Ok(meta) = tokio::fs::metadata(&dest).await
+            && meta.is_file()
+            && meta.len() > 0
+            && media_magic_ok(&dest)
+        {
+            return adopt_completed(session, &row, meta.len()).await;
         }
         let Some(arc) = session.arc_self() else {
             return Err(AppError::Invalid("session unavailable".to_string()));
@@ -439,10 +441,11 @@ async fn launch(session: &AppSession, id: &str) -> Result<(), AppError> {
     // Rename-at-completion invariant: full-size destination was finished.
     if let Some(total) = row.total_bytes.filter(|value| *value > 0) {
         let dest = PathBuf::from(&row.destination);
-        if let Ok(meta) = tokio::fs::metadata(&dest).await {
-            if meta.is_file() && meta.len() == total as u64 {
-                return adopt_completed(session, &row, meta.len()).await;
-            }
+        if let Ok(meta) = tokio::fs::metadata(&dest).await
+            && meta.is_file()
+            && meta.len() == total as u64
+        {
+            return adopt_completed(session, &row, meta.len()).await;
         }
     }
 
