@@ -923,6 +923,7 @@ impl PdmApp {
                     .icon(AssetIcon::FolderOpen)
                     .tooltip("Show in folder")
                     .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        cx.stop_propagation();
                         this.send(Command::Reveal(reveal_id.clone()));
                     })),
             )
@@ -932,7 +933,8 @@ impl PdmApp {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{active_indices, activity_entries, recent_indices};
+    use crate::models::DownloadDto;
 
     fn dto(
         id: &str,
