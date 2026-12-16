@@ -17,6 +17,7 @@ const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 pub async fn download<F>(
     url: &str,
     dest: &Path,
+    max_bytes: u64,
     cancel: &AtomicBool,
     mut on_progress: F,
 ) -> Result<PathBuf>
@@ -37,6 +38,7 @@ where
 
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
+        .redirect(pdm_network::redirect_policy(10))
         .user_agent("PDM-Updater")
         .build()
         .map_err(|err| UpdateError::Network(err.to_string()))?;
@@ -50,6 +52,11 @@ where
         return Err(UpdateError::Http(response.status().as_u16()));
     }
     let total = response.content_length().unwrap_or(0);
+    if max_bytes > 0 && total > max_bytes {
+        return Err(UpdateError::InvalidManifest(
+            "update asset exceeds manifest size".to_string(),
+        ));
+    }
 
     let part_path = {
         let mut name = dest
@@ -60,7 +67,15 @@ where
         dest.with_file_name(name)
     };
 
-    let result = download_to_part(response, &part_path, total, cancel, &mut on_progress).await;
+    let result = download_to_part(
+        response,
+        &part_path,
+        total,
+        max_bytes,
+        cancel,
+        &mut on_progress,
+    )
+    .await;
     match result {
         Ok(()) => {
             if dest.exists() {
@@ -80,6 +95,7 @@ async fn download_to_part<F>(
     response: reqwest::Response,
     part_path: &Path,
     total: u64,
+    max_bytes: u64,
     cancel: &AtomicBool,
     on_progress: &mut F,
 ) -> Result<()>
@@ -103,6 +119,11 @@ where
             }
         };
         let chunk = chunk.map_err(|err| UpdateError::Network(err.to_string()))?;
+        if max_bytes > 0 && downloaded + chunk.len() as u64 > max_bytes {
+            return Err(UpdateError::Network(
+                "download exceeded expected asset size".to_string(),
+            ));
+        }
         file.write_all(&chunk).await?;
         downloaded += chunk.len() as u64;
         on_progress(downloaded, total);
@@ -120,7 +141,14 @@ mod tests {
     async fn cancelled_download_fails_before_any_request() {
         let cancel = AtomicBool::new(true);
         let dest = std::env::temp_dir().join("pdm-update-test-cancelled.bin");
-        let result = download("https://example.invalid/asset", &dest, &cancel, |_, _| {}).await;
+        let result = download(
+            "https://example.invalid/asset",
+            &dest,
+            1024,
+            &cancel,
+            |_, _| {},
+        )
+        .await;
         assert!(matches!(result, Err(UpdateError::Cancelled)));
     }
 
@@ -128,7 +156,14 @@ mod tests {
     async fn non_https_urls_are_rejected() {
         let cancel = AtomicBool::new(false);
         let dest = std::env::temp_dir().join("pdm-update-test-http.bin");
-        let result = download("http://example.invalid/asset", &dest, &cancel, |_, _| {}).await;
+        let result = download(
+            "http://example.invalid/asset",
+            &dest,
+            1024,
+            &cancel,
+            |_, _| {},
+        )
+        .await;
         assert!(matches!(result, Err(UpdateError::InvalidManifest(_))));
     }
 }

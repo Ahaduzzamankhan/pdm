@@ -122,6 +122,41 @@ pub fn same_origin(a: &Url, b: &Url) -> bool {
         && a.port_or_known_default() == b.port_or_known_default()
 }
 
+/// What to do with one redirect hop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectDecision {
+    Follow,
+    Stop,
+    Error(&'static str),
+}
+
+/// Decide redirect: bounded, no HTTPS downgrade, HTTP(S) only.
+pub fn redirect_decision(previous: &[Url], next: &Url, max_redirects: usize) -> RedirectDecision {
+    if previous.len() >= max_redirects {
+        return RedirectDecision::Error("too many redirects");
+    }
+    if let Some(prev) = previous.last() {
+        if prev.scheme() == "https" && next.scheme() != "https" {
+            return RedirectDecision::Error("refusing to downgrade HTTPS to HTTP");
+        }
+    }
+    match next.scheme() {
+        "http" | "https" => RedirectDecision::Follow,
+        _ => RedirectDecision::Stop,
+    }
+}
+
+/// Strict redirect policy for trusted download clients.
+pub fn redirect_policy(max_redirects: usize) -> Policy {
+    Policy::custom(move |attempt| {
+        match redirect_decision(attempt.previous(), attempt.url(), max_redirects) {
+            RedirectDecision::Follow => attempt.follow(),
+            RedirectDecision::Stop => attempt.stop(),
+            RedirectDecision::Error(message) => attempt.error(message),
+        }
+    })
+}
+
 /// Build shared HTTP client; TLS stays on; cross-scheme or over-limit
 /// redirects refused.
 pub fn build_http_client(config: &NetworkConfig) -> Result<reqwest::Client, NetworkError> {
@@ -136,20 +171,7 @@ pub fn build_http_client(config: &NetworkConfig) -> Result<reqwest::Client, Netw
         .tcp_nodelay(true)
         .http2_keep_alive_interval(Duration::from_secs(30))
         .http2_keep_alive_while_idle(true)
-        .redirect(Policy::custom(move |attempt| {
-            if attempt.previous().len() >= redirects {
-                return attempt.error("too many redirects");
-            }
-            if let Some(previous) = attempt.previous().last() {
-                if previous.scheme() == "https" && attempt.url().scheme() != "https" {
-                    return attempt.error("refusing to downgrade HTTPS to HTTP");
-                }
-            }
-            match attempt.url().scheme() {
-                "http" | "https" => attempt.follow(),
-                _ => attempt.stop(),
-            }
-        }));
+        .redirect(redirect_policy(redirects));
     if config.force_http1 {
         builder = builder.http1_only();
     }
@@ -203,5 +225,50 @@ mod tests {
         let c = Url::parse("http://example.com/b").unwrap();
         assert!(same_origin(&a, &b));
         assert!(!same_origin(&a, &c));
+    }
+
+    fn url(text: &str) -> Url {
+        Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn redirect_blocks_https_downgrade() {
+        let prev = [url("https://example.com/a")];
+        assert_eq!(
+            redirect_decision(&prev, &url("http://example.com/b"), 10),
+            RedirectDecision::Error("refusing to downgrade HTTPS to HTTP")
+        );
+        assert_eq!(
+            redirect_decision(&prev, &url("https://example.com/b"), 10),
+            RedirectDecision::Follow
+        );
+    }
+
+    #[test]
+    fn redirect_allows_http_hops_and_stops_other_schemes() {
+        let prev = [url("http://example.com/a")];
+        assert_eq!(
+            redirect_decision(&prev, &url("https://example.com/b"), 10),
+            RedirectDecision::Follow
+        );
+        assert_eq!(
+            redirect_decision(&prev, &url("ftp://example.com/b"), 10),
+            RedirectDecision::Stop
+        );
+        assert_eq!(
+            redirect_decision(&prev, &url("file:///etc/passwd"), 10),
+            RedirectDecision::Stop
+        );
+    }
+
+    #[test]
+    fn redirect_limit_errors() {
+        let prev: Vec<Url> = (0..10)
+            .map(|i| url(&format!("https://example.com/{i}")))
+            .collect();
+        assert_eq!(
+            redirect_decision(&prev, &url("https://example.com/next"), 10),
+            RedirectDecision::Error("too many redirects")
+        );
     }
 }

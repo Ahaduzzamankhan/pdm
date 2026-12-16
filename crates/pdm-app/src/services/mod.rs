@@ -1034,6 +1034,7 @@ async fn handle(
                             let result = downloader::download(
                                 &update.info.asset.download_url,
                                 &dest,
+                                update.info.asset.size,
                                 &cancel,
                                 move |downloaded, total| {
                                     let mut guard =
