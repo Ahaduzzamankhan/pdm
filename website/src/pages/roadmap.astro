@@ -111,21 +111,6 @@ const STAGES = [
     note: "Shipped as early 0.0.x APKs (android-v0.0.1 / 0.0.2). A hardened, store-ready build is still ahead — until then these stay honestly debug-signed.",
   },
   {
-    id: "signing",
-    version: "0.4.0",
-    short: "Signing",
-    title: "Signing & notarization",
-    status: "loading",
-    summary:
-      "0.4 is about trust: macOS code signing and notarization so Gatekeeper stays quiet, and signed update verification once release keys are configured. Windows Authenticode was evaluated and dropped for now — builds remain honestly unsigned with checksum verification.",
-    points: [
-      "macOS code signing + notarization so Gatekeeper stays quiet",
-      "Signed update checks once release keys are configured",
-      "Revisit Windows Authenticode only with a real CA certificate",
-    ],
-    note: "Depends on real certificates — until then every build stays honestly unsigned.",
-  },
-  {
     id: "polish",
     version: "0.5.0",
     short: "Polish",
@@ -215,11 +200,28 @@ const STAGES = [
     ],
     note: "1.0 ships when the loading stops — not before.",
   },
+  {
+    id: "signing",
+    version: "Post-1.0",
+    short: "Signing",
+    title: "Signing & notarization (optional)",
+    status: "loading",
+    optional: true,
+    summary:
+      "Optional and post-1.0: macOS code signing and notarization so Gatekeeper stays quiet, and signed update verification once release keys are configured. Windows Authenticode was evaluated and dropped for now — builds remain honestly unsigned with checksum verification.",
+    points: [
+      "macOS code signing + notarization so Gatekeeper stays quiet",
+      "Signed update checks once release keys are configured",
+      "Revisit Windows Authenticode only with a real CA certificate",
+    ],
+    note: "Depends on real certificates — until then every build stays honestly unsigned. Deferred until after 1.0; not counted in roadmap progress.",
+  },
 ];
 
-const doneStages = STAGES.filter((s) => s.status === "done");
-const loadingStages = STAGES.filter((s) => s.status === "loading");
-const donePercent = Math.round((doneStages.length / STAGES.length) * 100);
+const countedStages = STAGES.filter((s) => !s.optional);
+const doneStages = countedStages.filter((s) => s.status === "done");
+const loadingStages = countedStages.filter((s) => s.status === "loading");
+const donePercent = Math.round((doneStages.length / countedStages.length) * 100);
 const railFillPercent =
   doneStages.length > 1
     ? ((doneStages.length - 1) / (STAGES.length - 1)) * 100
