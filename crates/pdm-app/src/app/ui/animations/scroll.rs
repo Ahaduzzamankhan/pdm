@@ -13,6 +13,7 @@ pub enum ScrollKind {
     BatchDialog,
     HistoryDialog,
     Details,
+    Dashboard,
 }
 
 /// Scroll easing time constant; ~90ms feels native for wheel glides

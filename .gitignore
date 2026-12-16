@@ -24,6 +24,7 @@
 !docs/
 !vendor/
 !apps/
+!assets/
 
 # Nested build artifacts (override the allowlist above)
 target/

@@ -37,6 +37,7 @@ impl AppAnimations {
             ScrollKind::BatchDialog,
             ScrollKind::HistoryDialog,
             ScrollKind::Details,
+            ScrollKind::Dashboard,
         ] {
             scrolls.insert(kind, SmoothScroll::new());
         }
@@ -68,6 +69,7 @@ impl PdmApp {
             ScrollKind::BatchDialog => &self.batch_scroll,
             ScrollKind::HistoryDialog => &self.history_scroll,
             ScrollKind::Details => &self.details_scroll,
+            ScrollKind::Dashboard => &self.dashboard_scroll,
         }
     }
 
@@ -188,6 +190,7 @@ impl PdmApp {
             ScrollKind::BatchDialog,
             ScrollKind::HistoryDialog,
             ScrollKind::Details,
+            ScrollKind::Dashboard,
         ];
         let mut any = false;
         for kind in kinds {

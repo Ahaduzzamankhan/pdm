@@ -115,6 +115,19 @@ impl PdmApp {
             )
             .child(self.nav_item(
                 palette,
+                "dashboard",
+                AssetIcon::Gauge,
+                "Dashboard",
+                None,
+                self.filter == Filter::Dashboard && self.category_filter.is_none(),
+                Some(Filter::Dashboard),
+                Some(None),
+                Some(palette.primary),
+                collapsed,
+                cx,
+            ))
+            .child(self.nav_item(
+                palette,
                 "all",
                 AssetIcon::Inbox,
                 "All Downloads",

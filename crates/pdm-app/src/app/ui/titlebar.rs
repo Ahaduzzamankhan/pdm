@@ -710,6 +710,9 @@ impl PdmApp {
                 this.selection.clear();
             }
             if let Some(category) = category_id {
+                if this.filter == Filter::Dashboard {
+                    this.filter = Filter::All;
+                }
                 this.category_filter = category;
                 this.selection.clear();
             }
