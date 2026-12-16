@@ -16,7 +16,7 @@
                   ExeCommand="taskkill.exe /F /IM pdm.exe /IM pdm-native-host.exe"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
-      <CustomAction Id="ForceClosePdm" Before="RemoveExistingProducts" />
+      <Custom Action="ForceClosePdm" Before="RemoveExistingProducts" />
     </InstallExecuteSequence>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
