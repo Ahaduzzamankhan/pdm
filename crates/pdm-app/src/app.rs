@@ -2064,8 +2064,6 @@ impl PdmApp {
         cx.notify();
     }
 
-    /// True when a text input owns keyboard focus (arrow/space/delete must
-    /// edit text, not drive the table).
     /// True while any modal dialog covers the main window.
     fn modal_dialog_open(&self) -> bool {
         self.show_add
@@ -2075,6 +2073,8 @@ impl PdmApp {
             || self.show_confirm_delete
     }
 
+    /// True when a text input owns keyboard focus (arrow/space/delete must
+    /// edit text, not drive the table).
     fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
         let inputs: [&Entity<InputState>; 16] = [
             &self.search_input,
