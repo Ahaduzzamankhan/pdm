@@ -17,6 +17,7 @@ use super::widgets::{
 };
 
 /// Owned snapshot of in-progress downloads for both overlay windows.
+#[derive(Clone)]
 struct OverlayData {
     rows: Vec<DownloadDto>,
     active_count: usize,
@@ -444,14 +445,19 @@ fn render_overlay_card(
 /// Root view of the detached, always-on-top popup window.
 pub(crate) struct OverlayPopup {
     app: Entity<PdmApp>,
+    initial: Option<OverlayData>,
 }
 
 impl Render for OverlayPopup {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::from_theme(cx);
-        let data = {
-            let app = self.app.read(cx);
-            OverlayData::from_app(app)
+        // First frame may run inside an app update; use the snapshot.
+        let data = match self.initial.take() {
+            Some(data) => Some(data),
+            None => {
+                let app = self.app.read(cx);
+                OverlayData::from_app(app)
+            }
         };
         match data {
             Some(data) => render_overlay_card(&data, &palette, true, self.app.clone()),
@@ -687,9 +693,11 @@ impl PdmApp {
             ..Default::default()
         };
         let app_entity = cx.entity();
+        let initial = data.clone();
         match cx.open_window(options, move |_window, cx| {
             cx.new(|_| OverlayPopup {
                 app: app_entity.clone(),
+                initial: Some(initial),
             })
         }) {
             Ok(handle) => {
