@@ -1259,8 +1259,10 @@ quickly on this machine" exception.
 
 **CodeRabbit:** PR reviews are configured in `.coderabbit.yaml` (V2 schema,
 `chill` profile, auto + incremental reviews) with guidelines in
-`.coderabbit/instructions.md` (machine-consumed copies in
-`.coderabbit/instructions/*.md`, scoped per subsystem). Treat its findings
+`.coderabbit/instructions.md` and scoped guidance documents in
+`.coderabbit/instructions/*.md` (separate partial documents per subsystem,
+not copies — edit `instructions.md` for general rules and the scoped file
+for subsystem rules). Treat its findings
 like any review: verify against the code and AGENT.md before acting, and
 never let it override the golden rules in §2.
 
