@@ -2473,7 +2473,7 @@ impl Render for PdmApp {
                     div()
                         .flex()
                         .flex_col()
-                        .min_w(px(if self.show_details { 440.0 } else { 820.0 }))
+                        .min_w(px(if self.show_details { 500.0 } else { 900.0 }))
                         .h_full()
                         .min_h_0()
                         .child(self.render_list_header(&palette, &visible, cx))
@@ -2513,6 +2513,7 @@ impl Render for PdmApp {
             .child(self.render_status_bar(&palette, cx));
 
         let overlay = self.render_download_overlay(&palette, cx);
+        let has_inline_overlay = overlay.is_some();
         let root = match overlay {
             Some(el) => root.child(el),
             None => root,
@@ -2533,7 +2534,7 @@ impl Render for PdmApp {
             this.child(self.render_confirm_delete(&palette, cx))
         })
         .when(!self.notices.is_empty(), |this| {
-            this.child(self.render_notices(&palette, cx))
+            this.child(self.render_notices(&palette, has_inline_overlay, cx))
         })
         .when(self.context_menu.is_some(), |this| {
             this.child(self.render_context_menu(&palette, window, cx))
@@ -2833,6 +2834,7 @@ impl PdmApp {
                 Button::new(SharedString::from(format!("row-open-{}", item.id)))
                     .rounded(px(6.0))
                     .ghost()
+                    .xsmall()
                     .compact()
                     .icon(AssetIcon::FolderOpen)
                     .tooltip("Show in folder")
@@ -2853,6 +2855,7 @@ impl PdmApp {
         // dash instead of stacked speed/ETA dashes.
         let speed_cell: AnyElement = if format::is_active(&item.status) {
             div()
+                .w_full()
                 .flex()
                 .flex_col()
                 .items_end()
@@ -3025,7 +3028,7 @@ impl PdmApp {
                             },
                         ))
                     })
-                                        .child(icon_element(
+                    .child(icon_element(
                         file_icon(&item.file_name),
                         category_color,
                         px(18.0),
@@ -3612,6 +3615,8 @@ impl PdmApp {
             let hash_pending = self.checksum_pending.as_deref() == Some(item.id.as_str());
             let hash_child: AnyElement = match &hash_value {
                 Some(hash) => div()
+                    .w_full()
+                    .min_w_0()
                     .truncate()
                     .whitespace_nowrap()
                     .font_family("Space Mono")
@@ -3730,6 +3735,7 @@ impl PdmApp {
             Button::new("detail-open-folder")
                 .rounded(px(6.0))
                 .secondary()
+                .small()
                 .icon(AssetIcon::FolderOpen)
                 .label("Open folder")
                 .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
@@ -4299,6 +4305,7 @@ impl PdmApp {
                 let mut presets_row = div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .child(
@@ -4713,10 +4720,10 @@ impl PdmApp {
             .flex_row()
             .items_center()
             .gap_2()
-            .px_5()
+            .px_4()
             .py_3()
             .border_t_1()
-            .border_color(palette.border)
+            .border_color(palette.border_subtle)
             .child(text_element(
                 if self.batch_entries.is_empty() {
                     "Nothing to add yet".to_string()
@@ -4764,8 +4771,8 @@ impl PdmApp {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .px_5()
-                    .py_4()
+                    .px_4()
+                    .py_3()
                     .child(toolbar)
                     .child(self.form_field(
                         palette,
@@ -5828,7 +5835,7 @@ impl PdmApp {
                     .child(rows)
                     .child(Self::section_label(palette, "ADD A RULE"));
 
-                let mut fields_row = div().flex().flex_row().gap_1();
+                let mut fields_row = div().flex().flex_row().flex_wrap().gap_1();
                 for field in crate::rules::RuleField::ALL {
                     let active = self.rule_field == field;
                     fields_row = fields_row.child(
@@ -6840,7 +6847,7 @@ impl PdmApp {
                     .px_5()
                     .py_3()
                     .border_t_1()
-                    .border_color(palette.border)
+                    .border_color(palette.border_subtle)
                     .child(
                         Button::new("set-cancel")
                             .rounded(px(6.0))
@@ -7263,11 +7270,17 @@ impl PdmApp {
             .into_any_element()
     }
 
-    fn render_notices(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_notices(
+        &mut self,
+        palette: &Palette,
+        has_inline_overlay: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut stack = div()
             .id("notices")
             .absolute()
-            .bottom_4()
+            .when(has_inline_overlay, |this| this.top(px(96.0)))
+            .when(!has_inline_overlay, |this| this.bottom(px(42.0)))
             .right_4()
             .flex()
             .flex_col()

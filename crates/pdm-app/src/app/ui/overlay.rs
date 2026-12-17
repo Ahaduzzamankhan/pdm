@@ -186,7 +186,7 @@ fn render_overlay_card(
         div()
             .id("dl-overlay")
             .absolute()
-            .bottom_4()
+            .bottom(px(42.0))
             .right_4()
             .w(px(330.0))
             .max_w_full()
@@ -429,7 +429,7 @@ fn render_overlay_card(
                                 palette.primary,
                                 px(15.0),
                             ))
-                            .child(div().flex_1().min_w_0().child(text_element(
+                            .child(div().flex_1().min_w_0().truncate().child(text_element(
                                 name,
                                 palette.text,
                                 px(12.0),
@@ -570,7 +570,7 @@ fn render_compact_overlay(
         .items_center()
         .gap_1()
         .pl_3()
-        .pr_1()
+        .pr_2()
         .rounded_full()
         .border_1()
         .border_color(glass_border)
@@ -598,7 +598,7 @@ fn render_compact_overlay(
         .child(
             div().flex().occlude().child(
                 Button::new("dl-overlay-compact-expand")
-                    .rounded(px(6.0))
+                    .rounded(px(999.0))
                     .ghost()
                     .xsmall()
                     .compact()
@@ -616,7 +616,7 @@ fn render_compact_overlay(
         .child(
             div().flex().occlude().child(
                 Button::new("dl-overlay-compact-close")
-                    .rounded(px(6.0))
+                    .rounded(px(999.0))
                     .ghost()
                     .xsmall()
                     .compact()
@@ -712,7 +712,7 @@ impl Render for OverlayPopup {
                     .child(
                         div().flex().occlude().child(
                             Button::new("dl-overlay-empty-close")
-                                .rounded(px(6.0))
+                                .rounded(px(999.0))
                                 .ghost()
                                 .xsmall()
                                 .compact()
@@ -767,7 +767,7 @@ impl PdmApp {
                 div()
                     .id("dl-overlay-docked-pill")
                     .absolute()
-                    .bottom_4()
+                    .bottom(px(42.0))
                     .right_4()
                     .flex()
                     .flex_row()
@@ -814,7 +814,7 @@ impl PdmApp {
                 div()
                     .id("dl-overlay-pill")
                     .absolute()
-                    .bottom_4()
+                    .bottom(px(42.0))
                     .right_4()
                     .flex()
                     .flex_row()

@@ -262,6 +262,7 @@ fn activity_row(
     color: Hsla,
     file_name: &str,
     ts: &str,
+    is_last: bool,
 ) -> AnyElement {
     div()
         .flex()
@@ -270,8 +271,9 @@ fn activity_row(
         .gap_2()
         .px_3()
         .py_2()
-        .border_b_1()
-        .border_color(palette.border_subtle)
+        .when(!is_last, |this| {
+            this.border_b_1().border_color(palette.border_subtle)
+        })
         .child(div().size(px(7.0)).rounded_full().bg(color).flex_shrink_0())
         .child(
             div()
@@ -379,7 +381,7 @@ impl PdmApp {
                 Button::new("dash-refresh")
                     .rounded(px(6.0))
                     .ghost()
-                    .xsmall()
+                    .small()
                     .compact()
                     .icon(AssetIcon::RefreshCw)
                     .tooltip("Refresh (F5)")
@@ -472,9 +474,14 @@ impl PdmApp {
                 "Active transfers will appear here.",
             ));
         } else {
-            for &index in actives.iter().take(5) {
-                active_panel =
-                    active_panel.child(self.render_active_row(palette, &self.downloads[index], cx));
+            let shown = actives.len().min(5);
+            for (pos, &index) in actives.iter().take(5).enumerate() {
+                active_panel = active_panel.child(self.render_active_row(
+                    palette,
+                    &self.downloads[index],
+                    pos + 1 == shown,
+                    cx,
+                ));
             }
         }
         let active_section = div()
@@ -500,9 +507,14 @@ impl PdmApp {
                 "Recent downloads will appear here.",
             ));
         } else {
-            for &index in recents.iter().take(6) {
-                recent_panel =
-                    recent_panel.child(self.render_recent_row(palette, &self.downloads[index], cx));
+            let shown = recents.len().min(6);
+            for (pos, &index) in recents.iter().take(6).enumerate() {
+                recent_panel = recent_panel.child(self.render_recent_row(
+                    palette,
+                    &self.downloads[index],
+                    pos + 1 == shown,
+                    cx,
+                ));
             }
         }
         let recent_section = div()
@@ -533,7 +545,8 @@ impl PdmApp {
                     .child("No recent activity"),
             );
         } else {
-            for (index, label, ts) in entries.iter().take(6) {
+            let shown = entries.len().min(6);
+            for (pos, (index, label, ts)) in entries.iter().take(6).enumerate() {
                 let item = &self.downloads[*index];
                 activity_panel = activity_panel.child(activity_row(
                     palette,
@@ -541,6 +554,7 @@ impl PdmApp {
                     palette.status_color(&item.status),
                     &item.file_name,
                     ts,
+                    pos + 1 == shown,
                 ));
             }
         }
@@ -597,6 +611,7 @@ impl PdmApp {
         &self,
         palette: &Palette,
         item: &DownloadDto,
+        is_last: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let fraction = self.anims.downloads.fraction(
@@ -628,8 +643,9 @@ impl PdmApp {
             .gap_3()
             .px_3()
             .py_2()
-            .border_b_1()
-            .border_color(palette.border_subtle)
+            .when(!is_last, |this| {
+                this.border_b_1().border_color(palette.border_subtle)
+            })
             .child(
                 div()
                     .size(px(36.0))
@@ -809,6 +825,7 @@ impl PdmApp {
         &self,
         palette: &Palette,
         item: &DownloadDto,
+        is_last: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let status_color = palette.status_color(&item.status);
@@ -819,11 +836,12 @@ impl PdmApp {
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
+            .gap_2()
             .px_3()
             .py_2()
-            .border_b_1()
-            .border_color(palette.border_subtle)
+            .when(!is_last, |this| {
+                this.border_b_1().border_color(palette.border_subtle)
+            })
             .child(
                 div()
                     .size(px(32.0))
@@ -896,18 +914,18 @@ impl PdmApp {
             )
             .child(
                 div()
-                    .w(px(168.0))
+                    .w(px(124.0))
                     .flex_shrink_0()
                     .text_right()
                     .truncate()
                     .font_family("Space Mono")
-                    .text_sm()
+                    .text_xs()
                     .text_color(palette.faint)
                     .child(format::format_date(recent_ts(item))),
             )
             .child(
                 div()
-                    .w(px(104.0))
+                    .w(px(88.0))
                     .flex_shrink_0()
                     .flex()
                     .flex_row()

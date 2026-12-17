@@ -41,7 +41,6 @@ pub struct Button {
     selected: bool,
     loading: bool,
     radius: Pixels,
-    #[allow(dead_code)]
     tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
 }

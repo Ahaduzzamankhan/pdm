@@ -188,7 +188,7 @@ impl PdmApp {
                             s.bg(palette.selected)
                         }
                     })
-                    .child(icon_element(icon, palette.text, px(15.0)))
+                    .child(pdm_ui::Icon::new(icon).inherit_color().w(px(15.0)).h(px(15.0)))
                     // Caption buttons are plain client controls: platform
                     // NC hit-test swallowed/double-acted clicks;
                     // stop_propagation keeps platform out.
@@ -337,8 +337,9 @@ impl PdmApp {
             .items_center()
             .gap_2()
             .h(px(30.0))
-            .w(px(320.0))
-            .max_w(px(440.0))
+            .flex_1()
+            .min_w(px(180.0))
+            .max_w(px(340.0))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.search_input.clone())
@@ -650,7 +651,7 @@ impl PdmApp {
                 this.bg(palette.accent).child(
                     div()
                         .absolute()
-                        .left(px(8.0))
+                        .left(px(3.0))
                         .top(px(8.0))
                         .w(px(2.0))
                         .h(px(14.0))

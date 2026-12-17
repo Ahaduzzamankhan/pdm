@@ -271,7 +271,7 @@ impl PdmApp {
                     .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
                     .tooltip(pdm_ui::tooltip_builder(strings.nav_history))
-                    .child(icon_element(AssetIcon::Clock, palette.faint, px(15.0)))
+                    .child(icon_element(AssetIcon::Clock, palette.faint, px(16.0)))
                     .when(!collapsed, |this| {
                         this.child(
                             div()
@@ -303,7 +303,7 @@ impl PdmApp {
                     .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
                     .tooltip(pdm_ui::tooltip_builder(strings.nav_settings))
-                    .child(icon_element(AssetIcon::Settings, palette.faint, px(15.0)))
+                    .child(icon_element(AssetIcon::Settings, palette.faint, px(16.0)))
                     .when(!collapsed, |this| {
                         this.child(
                             div()
@@ -566,10 +566,11 @@ impl PdmApp {
                 .child(
                     div()
                         .id("select-all")
-                        .w(px(20.0))
+                        .w(px(32.0))
                         .flex_shrink_0()
                         .flex()
                         .items_center()
+                        .justify_center()
                         .cursor_pointer()
                         .child(checkbox_visual(palette, all_visible_selected, "select-all", self.reduce_motion))
                         .on_click(cx.listener({
