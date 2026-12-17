@@ -28,6 +28,12 @@ Capture downloads from Chrome, Edge, Brave or Firefox straight into
   which queues the download immediately (starting PDM if needed).
 - **Right-click → "Download with PDM":** send any link, video, audio or
   image to PDM without starting a browser download.
+- **Site rules:** in the popup, pause auto-capture for the current site
+  with one click. Other sites keep capturing, and right-click sending
+  still works on the paused site.
+- **Recent captures:** the popup lists the latest captures with host
+  and time, and has a **Clear** button. The list stays local to the
+  browser extension.
 - **Popup:** toggle auto-capture, see connection status, open PDM, and
   **review page media before sending**: scan the current tab, filter by
   video/audio/images/files, tick exactly what you want (up to 50 items),

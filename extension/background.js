@@ -22,6 +22,44 @@ async function cookiesFor(url) {
   }
 }
 
+function hostOf(url) {
+  try {
+    const parsed = new URL(url);
+    return /^https?:$/.test(parsed.protocol) ? parsed.hostname : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+async function isSitePaused(url, referer) {
+  const hosts = [hostOf(url), hostOf(referer || "")].filter(Boolean);
+  if (hosts.length === 0) return false;
+  try {
+    const stored = await api.storage.local.get({ pausedSites: [] });
+    const paused = stored.pausedSites || [];
+    return hosts.some((host) => paused.includes(host));
+  } catch (e) {
+    return false;
+  }
+}
+
+async function recordRecent(url, filename) {
+  try {
+    const clean = filename ? baseName(filename) : "";
+    let name = clean || "";
+    if (!name) {
+      const parts = new URL(url).pathname.split("/").filter(Boolean);
+      if (parts.length) {
+        try { name = decodeURIComponent(parts[parts.length - 1]); } catch (e) { name = parts[parts.length - 1]; }
+      }
+    }
+    const entry = { url, filename: name || url, host: hostOf(url), at: Date.now() };
+    const stored = await api.storage.local.get({ recentCaptures: [] });
+    const list = [entry, ...(stored.recentCaptures || [])].slice(0, 25);
+    await api.storage.local.set({ recentCaptures: list });
+  } catch (e) { /* recent history is best-effort */ }
+}
+
 async function bumpBadge() {
   try {
     const stored = await api.storage.local.get({ captured: 0 });
@@ -49,6 +87,7 @@ async function capture(url, filename, referer, partialBytes) {
   };
   const response = await sendToPdm(payload);
   if (response && response.ok) {
+    await recordRecent(url, filename || null);
     await bumpBadge();
     return true;
   }
@@ -150,6 +189,7 @@ api.downloads.onCreated.addListener(async (item) => {
     if (!stored.autoCapture) return;
     const url = item.url || "";
     if (!/^https?:\/\//i.test(url)) return;
+    if (await isSitePaused(url, item.referrer || null)) return;
     if (await isFallbackDownload(url)) return;
     if (await startedBeforeBaseline(item)) return; // restored/pre-existing download
     const referer = item.referrer || null;

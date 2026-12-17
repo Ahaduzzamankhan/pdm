@@ -10,6 +10,7 @@ on:
     paths:
       - "apps/android/**"
       - "crates/pdm-android-bridge/**"
+      - "crates/pdm-headless/**"
       - "crates/download-engine/**"
       - "crates/pdm-core/**"
       - "crates/pdm-network/**"
@@ -24,6 +25,7 @@ on:
     paths:
       - "apps/android/**"
       - "crates/pdm-android-bridge/**"
+      - "crates/pdm-headless/**"
       - "crates/download-engine/**"
       - "Cargo.toml"
       - "Cargo.lock"

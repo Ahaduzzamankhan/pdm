@@ -9,9 +9,17 @@ const chipsBox = document.getElementById("filter-chips");
 const listBox = document.getElementById("media-list");
 const sendBtn = document.getElementById("send-btn");
 const countEl = document.getElementById("sel-count");
+const siteRow = document.getElementById("site-row");
+const siteBox = document.getElementById("site-box");
+const siteLabel = document.getElementById("site-label");
+const siteHint = document.getElementById("site-hint");
+const siteToggle = document.getElementById("site-capture");
+const recentPanel = document.getElementById("recent-panel");
+const recentList = document.getElementById("recent-list");
 
 let mediaItems = [];
 let activeFilter = "all";
+let currentHost = "";
 const selected = new Set();
 const sentIdx = new Set();
 
@@ -51,6 +59,107 @@ document.querySelector(".toggle-row").addEventListener("click", async (event) =>
   box.classList.toggle("on", next);
   box.textContent = next ? "✓" : "";
   await api.storage.local.set({ autoCapture: next });
+});
+
+function updateSiteUi(paused) {
+  siteToggle.checked = !paused;
+  siteBox.classList.toggle("on", !paused);
+  siteBox.textContent = paused ? "" : "✓";
+  siteLabel.textContent = currentHost ? "Auto-capture on " + currentHost : "Auto-capture on this site";
+  siteHint.textContent = paused
+    ? "Paused here — right-click sending still works."
+    : "Downloads here go to PDM instead of the browser.";
+}
+
+async function loadSiteState() {
+  try {
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    let host = "";
+    try {
+      const parsed = new URL((tab && tab.url) || "");
+      if (/^https?:$/.test(parsed.protocol)) host = parsed.hostname;
+    } catch (e) { /* non-web page */ }
+    currentHost = host;
+    if (!host) {
+      siteRow.hidden = true;
+      return;
+    }
+    siteRow.hidden = false;
+    const stored = await api.storage.local.get({ pausedSites: [] });
+    updateSiteUi((stored.pausedSites || []).includes(host));
+  } catch (e) {
+    siteRow.hidden = true;
+  }
+}
+
+siteRow.addEventListener("click", async (event) => {
+  event.preventDefault();
+  if (!currentHost) return;
+  try {
+    const stored = await api.storage.local.get({ pausedSites: [] });
+    const paused = new Set(stored.pausedSites || []);
+    if (paused.has(currentHost)) paused.delete(currentHost);
+    else paused.add(currentHost);
+    await api.storage.local.set({ pausedSites: Array.from(paused) });
+    updateSiteUi(paused.has(currentHost));
+  } catch (e) { /* storage unavailable; rule unchanged */ }
+});
+
+async function recordRecent(url, filename) {
+  try {
+    let name = filename ? String(filename).split(/[\\/]/).filter(Boolean).pop() : "";
+    if (!name) {
+      try {
+        const parts = new URL(url).pathname.split("/").filter(Boolean);
+        name = parts.length ? decodeURIComponent(parts[parts.length - 1]) : "";
+      } catch (e) { /* keep url fallback */ }
+    }
+    const entry = { url, filename: name || url, host: hostOf(url), at: Date.now() };
+    const stored = await api.storage.local.get({ recentCaptures: [] });
+    const list = [entry, ...(stored.recentCaptures || [])].slice(0, 25);
+    await api.storage.local.set({ recentCaptures: list });
+  } catch (e) { /* recent list is best-effort */ }
+}
+
+function formatRecentTime(at) {
+  try {
+    return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch (e) {
+    return "";
+  }
+}
+
+async function renderRecent() {
+  try {
+    const stored = await api.storage.local.get({ recentCaptures: [] });
+    const items = (stored.recentCaptures || []).slice(0, 5);
+    recentPanel.hidden = items.length === 0;
+    recentList.textContent = "";
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "recent-row";
+      row.title = item.url || "";
+      const fname = document.createElement("span");
+      fname.className = "fname";
+      fname.textContent = item.filename || item.url || "";
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      const where = item.host || hostOf(item.url || "");
+      const when = formatRecentTime(item.at);
+      meta.textContent = [where, when].filter(Boolean).join(" · ");
+      row.append(fname, meta);
+      recentList.appendChild(row);
+    }
+  } catch (e) {
+    recentPanel.hidden = true;
+  }
+}
+
+document.getElementById("clear-recent").addEventListener("click", async () => {
+  try {
+    await api.storage.local.set({ recentCaptures: [] });
+  } catch (e) { /* ignore */ }
+  renderRecent();
 });
 
 document.getElementById("open-pdm").addEventListener("click", async () => {
@@ -268,6 +377,7 @@ sendBtn.addEventListener("click", async () => {
         sent += 1;
         sentIdx.add(i);
         selected.delete(i);
+        await recordRecent(item.url, item.filename || null);
       }
     } catch (e) { /* counted below via sent */ }
     renderList();
@@ -282,8 +392,11 @@ sendBtn.addEventListener("click", async () => {
     } catch (e) { /* cosmetic */ }
   }
   renderList();
+  renderRecent();
 });
 
 refreshToggle();
+loadSiteState();
+renderRecent();
 ping();
 clearBadge();

@@ -1,0 +1,11 @@
+[package]
+name = "pdm-headless"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared UI-free download session core for PDM clients"
+
+[dependencies]
+download-engine = { path = "../download-engine" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync"] }

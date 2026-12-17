@@ -2,7 +2,7 @@
 //! read-only DB. TTY color (--no-color/NO_COLOR), --json output.
 
 use std::collections::BTreeMap;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -578,17 +578,51 @@ fn positionals(args: &[String], skip_values: &[&str]) -> Vec<String> {
     out
 }
 
+fn parse_url_list(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
+
+async fn read_url_source(source: &str) -> CliResult<String> {
+    if source == "-" {
+        let mut buf = String::new();
+        let mut stdin = std::io::stdin();
+        stdin
+            .read_to_string(&mut buf)
+            .map_err(|err| CliError::Runtime(format!("could not read URLs from stdin: {err}")))?;
+        Ok(buf)
+    } else {
+        tokio::fs::read_to_string(source)
+            .await
+            .map_err(|err| CliError::Runtime(format!("could not read {source}: {err}")))
+    }
+}
+
 async fn cmd_add(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     let filename = flag_value(args, "--filename");
     let referer = flag_value(args, "--referer");
     let cookies = flag_value(args, "--cookies");
+    let from_file = flag_value(args, "--from-file");
     let dry_run = has_flag(args, "--dry-run");
     let wait = has_flag(args, "--wait");
-    let urls = positionals(args, &["--filename", "--referer", "--cookies"]);
+    let mut urls = positionals(
+        args,
+        &["--filename", "--referer", "--cookies", "--from-file"],
+    );
+    if let Some(source) = &from_file {
+        let text = read_url_source(source).await?;
+        urls.extend(parse_url_list(&text));
+    }
     if urls.is_empty() {
-        return Err(usage("add needs at least one URL"));
+        return Err(usage(
+            "add needs at least one URL (or --from-file <path|->)",
+        ));
     }
     let mut written: Vec<PathBuf> = Vec::new();
+    let mut items: Vec<serde_json::Value> = Vec::new();
     for raw_url in &urls {
         let parsed =
             url::Url::parse(raw_url).map_err(|_| usage(format!("invalid URL: {raw_url}")))?;
@@ -614,55 +648,109 @@ async fn cmd_add(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             payload["cookies"] = serde_json::Value::String(c.clone());
         }
         if dry_run {
-            println!(
-                "{} {} {}",
-                ctx.paint.yellow("[dry-run]"),
-                ctx.paint.cyan(&name),
-                ctx.paint.dim(&payload.to_string())
-            );
+            if !ctx.json {
+                println!(
+                    "{} {} {}",
+                    ctx.paint.yellow("[dry-run]"),
+                    ctx.paint.cyan(&name),
+                    ctx.paint.dim(&payload.to_string())
+                );
+            }
+            items.push(serde_json::json!({
+                "url": raw_url,
+                "filename": name,
+                "dry_run": true,
+            }));
         } else {
             let path = write_inbox(ctx, &payload).await?;
             written.push(path);
-            println!(
-                "{} {} {}",
-                ctx.paint.green("queued:"),
-                ctx.paint.bold(&name),
-                ctx.paint.dim(raw_url)
-            );
+            if !ctx.json {
+                println!(
+                    "{} {} {}",
+                    ctx.paint.green("queued:"),
+                    ctx.paint.bold(&name),
+                    ctx.paint.dim(raw_url)
+                );
+            }
+            items.push(serde_json::json!({
+                "url": raw_url,
+                "filename": name,
+            }));
         }
     }
     if dry_run {
-        return Ok(());
-    }
-    match pdm_running_pid(ctx) {
-        Some(pid) => {
+        if ctx.json {
             println!(
                 "{}",
-                ctx.paint.dim(&format!(
-                    "PDM running (pid {pid}) — imports land within ~2s."
-                ))
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "dry_run": true,
+                    "count": items.len(),
+                    "items": items,
+                }))
+                .unwrap_or_default()
             );
+        }
+        return Ok(());
+    }
+    let running_pid = pdm_running_pid(ctx);
+    let mut wait_state: Option<&str> = None;
+    match running_pid {
+        Some(pid) => {
+            if !ctx.json {
+                println!(
+                    "{}",
+                    ctx.paint.dim(&format!(
+                        "PDM running (pid {pid}) — imports land within ~2s."
+                    ))
+                );
+            }
             if wait {
                 let deadline = std::time::Instant::now() + Duration::from_secs(10);
                 loop {
                     let remaining = written.iter().filter(|p| p.exists()).count();
                     if remaining == 0 {
-                        println!("{}", ctx.paint.green("✓ imported by PDM"));
+                        wait_state = Some("imported");
+                        if !ctx.json {
+                            println!("{}", ctx.paint.green("✓ imported by PDM"));
+                        }
                         break;
                     }
                     if std::time::Instant::now() > deadline {
-                        println!("{} (still queued after 10s)", ctx.paint.yellow("… waiting"));
+                        wait_state = Some("still_queued");
+                        if !ctx.json {
+                            println!("{} (still queued after 10s)", ctx.paint.yellow("… waiting"));
+                        }
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(400)).await;
                 }
             }
         }
-        None => println!(
+        None => {
+            if wait {
+                wait_state = Some("queued_offline");
+            }
+            if !ctx.json {
+                println!(
+                    "{}",
+                    ctx.paint.yellow(
+                        "PDM is not running — files wait in the inbox and import on next launch."
+                    )
+                );
+            }
+        }
+    }
+    if ctx.json {
+        println!(
             "{}",
-            ctx.paint
-                .yellow("PDM is not running — files wait in the inbox and import on next launch.")
-        ),
+            serde_json::to_string_pretty(&serde_json::json!({
+                "queued": items,
+                "count": items.len(),
+                "pdm_running": running_pid.is_some(),
+                "wait": wait_state,
+            }))
+            .unwrap_or_default()
+        );
     }
     Ok(())
 }
@@ -858,6 +946,91 @@ async fn cmd_control(ctx: &Ctx, action: &str, args: &[String]) -> CliResult<()> 
     Ok(())
 }
 
+fn is_terminal_status(status: &str) -> bool {
+    matches!(status, "completed" | "failed" | "canceled")
+}
+
+async fn cmd_wait(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let timeout: u64 = match flag_value(args, "--timeout") {
+        Some(text) => text.parse().map_err(|_| usage("--timeout needs seconds"))?,
+        None => 300,
+    };
+    let positional = positionals(args, &["--timeout"]);
+    if positional.is_empty() {
+        return Err(usage("wait needs at least one id (prefix ok)"));
+    }
+    let pool = ctx.pool().await?;
+    let ids = resolve_ids(ctx, &pool, &positional).await?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(timeout);
+    loop {
+        let rows = fetch_rows(&pool).await?;
+        let selected: Vec<Row> = ids
+            .iter()
+            .filter_map(|id| rows.iter().find(|r| &r.id == id).cloned())
+            .collect();
+        let done = selected.len() == ids.len()
+            && selected.iter().all(|row| is_terminal_status(&row.status));
+        if done {
+            let failed = selected.iter().any(|row| row.status == "failed");
+            let canceled = selected.iter().any(|row| row.status == "canceled");
+            if ctx.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&selected).unwrap_or_else(|_| "[]".to_string())
+                );
+            } else {
+                for row in &selected {
+                    println!(
+                        "{} {} {}",
+                        ctx.paint.status(&row.status),
+                        pad(&row.file_name, 36),
+                        ctx.paint.dim(&row.id[..8.min(row.id.len())])
+                    );
+                    if row.status == "failed" {
+                        if let Some(err) = &row.error {
+                            println!(
+                                "{}  {}",
+                                ctx.paint.dim("↳"),
+                                ctx.paint.red(&truncate(err, 90))
+                            );
+                        }
+                    }
+                }
+                if !failed && !canceled {
+                    println!("{}", ctx.paint.green("✓ all selected downloads completed"));
+                }
+            }
+            if failed {
+                return Err(CliError::Runtime(
+                    "one or more downloads failed".to_string(),
+                ));
+            }
+            if canceled {
+                return Err(CliError::Runtime(
+                    "one or more downloads were canceled".to_string(),
+                ));
+            }
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            if ctx.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "timed_out": true,
+                        "downloads": selected,
+                    }))
+                    .unwrap_or_default()
+                );
+            }
+            return Err(CliError::Runtime(format!(
+                "timed out after {timeout}s waiting for downloads"
+            )));
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 async fn cmd_open_reveal(ctx: &Ctx, action: &str, args: &[String]) -> CliResult<()> {
     let pool = ctx.pool().await?;
     let positional = positionals(args, &[]);
@@ -987,7 +1160,7 @@ fn print_help(paint: &Paint) {
     println!("  pdm-cli [global flags] <command> [args]");
     println!();
     println!("{}", c("COMMANDS"));
-    println!("  {}            Queue URL(s) in PDM (inbox). Flags: --filename, --referer, --cookies, --dry-run, --wait", b("add <url>…"));
+    println!("  {}            Queue URL(s) in PDM (inbox). Flags: --filename, --referer, --cookies, --from-file <path|->, --dry-run, --wait, --json", b("add <url>…"));
     println!(
         "  {}       List downloads. Flags: --status <s>, --search <text>, --limit <n>",
         b("list")
@@ -1007,6 +1180,10 @@ fn print_help(paint: &Paint) {
     println!(
         "  {}      Cancel by id prefix (or 'all' for active/queued)",
         b("cancel <id…|all>")
+    );
+    println!(
+        "  {}          Wait until downloads finish. Flag: --timeout <secs>",
+        b("wait <id…>")
     );
     println!(
         "  {}   Remove by id prefix. Flag: --delete-files",
@@ -1042,6 +1219,8 @@ fn print_help(paint: &Paint) {
     println!();
     println!("{}", c("EXAMPLES"));
     println!("  pdm-cli add https://example.com/big.iso --wait");
+    println!("  pdm-cli add --from-file urls.txt --json");
+    println!("  pdm-cli wait a1b2c3 --timeout 600");
     println!("  pdm-cli list --status downloading");
     println!("  pdm-cli pause a1b2c3");
     println!("  pdm-cli resume all");
@@ -1104,6 +1283,7 @@ async fn run() -> CliResult<()> {
         "pause" => cmd_control(&ctx, "pause", &args).await,
         "resume" => cmd_control(&ctx, "resume", &args).await,
         "cancel" => cmd_control(&ctx, "cancel", &args).await,
+        "wait" => cmd_wait(&ctx, &args).await,
         "remove" => cmd_control(&ctx, "remove", &args).await,
         "open" => cmd_open_reveal(&ctx, "open_file", &args).await,
         "reveal" => cmd_open_reveal(&ctx, "reveal", &args).await,
@@ -1126,6 +1306,32 @@ async fn run() -> CliResult<()> {
         other => Err(usage(format!(
             "unknown command '{other}' — try: pdm-cli help"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_file_lines_skip_blanks_and_comments() {
+        let urls = parse_url_list(" https://a.example/1 \n\n# note\nhttps://b.example/2\n");
+        assert_eq!(
+            urls,
+            vec![
+                "https://a.example/1".to_string(),
+                "https://b.example/2".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn terminal_statuses_are_explicit() {
+        assert!(is_terminal_status("completed"));
+        assert!(is_terminal_status("failed"));
+        assert!(is_terminal_status("canceled"));
+        assert!(!is_terminal_status("downloading"));
+        assert!(!is_terminal_status("paused"));
     }
 }
 

@@ -57,15 +57,17 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
   **FTP**, **FTPS**, **SFTP**, **BitTorrent**, and **YouTube/video**
   downloads via a provisioned yt-dlp subprocess.
 - **Android frontend** (`apps/android`): React Native + TypeScript over
-  the same Rust engine through `pdm-android-bridge` (UniFFI). Kotlin is
-  only the platform layer: foreground service, notifications, storage
-  and the native module. See §2.11 and Appendix D.5/D.6.
+  the shared `pdm-headless` session core through `pdm-android-bridge`
+  (UniFFI). Kotlin is only the platform layer: foreground service,
+  notifications, storage and the native module. See §2.11 and Appendix
+  D.5/D.6.
 - Browsing integration: a Manifest V3 browser extension captures
-  downloads (with cookies/referer scoped to the primary host) and sends
-  them to PDM through a native-messaging host.
-- Full terminal control: **`pdm-cli`** can add downloads and
-  pause/resume/cancel/remove/open/reveal/change settings/quit the
-  running app.
+  downloads (with cookies/referer scoped to the primary host), supports
+  per-site auto-capture pause and recent captures, and sends captures
+  to PDM through a native-messaging host.
+- Full terminal control: **`pdm-cli`** can add downloads (including
+  batch URL files and `wait`), pause/resume/cancel/remove/open/reveal/
+  change settings/quit the running app.
 - Everything is local: one SQLite database in the per-user data dir, no
   account, no ads, no telemetry. Updates are checksum-verified and
   never auto-install.
@@ -387,10 +389,11 @@ report `DownloadSnapshot`s.
 ## 4. Workspace map — crate by crate
 
 Workspace members (root `Cargo.toml`, resolver 2): `download-engine`,
-`pdm-app`, `pdm-cli`, `pdm-core`, `pdm-network`, `pdm-protocol`,
-`pdm-scheduler`, `pdm-storage`, `pdm-transport-bittorrent`,
-`pdm-transport-ftp`, `pdm-transport-ftps`, `pdm-transport-http`,
-`pdm-transport-sftp`, `pdm-ui`, `installer-core`, `installer-packager`,
+`pdm-app`, `pdm-android-bridge`, `pdm-cli`, `pdm-core`, `pdm-headless`,
+`pdm-network`, `pdm-protocol`, `pdm-scheduler`, `pdm-storage`,
+`pdm-transport-bittorrent`, `pdm-transport-ftp`,
+`pdm-transport-ftps`, `pdm-transport-http`, `pdm-transport-sftp`,
+`pdm-ui`, `installer-core`, `installer-packager`,
 `installer-platform`, `installer-runtime`, `installer-ui`.
 
 Dependency direction (never invert):
@@ -405,6 +408,8 @@ pdm-app ──▶ download-engine ──▶ pdm-transport-* (×5)
    ├──▶ pdm-ui ──▶ gpui
    └──▶ sqlx, reqwest, tokio, sha2, ed25519-dalek, …
 
+pdm-headless ──▶ download-engine
+pdm-android-bridge ──▶ pdm-headless (UniFFI adapter)
 pdm-cli ──▶ (no workspace deps; talks to the app via files + SQLite)
 installer-ui ──▶ pdm-ui, installer-core, installer-runtime
 installer-runtime ──▶ installer-core, installer-platform
@@ -553,28 +558,40 @@ Defaults that matter: per-file connections default 8 in the raw engine
 but the **app** defaults to 32/file and 64 total (settings), concurrent
 downloads default 3 (settings, clamped 1–16).
 
-### 4.5 `crates/pdm-core`
+### 4.5 `crates/pdm-headless` — shared headless session core
+
+UI-free client facade over `download-engine` for Android and future
+clients. Owns one Tokio runtime, the engine, listener slot and saved
+specs per id; exposes `HeadlessCore` (`new`/`with_config`, `probe_url`,
+`start_download`, `resume_download`, `snapshot(s)`, `pause_download`,
+`cancel_download`, `remove_download`, speed limit, active counts),
+plain serde DTOs (`EngineInfo`, `ProbeInfo`, `SnapshotInfo`,
+`HeadlessEvent`) and `HeadlessObserver`. `pdm-android-bridge` is a thin
+UniFFI adapter over it; future mobile clients can reuse the same API
+without GPUI or UniFFI.
+
+### 4.6 `crates/pdm-core`
 
 Shared foundational types for the engine stack (ids, protocol enum
 shared surface, common errors). Kept dependency-light (serde, tokio,
 url) so adapters can share types without cycles. When a type is needed
 by two engine crates, it belongs here.
 
-### 4.6 `crates/pdm-network`
+### 4.7 `crates/pdm-network`
 
 Network client configuration and probing helpers on reqwest
 (`HttpClientConfig`: connect 15s, read 30s, pool idle 60s timeouts).
 The transport-http crate builds its range/segment client on this +
 its own reqwest instance; `pdm-network` is the shared config/probe home.
 
-### 4.7 `crates/pdm-protocol`
+### 4.8 `crates/pdm-protocol`
 
 The adapter contract: `ProtocolAdapter` trait (async-trait) — probe,
 download ranges as byte streams, resume negotiation — plus shared
 wire types (`bytes`, `futures-core`). Every transport crate implements
 exactly this trait; the manager picks adapters via `adapter_for_url`.
 
-### 4.8 `crates/pdm-scheduler`
+### 4.9 `crates/pdm-scheduler`
 
 Queue admission policy: which queued downloads may start given
 `max_concurrent`, priorities (`move_to_top` bumps), and scheduled
@@ -582,13 +599,13 @@ times. `SchedulerConfig` mirrors the settings the app passes in.
 Wrong answers here look like "downloads stuck queued" — keep policy
 pure and unit-tested.
 
-### 4.9 `crates/pdm-storage`
+### 4.10 `crates/pdm-storage`
 
 Resume persistence primitives: `ResumeRecord` serialization,
 segment-store helpers, SHA-256 helpers for verification. The app maps
 DB rows (`download_segments`) to/from these records.
 
-### 4.10 Transport crates (one protocol each)
+### 4.11 Transport crates (one protocol each)
 
 All implement `pdm_protocol::ProtocolAdapter`; all are registered in
 `download-engine`'s manager. Each is independently testable with
@@ -602,7 +619,7 @@ All implement `pdm_protocol::ProtocolAdapter`; all are registered in
 | `pdm-transport-sftp` | SFTP | russh, russh-sftp | Password/key auth |
 | `pdm-transport-bittorrent` | BitTorrent | librqbit | .torrent/magnet; pieces map to segments |
 
-### 4.11 `crates/installer-core`
+### 4.12 `crates/installer-core`
 
 Shared installer types: `Manifest` (`schema_version`, `product`,
 `version`, `os`, `arch`, `files: Vec<FileEntry>`), `FileEntry`
@@ -612,21 +629,21 @@ plan types (`plan.rs`), hashing (`hash.rs`, SHA-256). Pure logic, no
 platform code — the packager writes these manifests, the runtime
 consumes them.
 
-### 4.12 `crates/installer-packager`
+### 4.13 `crates/installer-packager`
 
 `pdm-packager` CLI used by `release.yml`: `manifest --stage <dir>
 --out <file> --version <v> --os <os> --arch <arch>` (hashes a staged
 tree into a manifest) and `verify --manifest <file> --stage <dir>`
 (re-hashes and compares). Thin binary over `installer-core`.
 
-### 4.13 `crates/installer-platform`
+### 4.14 `crates/installer-platform`
 
 Per-OS install primitives (paths, privilege-free per-user installs).
 Small on purpose: serde-free, thiserror + tempfile only. Windows
 behavior is what the shipped Inno setup mirrors (per-user
 `%LOCALAPPDATA%\Programs\PDM`).
 
-### 4.14 `crates/installer-runtime`
+### 4.15 `crates/installer-runtime`
 
 The custom installer's engine: lib + `pdm-installer` binary +
 embedded-payload stub (`embedded.rs`). Verifies manifest hashes,
@@ -639,7 +656,7 @@ history/settings/incomplete downloads are never touched; uninstall
 removes binaries only unless the user explicitly consents to data
 removal.
 
-### 4.15 `crates/installer-ui`
+### 4.16 `crates/installer-ui`
 
 GPUI frontend for the custom installer (pdm-ui widgets, installer-core
 plans, installer-runtime execution). In-tree reference implementation;
@@ -1033,8 +1050,8 @@ from this folder).
 | File | Role |
 |---|---|
 | `manifest.json` | MV3 manifest. **Pinned `key`** (Chrome ID `gknaoeiegfefelnoiojnmmjejlafmiam`), `browser_specific_settings.gecko.id = download@pdm.app`, permissions: downloads, storage, contextMenus, cookies, nativeMessaging, alarms, activeTab, scripting; host_permissions all URLs |
-| `background.js` | Service worker: auto-capture (`downloads.onCreated`), context menus, failure polling (alarms, 30 s), badge counter, capture baseline guard, fallback-download memory |
-| `popup.html` / `popup.js` | Obsidian-token popup: auto-capture toggle, connection status (`ping`), Open PDM, page-media picker (scan → filter chips → checkboxes → send selection), badge reset on open |
+| `background.js` | Service worker: auto-capture (`downloads.onCreated`) with per-site pause check, context menus, failure polling (alarms, 30 s), badge counter, capture baseline guard, fallback-download memory, recent-capture history |
+| `popup.html` / `popup.js` | Obsidian-token popup: auto-capture toggle, per-site pause row, connection status (`ping`), Open PDM, page-media picker (scan → filter chips → checkboxes → send selection), recent captures (clear button), badge reset on open |
 | `icons/icon.png` | All icon sizes alias this one PNG |
 
 Behavioral contracts (do not weaken):
@@ -1058,6 +1075,10 @@ Behavioral contracts (do not weaken):
   in storage (`fallbackUrls`, 10 min TTL) so they are never re-captured.
 - **Badge:** counts successful captures in `storage.local`
   (`captured`), shown via `action.setBadgeText`; popup open resets it.
+- **Site pause + recent captures:** `pausedSites` in `storage.local`
+  holds hostnames where auto-capture is skipped (right-click menus
+  still send). Successful captures store the last 25 entries in
+  `recentCaptures`; popup shows newest 5 with Clear.
 - Cookies are fetched per-URL at capture time and sent only inside
   that capture payload (host enforces primary-host-only use downstream).
 
@@ -1173,10 +1194,11 @@ Colors auto-disable when stdout is not a TTY, `NO_COLOR` is set, or
 
 | Command | Behavior |
 |---|---|
-| `add <url>… [--filename N] [--referer U] [--cookies S] [--dry-run] [--wait]` | Drops capture JSON(s) into the inbox (atomic `.tmp`→`.json`). Derives filename from URL path when omitted; sanitizes separators. `--wait` polls until PDM imports (inbox empties). Works offline-queued when PDM is closed |
+| `add <url>… [--filename N] [--referer U] [--cookies S] [--from-file P\|-] [--dry-run] [--wait] [--json]` | Drops capture JSON(s) into the inbox (atomic `.tmp`→`.json`). Derives filename from URL path when omitted; sanitizes separators. `--from-file` adds one URL per line, skipping blanks and `#` comments (`-` reads stdin). `--wait` polls until PDM imports (inbox empties). `--json` emits queued items/status. Works offline-queued when PDM is closed |
 | `list [--status s] [--search text] [--limit n]` | Table from `pdm.db` (read-only): ID prefix, name, colored status, progress bar + %, size. Failed rows show the error. `--json` for machines |
 | `status` | Running pid, counts by status, total downloaded, limit, queue settings (concurrent/connections/budget) |
 | `pause/resume/cancel <id-prefix…\|all>` | Resolves unique id prefixes against the DB, writes a command file, waits ≤8 s for the app result. `all` = PauseAll/ResumeAll, or cancel-all-active/queued |
+| `wait <id…> [--timeout secs]` | Polls `pdm.db` until all selected downloads are completed, failed or canceled. Default timeout 300 s; `--json` returns final rows; failed/canceled or timeout exits 1 |
 | `remove <id…> [--delete-files]` | Same path; files deleted only with the flag |
 | `open <id>` / `reveal <id>` | Open completed file / show in file manager (single id) |
 | `settings` | Prints stored key/value pairs from the DB |
@@ -1204,10 +1226,11 @@ Tools (newline-delimited JSON-RPC on stdio; responses only on stdout):
 `pdm_add` (urls ≤50, optional filename/referer — no cookies param),
 `pdm_list`, `pdm_status`, `pdm_pause`, `pdm_resume`, `pdm_cancel`,
 `pdm_remove` (destructiveHint; `delete_files` opt-in), `pdm_open`,
-`pdm_reveal`, `pdm_history`, `pdm_settings` (read-only). Backends are the
-§7 file protocols (`write_inbox`, command+result queue, read-only DB), so
-the engine/GUI trust boundary is unchanged. Implemented in
-`crates/pdm-cli/src/mcp.rs` reusing `main.rs` helpers.
+`pdm_reveal`, `pdm_history`, `pdm_settings`, `pdm_settings_set`
+(save_settings via running app), `pdm_wait` (poll until terminal, ≤300 s).
+Backends are the §7 file protocols (`write_inbox`, command+result queue,
+read-only DB), so the engine/GUI trust boundary is unchanged.
+Implemented in `crates/pdm-cli/src/mcp.rs` reusing `main.rs` helpers.
 
 ---
 
@@ -2128,7 +2151,9 @@ rerun once before debugging.
   (the `setup-android@v3` action is broken on current repos). The
   Android UI is React Native 0.75 with the legacy bridge; the new
   architecture is off in `gradle.properties`.
-- **Host library for bindings** — `cargo build -p pdm-android-bridge`
+- **Host library for bindings** — `pdm-android-bridge` is a thin UniFFI
+  adapter over the shared `pdm-headless` core; `cargo build -p
+  pdm-android-bridge`
   in the **dev profile on purpose**: the workspace release profile has
   `strip = true`, which removes the ELF symbol table UniFFI
   library-mode discovery reads, silently generating zero bindings
@@ -2330,7 +2355,8 @@ Cargo.toml          workspace members, workspace.package, xattr patch, release p
 Cargo.lock          locked dependency graph (CI builds --locked)
 LICENSE             MIT
 README.md           project readme (screenshot docs/screenshot.png, support section)
-crates/             download-engine, pdm-app, pdm-cli, pdm-core, pdm-network,
+crates/             download-engine, pdm-app, pdm-android-bridge, pdm-cli, pdm-core,
+                    pdm-headless, pdm-network,
                     pdm-protocol, pdm-scheduler, pdm-storage,
                     pdm-transport-{http,ftp,ftps,sftp,bittorrent},
                     pdm-ui, installer-{core,packager,platform,runtime,ui}

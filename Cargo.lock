@@ -5894,8 +5894,7 @@ dependencies = [
 name = "pdm-android-bridge"
 version = "0.4.1"
 dependencies = [
- "download-engine",
- "tokio",
+ "pdm-headless",
  "uniffi",
 ]
 
@@ -5952,6 +5951,15 @@ dependencies = [
  "serde",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "pdm-headless"
+version = "0.4.1"
+dependencies = [
+ "download-engine",
+ "serde",
+ "tokio",
 ]
 
 [[package]]

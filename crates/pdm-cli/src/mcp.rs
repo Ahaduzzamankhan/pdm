@@ -213,8 +213,27 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "pdm_settings",
-            "description": "Read PDM settings (key/value map). Read-only: use the PDM UI or pdm-cli to change them.",
+            "description": "Read PDM settings (key/value map).",
             "inputSchema": obj(json!({}), json!({})),
+        }),
+        json!({
+            "name": "pdm_settings_set",
+            "description": "Update PDM settings by sending save_settings to the running app.",
+            "inputSchema": obj(json!({
+                "settings": {
+                    "type": "object",
+                    "additionalProperties": { "type": ["string", "number", "boolean"] },
+                    "description": "Key/value pairs to save (same keys as pdm_settings and pdm-cli settings set).",
+                },
+            }), json!({ "required": ["settings"] })),
+        }),
+        json!({
+            "name": "pdm_wait",
+            "description": "Wait until the selected downloads reach completed, failed or canceled.",
+            "inputSchema": obj(json!({
+                "ids": ids_schema.clone(),
+                "timeout_secs": { "type": "integer", "minimum": 1, "maximum": 300, "description": "Maximum wait time in seconds (default 30)." },
+            }), json!({ "required": ["ids"] })),
         }),
     ]
 }
@@ -252,6 +271,8 @@ async fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String>
         "pdm_reveal" => tool_open_reveal(ctx, "reveal", args).await,
         "pdm_history" => tool_history(ctx, args).await,
         "pdm_settings" => tool_settings(ctx).await,
+        "pdm_settings_set" => tool_settings_set(ctx, args).await,
+        "pdm_wait" => tool_wait(ctx, args).await,
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -428,6 +449,77 @@ async fn tool_settings(ctx: &Ctx) -> Result<Value, String> {
     Ok(json!({ "settings": settings }))
 }
 
+async fn tool_settings_set(ctx: &Ctx, args: &Value) -> Result<Value, String> {
+    let map = args
+        .get("settings")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "'settings' must be an object of key/value pairs".to_string())?;
+    if map.is_empty() {
+        return Err("'settings' must not be empty".to_string());
+    }
+    let mut payload = serde_json::Map::new();
+    for (key, value) in map {
+        if key.trim().is_empty() {
+            return Err("setting keys must not be empty".to_string());
+        }
+        let text = match value {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            _ => {
+                return Err(format!(
+                    "setting '{key}' must be a string, number or boolean"
+                ))
+            }
+        };
+        payload.insert(key.trim().to_string(), Value::String(text));
+    }
+    let saved = payload.clone();
+    let result = run_command(ctx, "save_settings", json!({ "settings": payload }))
+        .await
+        .map_err(cli_err)?;
+    Ok(json!({ "ok": true, "settings": saved, "result": result }))
+}
+
+async fn tool_wait(ctx: &Ctx, args: &Value) -> Result<Value, String> {
+    let ids = string_array(args, "ids")?;
+    let timeout = args
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .unwrap_or(30)
+        .clamp(1, 300);
+    let pool = ctx.pool().await.map_err(cli_err)?;
+    let resolved = resolve_ids(ctx, &pool, &ids).await.map_err(cli_err)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
+    loop {
+        let rows = fetch_rows(&pool).await.map_err(cli_err)?;
+        let selected: Vec<&crate::Row> = resolved
+            .iter()
+            .filter_map(|id| rows.iter().find(|row| &row.id == id))
+            .collect();
+        let done = selected.len() == resolved.len()
+            && selected
+                .iter()
+                .all(|row| crate::is_terminal_status(&row.status));
+        if done {
+            let downloads = serde_json::to_value(&selected).map_err(|e| e.to_string())?;
+            return Ok(json!({
+                "done": true,
+                "ids": resolved,
+                "downloads": downloads,
+            }));
+        }
+        if std::time::Instant::now() >= deadline {
+            let downloads = serde_json::to_value(&selected).map_err(|e| e.to_string())?;
+            return Err(format!(
+                "timed out after {timeout}s waiting for downloads: {}",
+                serde_json::to_string(&downloads).unwrap_or_default()
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,6 +578,8 @@ mod tests {
             "pdm_pause",
             "pdm_cancel",
             "pdm_remove",
+            "pdm_settings_set",
+            "pdm_wait",
         ] {
             assert!(names.contains(&expected), "missing tool {expected}");
         }
@@ -547,6 +641,23 @@ mod tests {
         .await
         .expect("response");
         assert_eq!(bad["result"]["isError"], true);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn settings_set_rejects_empty_payload() {
+        let (ctx, dir) = test_ctx();
+        let resp = handle(
+            &ctx,
+            &req(
+                7,
+                "tools/call",
+                json!({"name": "pdm_settings_set", "arguments": {"settings": {}}}),
+            ),
+        )
+        .await
+        .expect("response");
+        assert_eq!(resp["result"]["isError"], true);
         let _ = std::fs::remove_dir_all(dir);
     }
 

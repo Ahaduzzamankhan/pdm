@@ -14,6 +14,5 @@ name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
-download-engine = { path = "../download-engine" }
-tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync"] }
+pdm-headless = { path = "../pdm-headless" }
 uniffi = { version = "=0.28.3", features = ["cli", "tokio"] }
