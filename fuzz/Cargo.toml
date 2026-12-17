@@ -4,6 +4,9 @@ version = "0.0.0"
 publish = false
 edition = "2021"
 
+[package.metadata]
+cargo-fuzz = true
+
 # Standalone crate: excluded from the root workspace, built by cargo-fuzz.
 [workspace]
 members = ["."]
