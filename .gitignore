@@ -18,6 +18,7 @@
 !AGENT.md
 !crates/
 !extension/
+!fuzz/
 !website/
 !installer/
 !tools/

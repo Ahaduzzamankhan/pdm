@@ -1,0 +1,33 @@
+[package]
+name = "pdm-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+# Standalone crate: excluded from the root workspace, built by cargo-fuzz.
+[workspace]
+members = ["."]
+
+[dependencies]
+download-engine = { path = "../crates/download-engine" }
+installer-core = { path = "../crates/installer-core" }
+libfuzzer-sys = "0.4"
+pdm-network = { path = "../crates/pdm-network" }
+serde_json = "1"
+url = "2"
+
+[[bin]]
+name = "fuzz_url"
+path = "fuzz_targets/fuzz_url.rs"
+
+[[bin]]
+name = "fuzz_filename"
+path = "fuzz_targets/fuzz_filename.rs"
+
+[[bin]]
+name = "fuzz_segments"
+path = "fuzz_targets/fuzz_segments.rs"
+
+[[bin]]
+name = "fuzz_manifest"
+path = "fuzz_targets/fuzz_manifest.rs"

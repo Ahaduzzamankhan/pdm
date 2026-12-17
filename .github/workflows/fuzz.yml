@@ -1,0 +1,57 @@
+name: Fuzz
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  schedule:
+    # Weekly long runs; push and PR runs stay short.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per target"
+        default: "60"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: Fuzz targets (nightly)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fuzz-nightly
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Run fuzz targets
+        working-directory: fuzz
+        run: |
+          SECONDS="${{ github.event.inputs.seconds || (github.event_name == 'schedule' && '600' || '60') }}"
+          for target in fuzz_url fuzz_filename fuzz_segments fuzz_manifest; do
+            echo "== $target (${SECONDS}s) =="
+            cargo fuzz run "$target" -- -max_total_time="$SECONDS" -timeout=10
+          done
+      - name: Upload failing corpus
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus
+          path: |
+            fuzz/corpus/**
+            fuzz/artifacts/**
+          if-no-files-found: ignore
