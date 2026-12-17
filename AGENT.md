@@ -221,7 +221,8 @@ A flashing console window is treated as a bug.
   **only** by `.github/workflows/android.yml` in CI.
 - In general: **do not build or test locally at all.** Verification is
   a push plus polling the relevant CI workflow (`ci.yml`,
-  `installer-ci.yml`, `android.yml`, `pages.yml`) to a conclusion on
+  `installer-ci.yml`, `android.yml`, `pages.yml`, `fuzz.yml`,
+  `security.yml`) to a conclusion on
   the current HEAD (§16 rule 5). If CI is red, read `--log-failed`,
   fix, and re-push — never fall back to a local compile.
 - The only local commands allowed are non-compiling ones: reading

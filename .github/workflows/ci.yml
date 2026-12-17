@@ -59,6 +59,8 @@ jobs:
   verify:
     name: Check, test and lint (Linux)
     runs-on: ubuntu-24.04
+    env:
+      RUST_BACKTRACE: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux build dependencies
@@ -95,6 +97,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, macos-latest]
+    env:
+      RUST_BACKTRACE: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
