@@ -275,6 +275,7 @@ pub struct PdmApp {
     settings_download_overlay: bool,
     overlay_collapsed: bool,
     overlay_detailed: bool,
+    overlay_handle: Option<WindowHandle<ui::overlay::OverlayPopup>>,
     settings_completion_action: String,
     settings_clipboard: bool,
     settings_auto_extract: bool,
@@ -520,6 +521,7 @@ impl PdmApp {
             settings_download_overlay: true,
             overlay_collapsed: false,
             overlay_detailed: true,
+            overlay_handle: None,
             settings_completion_action: "none".to_string(),
             settings_clipboard: false,
             settings_auto_extract: false,
@@ -2308,6 +2310,9 @@ impl Render for PdmApp {
             tracing::info!("first frame rendered");
         }
         self.drain_events(window, cx);
+        if let Some(handle) = self.overlay_handle {
+            let _ = handle.update(cx, |_, _, cx| cx.notify());
+        }
         if self.search_focus_pending {
             self.search_focus_pending = false;
             let input = self.search_input.clone();
