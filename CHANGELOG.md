@@ -10,47 +10,25 @@ All notable changes to PDM are documented here. This project follows
 
 ### Added
 
-- Shared `pdm-headless` UI-free core behind `pdm-android-bridge`, scriptable
-  `pdm-cli` and MCP surfaces, plus browser extension per-site auto-capture
-  pause and recent captures (`52b497b`).
-- Frosted download overlay showing up to ten active downloads (`8cd723f`),
-  moved to `app/ui/overlay.rs` (`d72fd31`), detached as an always-on-top
-  movable popup window (`3f136f7`), and enhanced into a draggable compact
-  pill / desktop-pet mode (`d5c38ab`, `3495c1b`).
-- Release, prerelease, beta, and alpha update channels (`c0f1d5b`).
-- OpenCode, Claude Code, Antigravity, and Codex MCP setup tutorials on the
-  website (`9f1f229`).
-- Nightly fuzz targets (`fuzz_url`, `fuzz_filename`, `fuzz_segments`,
-  `fuzz_manifest`) (`9ab5c71`), CodeQL/secret scanning with CI test
-  backtraces (`d711114`), and CodeRabbit configuration/guidelines (`6732b6f`).
+- Shared `pdm-headless` UI-free core behind `pdm-android-bridge`, scriptable `pdm-cli` and MCP surfaces, plus browser extension per-site auto-capture pause and recent captures ([`52b497b`](https://github.com/Ahaduzzamankhan/pdm/commit/52b497b)).
+- Frosted download overlay showing up to ten active downloads ([`8cd723f`](https://github.com/Ahaduzzamankhan/pdm/commit/8cd723f)), moved to `app/ui/overlay.rs` ([`d72fd31`](https://github.com/Ahaduzzamankhan/pdm/commit/d72fd31)), detached as an always-on-top movable popup window ([`3f136f7`](https://github.com/Ahaduzzamankhan/pdm/commit/3f136f7)), and enhanced into a draggable compact pill / desktop-pet mode ([`d5c38ab`](https://github.com/Ahaduzzamankhan/pdm/commit/d5c38ab), [`3495c1b`](https://github.com/Ahaduzzamankhan/pdm/commit/3495c1b)).
+- Release, prerelease, beta, and alpha update channels ([`c0f1d5b`](https://github.com/Ahaduzzamankhan/pdm/commit/c0f1d5b)).
+- OpenCode, Claude Code, Antigravity, and Codex MCP setup tutorials on the website ([`9f1f229`](https://github.com/Ahaduzzamankhan/pdm/commit/9f1f229)).
+- Nightly fuzz targets (`fuzz_url`, `fuzz_filename`, `fuzz_segments`, `fuzz_manifest`) ([`9ab5c71`](https://github.com/Ahaduzzamankhan/pdm/commit/9ab5c71)), CodeQL/secret scanning with CI test backtraces ([`d711114`](https://github.com/Ahaduzzamankhan/pdm/commit/d711114)), and CodeRabbit configuration/guidelines ([`6732b6f`](https://github.com/Ahaduzzamankhan/pdm/commit/6732b6f)).
 
 ### Changed
 
-- Polished app UI with hover tooltips on buttons and controls, unified
-  radii, selected hover states, and update messages (`7a59ea6`).
-- Switched README badges to live Badgecraft badges with brand colors
-  (`06c3a73`, `e49b296`) and revised README presentation (`b2dc58d`).
+- Polished app UI with hover tooltips on buttons and controls, unified radii, selected hover states, and update messages ([`7a59ea6`](https://github.com/Ahaduzzamankhan/pdm/commit/7a59ea6)).
+- Switched README badges to live Badgecraft badges with brand colors ([`06c3a73`](https://github.com/Ahaduzzamankhan/pdm/commit/06c3a73), [`e49b296`](https://github.com/Ahaduzzamankhan/pdm/commit/e49b296)) and revised README presentation ([`b2dc58d`](https://github.com/Ahaduzzamankhan/pdm/commit/b2dc58d)).
 
 ### Fixed
 
-- Sidebar active indicator overlap (`nav_item`), light-mode close-button
-  hover icon color, toolbar search sizing, list header/row column
-  alignment, button size consistency, text input clipping and scrolled
-  hit-testing, overlay/notice positioning above the status bar, and
-  dashboard card polish (`ad0fb6a`).
-- Detached floating overlay stability and responsiveness: snapshot rendering
-  on first frame to prevent startup popup crash (`131497f`), boxed loaded
-  settings and window handle copy (`125f581`), auto-resize and modal click
-  blocking (`091a4e6`), immediate collapse/expand updates (`8b62d81`),
-  and clippy/type-inference cleanup (`acde465`, `2728dd1`).
-- Blocked IPv6 loopback hosts in automatic-fetch guard (`72ccc8d`).
-- Retried inbox writes and isolated MCP test directories (`141bf9c`), seeded
-  empty DB in MCP list test (`bb6df27`), formatted MCP test arguments
-  (`859cc9f`), and moved CLI tests to EOF in `main.rs` for clippy (`b730706`).
-- Allowed GitHub API in website CSP and cached release assets for download
-  cards (`a549c45`).
-- Fuzz workflow and lockfile hygiene (`a894c5c`, `6d125f8`, `98ce938`).
-
+- Sidebar active indicator overlap (`nav_item`), light-mode close-button hover icon color, toolbar search sizing, list header/row column alignment, button size consistency, text input clipping and scrolled hit-testing, overlay/notice positioning above the status bar, and dashboard card polish ([`ad0fb6a`](https://github.com/Ahaduzzamankhan/pdm/commit/ad0fb6a)).
+- Detached floating overlay stability and responsiveness: snapshot rendering on first frame to prevent startup popup crash ([`131497f`](https://github.com/Ahaduzzamankhan/pdm/commit/131497f)), boxed loaded settings and window handle copy ([`125f581`](https://github.com/Ahaduzzamankhan/pdm/commit/125f581)), auto-resize and modal click blocking ([`091a4e6`](https://github.com/Ahaduzzamankhan/pdm/commit/091a4e6)), immediate collapse/expand updates ([`8b62d81`](https://github.com/Ahaduzzamankhan/pdm/commit/8b62d81)), and clippy/type-inference cleanup ([`acde465`](https://github.com/Ahaduzzamankhan/pdm/commit/acde465), [`2728dd1`](https://github.com/Ahaduzzamankhan/pdm/commit/2728dd1)).
+- Blocked IPv6 loopback hosts in automatic-fetch guard ([`72ccc8d`](https://github.com/Ahaduzzamankhan/pdm/commit/72ccc8d)).
+- Retried inbox writes and isolated MCP test directories ([`141bf9c`](https://github.com/Ahaduzzamankhan/pdm/commit/141bf9c)), seeded empty DB in MCP list test ([`bb6df27`](https://github.com/Ahaduzzamankhan/pdm/commit/bb6df27)), formatted MCP test arguments ([`859cc9f`](https://github.com/Ahaduzzamankhan/pdm/commit/859cc9f)), and moved CLI tests to EOF in `main.rs` for clippy ([`b730706`](https://github.com/Ahaduzzamankhan/pdm/commit/b730706)).
+- Allowed GitHub API in website CSP and cached release assets for download cards ([`a549c45`](https://github.com/Ahaduzzamankhan/pdm/commit/a549c45)).
+- Fuzz workflow and lockfile hygiene ([`a894c5c`](https://github.com/Ahaduzzamankhan/pdm/commit/a894c5c), [`6d125f8`](https://github.com/Ahaduzzamankhan/pdm/commit/6d125f8), [`98ce938`](https://github.com/Ahaduzzamankhan/pdm/commit/98ce938)).
 ## [0.4.1] - 2026-12-16
 
 ### Fixed
