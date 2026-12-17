@@ -144,6 +144,7 @@ fn render_overlay_card(
     floating: bool,
     app: Entity<PdmApp>,
     max_rows: usize,
+    popup: Option<Entity<OverlayPopup>>,
 ) -> AnyElement {
     let glass_bg = Hsla {
         a: 0.74,
@@ -271,6 +272,7 @@ fn render_overlay_card(
         );
     if floating {
         let collapse_app = app.clone();
+        let collapse_popup = popup.clone();
         let close_app = app.clone();
         header = header
             .child(
@@ -286,6 +288,9 @@ fn render_overlay_card(
                                 app.overlay_collapsed = true;
                                 cx.notify();
                             });
+                            if let Some(popup) = collapse_popup.as_ref() {
+                                popup.update(cx, |_, cx| cx.notify());
+                            }
                         }),
                 ),
             )
@@ -659,7 +664,14 @@ impl Render for OverlayPopup {
             Some(data) if data.collapsed => {
                 render_compact_overlay(&data, &palette, self.app.clone(), popup)
             }
-            Some(data) => render_overlay_card(&data, &palette, true, self.app.clone(), max_rows),
+            Some(data) => render_overlay_card(
+                &data,
+                &palette,
+                true,
+                self.app.clone(),
+                max_rows,
+                Some(popup),
+            ),
             None => {
                 let app = self.app.clone();
                 div()
@@ -837,6 +849,7 @@ impl PdmApp {
             false,
             cx.entity(),
             OVERLAY_MAX_ROWS,
+            None,
         ))
     }
 
