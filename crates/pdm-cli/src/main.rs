@@ -1309,6 +1309,30 @@ async fn run() -> CliResult<()> {
     }
 }
 
+fn error_label(code: &str) -> String {
+    let colored = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    if colored {
+        format!("\u{1b}[{code}merror:\u{1b}[0m")
+    } else {
+        "error:".to_string()
+    }
+}
+
+#[tokio::main(flavor = "multi_thread")]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::from(0),
+        Err(CliError::Usage(msg)) => {
+            eprintln!("{} {msg}", error_label("1;33"));
+            ExitCode::from(2)
+        }
+        Err(CliError::Runtime(msg)) => {
+            eprintln!("{} {msg}", error_label("1;31"));
+            ExitCode::from(1)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1332,29 +1356,5 @@ mod tests {
         assert!(is_terminal_status("canceled"));
         assert!(!is_terminal_status("downloading"));
         assert!(!is_terminal_status("paused"));
-    }
-}
-
-fn error_label(code: &str) -> String {
-    let colored = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    if colored {
-        format!("\u{1b}[{code}merror:\u{1b}[0m")
-    } else {
-        "error:".to_string()
-    }
-}
-
-#[tokio::main(flavor = "multi_thread")]
-async fn main() -> ExitCode {
-    match run().await {
-        Ok(()) => ExitCode::from(0),
-        Err(CliError::Usage(msg)) => {
-            eprintln!("{} {msg}", error_label("1;33"));
-            ExitCode::from(2)
-        }
-        Err(CliError::Runtime(msg)) => {
-            eprintln!("{} {msg}", error_label("1;31"));
-            ExitCode::from(1)
-        }
     }
 }
