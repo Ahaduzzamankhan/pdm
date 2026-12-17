@@ -1245,6 +1245,7 @@ bash tools/check-versions.sh  # reads manifests only — allowed locally
 # crates (pdm-app, pdm-ui, installer-ui) and everything Android
 # (Gradle, cargo-ndk, Android-target cargo). Push and poll CI instead:
 #   ci.yml · installer-ci.yml · android.yml · pages.yml · release.yml
+#   fuzz.yml (nightly cargo-fuzz, weekly long runs) · security.yml (CodeQL + gitleaks)
 #
 # Signing, packaging and publishing are release.yml only. Setup, secrets
 # and the trigger/retrieve steps: docs/BUILD_AND_RELEASE.md
@@ -1255,6 +1256,13 @@ Android especially. CI validates the GPUI app on Windows/macOS/Linux
 runners and builds the Android APKs (arm64-v8a / armeabi-v7a / x86_64
 splits + universal) in `android.yml`. There is no "compile-check it
 quickly on this machine" exception.
+
+**CodeRabbit:** PR reviews are configured in `.coderabbit.yaml` (V2 schema,
+`chill` profile, auto + incremental reviews) with guidelines in
+`.coderabbit/instructions.md` (machine-consumed copies in
+`.coderabbit/instructions/*.md`, scoped per subsystem). Treat its findings
+like any review: verify against the code and AGENT.md before acting, and
+never let it override the golden rules in §2.
 
 ### 14.2 Workflows
 
