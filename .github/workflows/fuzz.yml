@@ -39,7 +39,6 @@ jobs:
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked
       - name: Run fuzz targets
-        working-directory: fuzz
         run: |
           SECONDS="${{ github.event.inputs.seconds || (github.event_name == 'schedule' && '600' || '60') }}"
           for target in fuzz_url fuzz_filename fuzz_segments fuzz_manifest; do
