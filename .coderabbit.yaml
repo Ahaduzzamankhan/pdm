@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: en-US
+tone_instructions: "Professional, direct, technically precise. Report only evidence-backed defects with impact and remediation. No praise padding, speculative vulnerabilities, or style-only feedback."
+inheritance: false
+reviews:
+  profile: chill
+  high_level_summary: true
+  collapse_walkthrough: false
+  review_status: true
+  suggested_reviewers: true
+  auto_assign_reviewers: false
+  merge_risk_instructions: |
+    Classify by subsystem impact, not diff size. High risk: download engine and transports (crates/download-engine, crates/pdm-transport-*), filesystem writes and resume/segment persistence (crates/pdm-app/src/database, services/queue_service.rs, services/session.rs), security-sensitive networking (crates/pdm-network, redirect and URL handling), updater and installer mechanisms (crates/pdm-app/src/update, installer/, release workflow signing and checksums), unsafe blocks, and breaking changes to settings keys, the DB schema, file protocols (inbox, commands, native host), or CLI/MCP tool contracts. Medium risk: cross-subsystem refactors, dependency upgrades (especially networking, TLS, crypto), scheduler or retry policy changes. Low risk: documentation, tests-only changes, isolated UI rendering changes with no data-path impact, comment/formatting-only changes. A small diff touching high-risk paths is still high risk.
+  security_risk_instructions: |
+    Prioritize exploitable issues: remote code execution, arbitrary file write, path traversal, SSRF (including redirects to internal or cloud-metadata addresses), command injection, memory safety, insecure update/install mechanisms, dependency vulnerabilities, privilege escalation, and sensitive data exposure (credentialed URLs, cookies, tokens in logs). Treat all external input as untrusted: server responses, redirect targets, archive contents, file names, HTTP headers, browser-extension captures, CLI/MCP arguments, and update manifests. For every security finding state: affected component, attack preconditions, potential impact, concrete evidence (file/line and data flow), and recommended remediation. Distinguish exploitable vulnerabilities from theoretical hardening concerns; never claim a vulnerability without evidence.
+  path_filters:
+    - "!vendor/**"
+    - "!**/Cargo.lock"
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+  tools:
+    clippy:
+      enabled: true
+    gitleaks:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    shellcheck:
+      enabled: true
+    yamllint:
+      enabled: true
+    osvScanner:
+      enabled: true
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENT.md"
+      - ".coderabbit/instructions.md"
+  learnings:
+    scope: local
+  automatic_linking_mode: disabled
+chat:
+  auto_reply: true

@@ -10,6 +10,8 @@
 !tombi.toml
 !.cargo/
 !.github/
+!.coderabbit.yaml
+!.coderabbit/
 !Cargo.toml
 !Cargo.lock
 !README.md
