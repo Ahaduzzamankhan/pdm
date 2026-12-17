@@ -27,6 +27,7 @@ struct OverlayData {
     known_total: i64,
     known_downloaded: i64,
     detailed: bool,
+    collapsed: bool,
     tx: Sender<Command>,
 }
 
@@ -66,6 +67,7 @@ impl OverlayData {
             total: rows.len(),
             tx: app.cmd_tx.clone(),
             detailed: app.overlay_detailed,
+            collapsed: app.overlay_collapsed,
             rows,
             active_count,
             total_speed,
@@ -89,7 +91,10 @@ impl OverlayData {
 
 const OVERLAY_WIDTH: f32 = 350.0;
 const OVERLAY_MAX_ROWS: usize = 10;
-const OVERLAY_EMPTY_HEIGHT: f32 = 56.0;
+const OVERLAY_EMPTY_WIDTH: f32 = 220.0;
+const OVERLAY_EMPTY_HEIGHT: f32 = 48.0;
+const OVERLAY_COMPACT_WIDTH: f32 = 232.0;
+const OVERLAY_COMPACT_HEIGHT: f32 = 44.0;
 
 fn overlay_row_height(detailed: bool) -> f32 {
     if detailed { 98.0 } else { 78.0 }
@@ -103,6 +108,33 @@ fn overlay_max_rows(max_height: f32, detailed: bool, has_progress: bool) -> usiz
     let base = if has_progress { 136.0 } else { 120.0 };
     let fit = ((max_height - base) / overlay_row_height(detailed)).floor();
     (fit.max(1.0) as usize).min(OVERLAY_MAX_ROWS)
+}
+
+/// Width, height, and row cap for the popup in its current mode.
+fn overlay_desired_size(
+    data: Option<&OverlayData>,
+    disp_w: f32,
+    available_height: f32,
+) -> (f32, f32, usize) {
+    let width = match data {
+        Some(d) if !d.rows.is_empty() && d.collapsed => OVERLAY_COMPACT_WIDTH,
+        Some(d) if !d.rows.is_empty() => OVERLAY_WIDTH,
+        _ => OVERLAY_EMPTY_WIDTH,
+    }
+    .min(disp_w.max(1.0));
+    match data {
+        Some(d) if !d.rows.is_empty() && d.collapsed => {
+            (width, OVERLAY_COMPACT_HEIGHT.min(available_height), 0)
+        }
+        Some(d) if !d.rows.is_empty() => {
+            let has_progress = d.known_total > 0;
+            let max_rows = overlay_max_rows(available_height, d.detailed, has_progress);
+            let shown = d.rows.len().min(max_rows);
+            let height = overlay_card_height(shown, d.detailed, has_progress).min(available_height);
+            (width, height, max_rows)
+        }
+        _ => (width, OVERLAY_EMPTY_HEIGHT.min(available_height), 0),
+    }
 }
 
 /// Shared frosted card for the inline corner and the floating popup window.
@@ -147,6 +179,8 @@ fn render_overlay_card(
             .border_1()
             .border_color(glass_border)
             .bg(glass_bg)
+            .window_control_area(WindowControlArea::Drag)
+            .on_mouse_down(MouseButton::Left, overlay_drag_handler)
     } else {
         div()
             .id("dl-overlay")
@@ -165,7 +199,7 @@ fn render_overlay_card(
             .bg(glass_bg)
             .shadow_lg()
     };
-    let mut title = div()
+    let title = div()
         .flex()
         .flex_row()
         .items_center()
@@ -212,11 +246,6 @@ fn render_overlay_card(
                     ))
                 }),
         );
-    if floating {
-        title = title
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(MouseButton::Left, overlay_drag_handler);
-    }
     let detail_app = app.clone();
     let mut header = div()
         .flex()
@@ -225,40 +254,63 @@ fn render_overlay_card(
         .gap_2()
         .child(title)
         .child(
-            Button::new("dl-overlay-detail")
-                .rounded(px(6.0))
-                .ghost()
-                .xsmall()
-                .compact()
-                .icon(AssetIcon::ListChecks)
-                .on_click(move |_, _, cx| {
-                    detail_app.update(cx, |app, cx| {
-                        app.overlay_detailed = !app.overlay_detailed;
-                        cx.notify();
-                    });
-                }),
+            div().flex().occlude().child(
+                Button::new("dl-overlay-detail")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .icon(AssetIcon::ListChecks)
+                    .on_click(move |_, _, cx| {
+                        detail_app.update(cx, |app, cx| {
+                            app.overlay_detailed = !app.overlay_detailed;
+                            cx.notify();
+                        });
+                    }),
+            ),
         );
     if floating {
+        let collapse_app = app.clone();
         let close_app = app.clone();
-        header = header.child(
-            Button::new("dl-overlay-close")
-                .rounded(px(6.0))
-                .ghost()
-                .xsmall()
-                .compact()
-                .icon(AssetIcon::X)
-                .on_click(move |_, window, cx| {
-                    let bounds = window.bounds();
-                    let x = f32::from(bounds.origin.x) as i64;
-                    let y = f32::from(bounds.origin.y) as i64;
-                    window.remove_window();
-                    close_app.update(cx, |app, cx| {
-                        app.persist_overlay_position(x, y);
-                        app.overlay_handle = None;
-                        cx.notify();
-                    });
-                }),
-        );
+        header = header
+            .child(
+                div().flex().occlude().child(
+                    Button::new("dl-overlay-float-collapse")
+                        .rounded(px(6.0))
+                        .ghost()
+                        .xsmall()
+                        .compact()
+                        .icon(AssetIcon::Minus)
+                        .on_click(move |_, _, cx| {
+                            collapse_app.update(cx, |app, cx| {
+                                app.overlay_collapsed = true;
+                                cx.notify();
+                            });
+                        }),
+                ),
+            )
+            .child(
+                div().flex().occlude().child(
+                    Button::new("dl-overlay-close")
+                        .rounded(px(6.0))
+                        .ghost()
+                        .xsmall()
+                        .compact()
+                        .icon(AssetIcon::X)
+                        .on_click(move |_, window, cx| {
+                            let bounds = window.bounds();
+                            let x = f32::from(bounds.origin.x) as i64;
+                            let y = f32::from(bounds.origin.y) as i64;
+                            window.remove_window();
+                            close_app.update(cx, |app, cx| {
+                                app.persist_overlay_position(x, y);
+                                app.overlay_handle = None;
+                                app.overlay_collapsed = false;
+                                cx.notify();
+                            });
+                        }),
+                ),
+            );
     } else {
         let pop_app = app.clone();
         let collapse_app = app.clone();
@@ -272,7 +324,7 @@ fn render_overlay_card(
                     .icon(AssetIcon::ExternalLink)
                     .on_click(move |_, window, cx| {
                         pop_app.update(cx, |app, cx| {
-                            app.detach_overlay(window, cx);
+                            app.detach_overlay(window, cx, false);
                         });
                     }),
             )
@@ -283,10 +335,9 @@ fn render_overlay_card(
                     .xsmall()
                     .compact()
                     .icon(AssetIcon::Minus)
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         collapse_app.update(cx, |app, cx| {
-                            app.overlay_collapsed = true;
-                            cx.notify();
+                            app.detach_overlay(window, cx, true);
                         });
                     }),
             );
@@ -355,6 +406,7 @@ fn render_overlay_card(
                             .flex_1()
                             .min_w_0()
                             .cursor_pointer()
+                            .occlude()
                             .on_click(move |_, _, cx| {
                                 open_app.update(cx, |app, cx| {
                                     app.selection = vec![open_id.clone()];
@@ -381,23 +433,28 @@ fn render_overlay_card(
                         FontWeight::NORMAL,
                     ))
                     .child(
-                        Button::new(SharedString::from(format!("dl-overlay-act-{action_id}")))
-                            .rounded(px(6.0))
-                            .ghost()
-                            .xsmall()
-                            .compact()
-                            .icon(action_icon)
-                            .on_click(move |_, _, cx| {
-                                let _ = action_tx.send(if is_resume {
-                                    Command::Start(vec![action_id.clone()])
-                                } else {
-                                    Command::Pause(vec![action_id.clone()])
-                                });
-                                action_app.update(cx, |_, cx| cx.notify());
-                            }),
+                        div().flex().occlude().child(
+                            Button::new(SharedString::from(format!("dl-overlay-act-{action_id}")))
+                                .rounded(px(6.0))
+                                .ghost()
+                                .xsmall()
+                                .compact()
+                                .icon(action_icon)
+                                .on_click(move |_, _, cx| {
+                                    let _ = action_tx.send(if is_resume {
+                                        Command::Start(vec![action_id.clone()])
+                                    } else {
+                                        Command::Pause(vec![action_id.clone()])
+                                    });
+                                    action_app.update(cx, |_, cx| cx.notify());
+                                }),
+                        ),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("dl-overlay-cancel-{cancel_id}")))
+                        div().flex().occlude().child(
+                            Button::new(SharedString::from(format!(
+                                "dl-overlay-cancel-{cancel_id}"
+                            )))
                             .rounded(px(6.0))
                             .ghost()
                             .xsmall()
@@ -407,6 +464,7 @@ fn render_overlay_card(
                                 let _ = cancel_tx.send(Command::Cancel(vec![cancel_id.clone()]));
                                 cancel_app.update(cx, |_, cx| cx.notify());
                             }),
+                        ),
                     ),
             )
             .child(progress_bar(
@@ -471,6 +529,103 @@ fn render_overlay_card(
     card.into_any_element()
 }
 
+/// Compact floating pill rendered by the detached popup window.
+fn render_compact_overlay(
+    data: &OverlayData,
+    palette: &Palette,
+    app: Entity<PdmApp>,
+    popup: Entity<OverlayPopup>,
+) -> AnyElement {
+    let glass_bg = Hsla {
+        a: 0.74,
+        ..palette.surface_raised
+    };
+    let glass_border = Hsla {
+        a: 0.32,
+        ..palette.text
+    };
+    let label = if data.active_count > 0 {
+        format!("{} active", data.active_count)
+    } else {
+        format!("{} waiting", data.total)
+    };
+    let expand_app = app.clone();
+    let close_app = app;
+    div()
+        .id("dl-overlay-compact")
+        .w_full()
+        .h_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .pl_3()
+        .pr_1()
+        .rounded_full()
+        .border_1()
+        .border_color(glass_border)
+        .bg(glass_bg)
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, overlay_drag_handler)
+        .child(icon_element(
+            AssetIcon::CloudDownload,
+            palette.primary,
+            px(16.0),
+        ))
+        .child(text_element(
+            label,
+            palette.text,
+            px(12.0),
+            FontWeight::SEMIBOLD,
+        ))
+        .child(mono_element(
+            format::format_speed(data.total_speed),
+            palette.faint,
+            px(11.0),
+            FontWeight::NORMAL,
+        ))
+        .child(
+            div().flex().occlude().child(
+                Button::new("dl-overlay-compact-expand")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .icon(AssetIcon::ListChecks)
+                    .on_click(move |_, _, cx| {
+                        expand_app.update(cx, |app, cx| {
+                            app.overlay_collapsed = false;
+                            cx.notify();
+                        });
+                        popup.update(cx, |_, cx| cx.notify());
+                    }),
+            ),
+        )
+        .child(
+            div().flex().occlude().child(
+                Button::new("dl-overlay-compact-close")
+                    .rounded(px(6.0))
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .icon(AssetIcon::X)
+                    .on_click(move |_, window, cx| {
+                        let bounds = window.bounds();
+                        let x = f32::from(bounds.origin.x) as i64;
+                        let y = f32::from(bounds.origin.y) as i64;
+                        window.remove_window();
+                        close_app.update(cx, |app, cx| {
+                            app.persist_overlay_position(x, y);
+                            app.overlay_handle = None;
+                            app.overlay_collapsed = false;
+                            cx.notify();
+                        });
+                    }),
+            ),
+        )
+        .into_any_element()
+}
+
 /// Root view of the detached, always-on-top popup window.
 pub(crate) struct OverlayPopup {
     app: Entity<PdmApp>,
@@ -498,8 +653,12 @@ impl Render for OverlayPopup {
                 OverlayData::from_app(app)
             }
         };
+        let popup = cx.entity();
         let max_rows = fit_overlay_window(window, cx, data.as_ref());
         match data {
+            Some(data) if data.collapsed => {
+                render_compact_overlay(&data, &palette, self.app.clone(), popup)
+            }
             Some(data) => render_overlay_card(&data, &palette, true, self.app.clone(), max_rows),
             None => {
                 let app = self.app.clone();
@@ -508,57 +667,49 @@ impl Render for OverlayPopup {
                     .w_full()
                     .h_full()
                     .flex()
+                    .flex_row()
                     .items_center()
-                    .justify_center()
+                    .gap_2()
+                    .px_3()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(Hsla {
+                        a: 0.32,
+                        ..palette.text
+                    })
+                    .bg(Hsla {
+                        a: 0.74,
+                        ..palette.surface_raised
+                    })
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, overlay_drag_handler)
+                    .child(div().flex_1().min_w_0().child(text_element(
+                        "No active downloads",
+                        palette.text,
+                        px(12.0),
+                        FontWeight::MEDIUM,
+                    )))
                     .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .px_3()
-                            .py_2()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(Hsla {
-                                a: 0.32,
-                                ..palette.text
-                            })
-                            .bg(Hsla {
-                                a: 0.74,
-                                ..palette.surface_raised
-                            })
-                            .child(
-                                div()
-                                    .id("dl-overlay-empty-drag")
-                                    .window_control_area(WindowControlArea::Drag)
-                                    .on_mouse_down(MouseButton::Left, overlay_drag_handler)
-                                    .child(text_element(
-                                        "No active downloads",
-                                        palette.text,
-                                        px(12.0),
-                                        FontWeight::MEDIUM,
-                                    )),
-                            )
-                            .child(
-                                Button::new("dl-overlay-empty-close")
-                                    .rounded(px(6.0))
-                                    .ghost()
-                                    .xsmall()
-                                    .compact()
-                                    .icon(AssetIcon::X)
-                                    .on_click(move |_, window, cx| {
-                                        let bounds = window.bounds();
-                                        let x = f32::from(bounds.origin.x) as i64;
-                                        let y = f32::from(bounds.origin.y) as i64;
-                                        window.remove_window();
-                                        app.update(cx, |app, cx| {
-                                            app.persist_overlay_position(x, y);
-                                            app.overlay_handle = None;
-                                            cx.notify();
-                                        });
-                                    }),
-                            ),
+                        div().flex().occlude().child(
+                            Button::new("dl-overlay-empty-close")
+                                .rounded(px(6.0))
+                                .ghost()
+                                .xsmall()
+                                .compact()
+                                .icon(AssetIcon::X)
+                                .on_click(move |_, window, cx| {
+                                    let bounds = window.bounds();
+                                    let x = f32::from(bounds.origin.x) as i64;
+                                    let y = f32::from(bounds.origin.y) as i64;
+                                    window.remove_window();
+                                    app.update(cx, |app, cx| {
+                                        app.persist_overlay_position(x, y);
+                                        app.overlay_handle = None;
+                                        app.overlay_collapsed = false;
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
                     )
                     .into_any_element()
             }
@@ -691,6 +842,7 @@ impl PdmApp {
 
     /// Close the floating popup and return the overlay inline.
     pub(crate) fn close_overlay_window(&mut self, cx: &mut Context<Self>) {
+        self.overlay_collapsed = false;
         if let Some(handle) = self.overlay_handle.take() {
             let mut pos = None;
             let _ = handle.update(cx, |_, window, _| {
@@ -719,19 +871,23 @@ impl PdmApp {
     }
 
     /// Open the detached always-on-top popup near the main window corner.
-    pub(crate) fn detach_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn detach_overlay(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        compact: bool,
+    ) {
         if self.overlay_handle.is_some() {
             return;
         }
+        let previous_collapsed = self.overlay_collapsed;
+        self.overlay_collapsed = compact;
         let Some(data) = OverlayData::from_app(self) else {
+            self.overlay_collapsed = previous_collapsed;
             return;
         };
         let (disp_x, disp_y, disp_w, disp_h) = overlay_display_bounds(window, cx);
-        let has_progress = data.known_total > 0;
-        let max_rows = overlay_max_rows(disp_h, data.detailed, has_progress);
-        let shown = data.rows.len().min(max_rows);
-        let height = overlay_card_height(shown, data.detailed, has_progress).min(disp_h.max(1.0));
-        let width = OVERLAY_WIDTH.min(disp_w.max(1.0));
+        let (width, height, _) = overlay_desired_size(Some(&data), disp_w, disp_h);
         let main_bounds = window.bounds();
         let (origin_x, origin_y) = match (self.settings.overlay_x, self.settings.overlay_y) {
             (Some(x), Some(y)) => (
@@ -820,12 +976,14 @@ impl PdmApp {
         }) {
             Ok(handle) => {
                 self.overlay_handle = Some(handle);
-                self.overlay_collapsed = false;
                 if let Some(handle) = self.overlay_handle {
                     let _ = handle.update(cx, |_, window, _| pin_overlay_on_top(window));
                 }
             }
-            Err(err) => tracing::error!(error = %err, "failed to open overlay popup"),
+            Err(err) => {
+                self.overlay_collapsed = previous_collapsed;
+                tracing::error!(error = %err, "failed to open overlay popup");
+            }
         }
         cx.notify();
     }
@@ -869,18 +1027,8 @@ fn fit_overlay_window(window: &mut Window, cx: &App, data: Option<&OverlayData>)
     let cur_y = f32::from(bounds.origin.y);
     let cur_w = f32::from(bounds.size.width);
     let cur_h = f32::from(bounds.size.height);
-    let width = OVERLAY_WIDTH.min(disp_w.max(1.0));
     let available_height = overlay_available_height(disp_y, disp_h, cur_y);
-    let (height, max_rows) = match data {
-        Some(d) if !d.rows.is_empty() => {
-            let has_progress = d.known_total > 0;
-            let max_rows = overlay_max_rows(available_height, d.detailed, has_progress);
-            let shown = d.rows.len().min(max_rows);
-            let height = overlay_card_height(shown, d.detailed, has_progress).min(available_height);
-            (height, max_rows)
-        }
-        _ => (OVERLAY_EMPTY_HEIGHT.min(available_height), 0),
-    };
+    let (width, height, max_rows) = overlay_desired_size(data, disp_w, available_height);
     let max_x = (disp_x + disp_w - width).max(disp_x);
     let max_y = (disp_y + disp_h - height).max(disp_y);
     let target_x = cur_x.clamp(disp_x, max_x);
@@ -919,7 +1067,7 @@ fn move_overlay_window(window: &Window, x: f32, y: f32) {
 #[cfg(not(windows))]
 fn move_overlay_window(_window: &Window, _x: f32, _y: f32) {}
 
-/// Start a native window drag from the overlay title.
+/// Start a native window drag from an overlay drag area.
 fn overlay_drag_handler(event: &MouseDownEvent, window: &mut Window, cx: &mut App) {
     if event.click_count >= 2 {
         cx.stop_propagation();
