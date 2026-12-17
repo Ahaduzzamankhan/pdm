@@ -757,7 +757,7 @@ impl PdmApp {
         let main_window = window.window_handle();
         let initial = data.clone();
         match cx.open_window(options, move |_window, cx| {
-            cx.new(|cx| {
+            cx.new(|cx: &mut Context<OverlayPopup>| {
                 let tick_app = app_entity.clone();
                 let tick = cx.spawn(async move |this, cx| {
                     loop {
