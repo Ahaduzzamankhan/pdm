@@ -213,7 +213,7 @@ fn render_overlay_card(
                 .compact()
                 .icon(AssetIcon::ListChecks)
                 .on_click(move |_, _, cx| {
-                    let _ = detail_app.update(cx, |app, cx| {
+                    detail_app.update(cx, |app, cx| {
                         app.overlay_detailed = !app.overlay_detailed;
                         cx.notify();
                     });
@@ -233,7 +233,7 @@ fn render_overlay_card(
                     let x = f32::from(bounds.origin.x) as i64;
                     let y = f32::from(bounds.origin.y) as i64;
                     window.remove_window();
-                    let _ = close_app.update(cx, |app, cx| {
+                    close_app.update(cx, |app, cx| {
                         app.persist_overlay_position(x, y);
                         app.overlay_handle = None;
                         cx.notify();
@@ -252,7 +252,7 @@ fn render_overlay_card(
                     .compact()
                     .icon(AssetIcon::ExternalLink)
                     .on_click(move |_, window, cx| {
-                        let _ = pop_app.update(cx, |app, cx| {
+                        pop_app.update(cx, |app, cx| {
                             app.detach_overlay(window, cx);
                         });
                     }),
@@ -265,7 +265,7 @@ fn render_overlay_card(
                     .compact()
                     .icon(AssetIcon::Minus)
                     .on_click(move |_, _, cx| {
-                        let _ = collapse_app.update(cx, |app, cx| {
+                        collapse_app.update(cx, |app, cx| {
                             app.overlay_collapsed = true;
                             cx.notify();
                         });
@@ -337,7 +337,7 @@ fn render_overlay_card(
                             .min_w_0()
                             .cursor_pointer()
                             .on_click(move |_, _, cx| {
-                                let _ = open_app.update(cx, |app, cx| {
+                                open_app.update(cx, |app, cx| {
                                     app.selection = vec![open_id.clone()];
                                     app.focused_id = Some(open_id.clone());
                                     app.goto_filter(Filter::All, cx);
@@ -374,7 +374,7 @@ fn render_overlay_card(
                                 } else {
                                     Command::Pause(vec![action_id.clone()])
                                 });
-                                let _ = action_app.update(cx, |_, cx| cx.notify());
+                                action_app.update(cx, |_, cx| cx.notify());
                             }),
                     )
                     .child(
@@ -386,7 +386,7 @@ fn render_overlay_card(
                             .icon(AssetIcon::X)
                             .on_click(move |_, _, cx| {
                                 let _ = cancel_tx.send(Command::Cancel(vec![cancel_id.clone()]));
-                                let _ = cancel_app.update(cx, |_, cx| cx.notify());
+                                cancel_app.update(cx, |_, cx| cx.notify());
                             }),
                     ),
             )
@@ -532,7 +532,7 @@ impl Render for OverlayPopup {
                                         let x = f32::from(bounds.origin.x) as i64;
                                         let y = f32::from(bounds.origin.y) as i64;
                                         window.remove_window();
-                                        let _ = app.update(cx, |app, cx| {
+                                        app.update(cx, |app, cx| {
                                             app.persist_overlay_position(x, y);
                                             app.overlay_handle = None;
                                             cx.notify();
@@ -765,10 +765,10 @@ impl PdmApp {
                             .timer(Duration::from_millis(400))
                             .await;
                         let alive = this.update(cx, |popup, cx| {
-                            if let Some(main_handle) = popup.main_window.clone() {
+                            if let Some(main_handle) = popup.main_window {
                                 let app = popup.app.clone();
                                 let _ = cx.update_window(main_handle, move |_, window, cx| {
-                                    let _ = app.update(cx, |app, cx| {
+                                    app.update(cx, |app, cx| {
                                         app.drain_events(window, cx);
                                     });
                                 });
@@ -780,7 +780,7 @@ impl PdmApp {
                                 if let Some(bounds) = popup.last_bounds.as_ref() {
                                     let x = f32::from(bounds.origin.x) as i64;
                                     let y = f32::from(bounds.origin.y) as i64;
-                                    let _ = tick_app.update(cx, |app, _| {
+                                    tick_app.update(cx, |app, _| {
                                         app.persist_overlay_position(x, y);
                                     });
                                 }
