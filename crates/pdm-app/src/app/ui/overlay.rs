@@ -1,6 +1,7 @@
 //! Frosted corner popup with detailed in-progress download status.
 
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::*;
@@ -145,12 +146,13 @@ fn render_overlay_card(
             .bg(glass_bg)
             .shadow_lg()
     };
-    let detail_app = app.clone();
-    let mut header = div()
+    let mut title = div()
         .flex()
         .flex_row()
         .items_center()
         .gap_2()
+        .flex_1()
+        .min_w_0()
         .child(icon_element(
             AssetIcon::CloudDownload,
             palette.primary,
@@ -190,7 +192,19 @@ fn render_overlay_card(
                         FontWeight::NORMAL,
                     ))
                 }),
-        )
+        );
+    if floating {
+        title = title
+            .window_control_area(WindowControlArea::Drag)
+            .on_mouse_down(MouseButton::Left, overlay_drag_handler);
+    }
+    let detail_app = app.clone();
+    let mut header = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(title)
         .child(
             Button::new("dl-overlay-detail")
                 .rounded(px(6.0))
@@ -215,21 +229,17 @@ fn render_overlay_card(
                 .compact()
                 .icon(AssetIcon::X)
                 .on_click(move |_, window, cx| {
+                    let bounds = window.bounds();
+                    let x = f32::from(bounds.origin.x) as i64;
+                    let y = f32::from(bounds.origin.y) as i64;
                     window.remove_window();
                     let _ = close_app.update(cx, |app, cx| {
+                        app.persist_overlay_position(x, y);
                         app.overlay_handle = None;
                         cx.notify();
                     });
                 }),
         );
-        header = header
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(MouseButton::Left, |event, window, cx| {
-                cx.stop_propagation();
-                if event.click_count < 2 {
-                    window.start_window_move();
-                }
-            });
     } else {
         let pop_app = app.clone();
         let collapse_app = app.clone();
@@ -445,11 +455,21 @@ fn render_overlay_card(
 /// Root view of the detached, always-on-top popup window.
 pub(crate) struct OverlayPopup {
     app: Entity<PdmApp>,
+    main_window: Option<AnyWindowHandle>,
     initial: Option<OverlayData>,
+    last_bounds: Option<Bounds<Pixels>>,
+    last_move: Instant,
+    dirty: bool,
 }
 
 impl Render for OverlayPopup {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bounds = window.bounds();
+        if self.last_bounds.as_ref() != Some(&bounds) {
+            self.last_bounds = Some(bounds);
+            self.last_move = Instant::now();
+            self.dirty = true;
+        }
         let palette = Palette::from_theme(cx);
         // First frame may run inside an app update; use the snapshot.
         let data = match self.initial.take() {
@@ -488,12 +508,18 @@ impl Render for OverlayPopup {
                                 a: 0.74,
                                 ..palette.surface_raised
                             })
-                            .child(text_element(
-                                "No active downloads",
-                                palette.text,
-                                px(12.0),
-                                FontWeight::MEDIUM,
-                            ))
+                            .child(
+                                div()
+                                    .id("dl-overlay-empty-drag")
+                                    .window_control_area(WindowControlArea::Drag)
+                                    .on_mouse_down(MouseButton::Left, overlay_drag_handler)
+                                    .child(text_element(
+                                        "No active downloads",
+                                        palette.text,
+                                        px(12.0),
+                                        FontWeight::MEDIUM,
+                                    )),
+                            )
                             .child(
                                 Button::new("dl-overlay-empty-close")
                                     .rounded(px(6.0))
@@ -502,8 +528,12 @@ impl Render for OverlayPopup {
                                     .compact()
                                     .icon(AssetIcon::X)
                                     .on_click(move |_, window, cx| {
+                                        let bounds = window.bounds();
+                                        let x = f32::from(bounds.origin.x) as i64;
+                                        let y = f32::from(bounds.origin.y) as i64;
                                         window.remove_window();
                                         let _ = app.update(cx, |app, cx| {
+                                            app.persist_overlay_position(x, y);
                                             app.overlay_handle = None;
                                             cx.notify();
                                         });
@@ -636,9 +666,30 @@ impl PdmApp {
     /// Close the floating popup and return the overlay inline.
     pub(crate) fn close_overlay_window(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.overlay_handle.take() {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            let mut pos = None;
+            let _ = handle.update(cx, |_, window, _| {
+                let bounds = window.bounds();
+                pos = Some((
+                    f32::from(bounds.origin.x) as i64,
+                    f32::from(bounds.origin.y) as i64,
+                ));
+                window.remove_window();
+            });
+            if let Some((x, y)) = pos {
+                self.persist_overlay_position(x, y);
+            }
         }
         cx.notify();
+    }
+
+    /// Remember the floating overlay position for the next run.
+    pub(crate) fn persist_overlay_position(&mut self, x: i64, y: i64) {
+        if self.settings.overlay_x == Some(x) && self.settings.overlay_y == Some(y) {
+            return;
+        }
+        self.settings.overlay_x = Some(x);
+        self.settings.overlay_y = Some(y);
+        let _ = self.cmd_tx.send(Command::SaveOverlayPosition { x, y });
     }
 
     /// Open the detached always-on-top popup near the main window corner.
@@ -667,12 +718,22 @@ impl PdmApp {
         height = height.clamp(220.0, (disp_h - 24.0).max(220.0));
         let width = 350.0_f32;
         let main_bounds = window.bounds();
-        let origin_x =
-            (f32::from(main_bounds.origin.x) + f32::from(main_bounds.size.width) - width - 12.0)
-                .clamp(disp_x, (disp_x + disp_w - width).max(disp_x));
-        let origin_y =
-            (f32::from(main_bounds.origin.y) + f32::from(main_bounds.size.height) - height - 12.0)
-                .clamp(disp_y, (disp_y + disp_h - height).max(disp_y));
+        let (origin_x, origin_y) = match (self.settings.overlay_x, self.settings.overlay_y) {
+            (Some(x), Some(y)) => (
+                (x as f32).clamp(disp_x, (disp_x + disp_w - width).max(disp_x)),
+                (y as f32).clamp(disp_y, (disp_y + disp_h - height).max(disp_y)),
+            ),
+            _ => (
+                (f32::from(main_bounds.origin.x) + f32::from(main_bounds.size.width)
+                    - width
+                    - 12.0)
+                    .clamp(disp_x, (disp_x + disp_w - width).max(disp_x)),
+                (f32::from(main_bounds.origin.y) + f32::from(main_bounds.size.height)
+                    - height
+                    - 12.0)
+                    .clamp(disp_y, (disp_y + disp_h - height).max(disp_y)),
+            ),
+        };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
                 origin: point(px(origin_x), px(origin_y)),
@@ -693,19 +754,100 @@ impl PdmApp {
             ..Default::default()
         };
         let app_entity = cx.entity();
+        let main_window = window.window_handle();
         let initial = data.clone();
         match cx.open_window(options, move |_window, cx| {
-            cx.new(|_| OverlayPopup {
-                app: app_entity.clone(),
-                initial: Some(initial),
+            cx.new(|cx| {
+                let tick_app = app_entity.clone();
+                let tick = cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(400))
+                            .await;
+                        let alive = this.update(cx, |popup, cx| {
+                            if let Some(main_handle) = popup.main_window.clone() {
+                                let app = popup.app.clone();
+                                let _ = cx.update_window(main_handle, move |_, window, cx| {
+                                    let _ = app.update(cx, |app, cx| {
+                                        app.drain_events(window, cx);
+                                    });
+                                });
+                            }
+                            if popup.dirty
+                                && popup.last_move.elapsed() >= Duration::from_millis(600)
+                            {
+                                popup.dirty = false;
+                                if let Some(bounds) = popup.last_bounds.as_ref() {
+                                    let x = f32::from(bounds.origin.x) as i64;
+                                    let y = f32::from(bounds.origin.y) as i64;
+                                    let _ = tick_app.update(cx, |app, _| {
+                                        app.persist_overlay_position(x, y);
+                                    });
+                                }
+                            }
+                            cx.notify();
+                        });
+                        if alive.is_err() {
+                            break;
+                        }
+                    }
+                });
+                tick.detach();
+                OverlayPopup {
+                    app: app_entity.clone(),
+                    main_window: Some(main_window.clone()),
+                    initial: Some(initial),
+                    last_bounds: None,
+                    last_move: Instant::now(),
+                    dirty: false,
+                }
             })
         }) {
             Ok(handle) => {
                 self.overlay_handle = Some(handle);
                 self.overlay_collapsed = false;
+                if let Some(handle) = self.overlay_handle {
+                    let _ = handle.update(cx, |_, window, _| pin_overlay_on_top(window));
+                }
             }
             Err(err) => tracing::error!(error = %err, "failed to open overlay popup"),
         }
         cx.notify();
     }
 }
+
+/// Start a native window drag from the overlay title.
+fn overlay_drag_handler(event: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    if event.click_count >= 2 {
+        cx.stop_propagation();
+        return;
+    }
+    #[cfg(not(windows))]
+    cx.stop_propagation();
+    window.start_window_move();
+}
+
+/// Keep the floating overlay above normal windows on Windows.
+#[cfg(windows)]
+fn pin_overlay_on_top(window: &mut Window) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+    };
+    if let Some(hwnd) = super::titlebar::window_hwnd(window) {
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+}
+
+/// macOS and Linux popup windows already float above normal windows.
+#[cfg(not(windows))]
+fn pin_overlay_on_top(_window: &mut Window) {}

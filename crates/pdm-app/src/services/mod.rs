@@ -68,6 +68,10 @@ pub enum Command {
         delete_files: bool,
     },
     SaveSettings(Box<AppSettings>),
+    SaveOverlayPosition {
+        x: i64,
+        y: i64,
+    },
     LoadHistory,
     PickDirectory {
         target: PickTarget,
@@ -1146,6 +1150,16 @@ async fn handle(
             let _ = ui_tx.send(UiEvent::SettingsSaved(result));
             if ok {
                 send_loaded(session, ui_tx).await;
+            }
+        }
+        Command::SaveOverlayPosition { x, y } => {
+            let mut settings = session.settings_snapshot().await;
+            if settings.overlay_x != Some(x) || settings.overlay_y != Some(y) {
+                settings.overlay_x = Some(x);
+                settings.overlay_y = Some(y);
+                if let Err(err) = session.save_settings(settings).await {
+                    warn!(error = %err, "could not save overlay position");
+                }
             }
         }
         Command::LoadHistory => match repo::history(&session.db, 200).await {

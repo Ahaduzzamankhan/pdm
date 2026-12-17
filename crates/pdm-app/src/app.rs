@@ -6699,7 +6699,7 @@ impl PdmApp {
                                         FontWeight::MEDIUM,
                                     ))
                                     .child(text_element(
-                                        "A glassy corner bubble with up to 10 active downloads and their progress.",
+                                        "A frosted download bubble with up to 10 active downloads. Pop it out to float, drag it anywhere, and keep it above other windows.",
                                         palette.faint,
                                         px(12.0),
                                         FontWeight::NORMAL,

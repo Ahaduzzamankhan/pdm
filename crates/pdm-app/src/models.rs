@@ -126,6 +126,9 @@ pub struct AppSettings {
     pub update_channel: String,
     /// Show the frosted corner overlay with active download progress.
     pub download_overlay: bool,
+    /// Saved floating overlay position; `None` = default placement.
+    pub overlay_x: Option<i64>,
+    pub overlay_y: Option<i64>,
     /// RFC 3339 timestamp of the last successful update check.
     pub last_update_check: Option<String>,
     /// Optional proxy URL (`http://`, `https://`, `socks5://`, `socks5h://`);
@@ -195,6 +198,8 @@ impl Default for AppSettings {
             auto_check_updates: true,
             update_channel: "release".to_string(),
             download_overlay: true,
+            overlay_x: None,
+            overlay_y: None,
             last_update_check: None,
             proxy: String::new(),
             clipboard_capture: false,
@@ -273,6 +278,18 @@ impl AppSettings {
             (
                 "download_overlay",
                 if self.download_overlay { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "overlay_x",
+                self.overlay_x
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+            ),
+            (
+                "overlay_y",
+                self.overlay_y
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
             ),
             (
                 "last_update_check",
@@ -423,6 +440,8 @@ impl AppSettings {
             "download_overlay" => {
                 self.download_overlay = value == "1" || value == "true";
             }
+            "overlay_x" => self.overlay_x = value.parse::<i64>().ok(),
+            "overlay_y" => self.overlay_y = value.parse::<i64>().ok(),
             "last_update_check" => {
                 self.last_update_check = chrono::DateTime::parse_from_rfc3339(value)
                     .ok()
@@ -505,6 +524,8 @@ impl AppSettings {
         if let Some(height) = self.window_height {
             self.window_height = Some(height.clamp(560, 4320));
         }
+        self.overlay_x = self.overlay_x.map(|value| value.clamp(-100_000, 100_000));
+        self.overlay_y = self.overlay_y.map(|value| value.clamp(-100_000, 100_000));
         self.global_speed_limit = self.global_speed_limit.filter(|value| *value > 0);
         self.retry_max_attempts = self.retry_max_attempts.clamp(1, 10);
         self.stall_timeout_secs = self.stall_timeout_secs.min(3600);
@@ -617,6 +638,8 @@ mod tests {
         let settings = AppSettings {
             update_channel: "beta".to_string(),
             download_overlay: false,
+            overlay_x: Some(640),
+            overlay_y: Some(-12),
             ..Default::default()
         };
         let mut restored = AppSettings::default();
@@ -626,6 +649,8 @@ mod tests {
         restored.normalize();
         assert_eq!(restored.update_channel, "beta");
         assert!(!restored.download_overlay);
+        assert_eq!(restored.overlay_x, Some(640));
+        assert_eq!(restored.overlay_y, Some(-12));
 
         let mut bogus = AppSettings::default();
         bogus.apply("update_channel", "nightly");

@@ -991,7 +991,8 @@ Persisted as plain-text key/values (`entries()`); booleans are `"1"`/`"0"`,
 | `notifications_enabled` | bool | `true` | in-app toasts (errors always shown) |
 | `auto_check_updates` | bool | `true` | daily-gated check shortly after startup |
 | `update_channel` | string | `"release"` | `release` \| `prerelease` \| `beta` \| `alpha` (anything else → release; `stable` alias accepted). Checker admits tiers at/above the channel floor by semver suffix |
-| `download_overlay` | bool | `true` | frosted corner bubble (≤10 in-progress downloads); collapses to a pill |
+| `download_overlay` | bool | `true` | frosted corner bubble (≤10 in-progress downloads); collapses to a pill; pops out as a draggable always-on-top window |
+| `overlay_x`, `overlay_y` | int opt | `None` | last floating overlay position on the desktop |
 | `last_update_check` | RFC3339 opt | `None` | written by the checker |
 | `proxy` | string | `""` | `http://`/`https://`/`socks5://`/`socks5h://`; empty = direct. Changing needs an app restart to apply everywhere |
 | `clipboard_capture` | bool | `false` | offer a copied link with a quiet notice; Ctrl+N opens it prefilled. The text never leaves the machine |
