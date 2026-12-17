@@ -383,6 +383,12 @@ function applyVersion(tag: string | undefined): void {
 try {
   const cachedTag = localStorage.getItem("pdm-latest-version");
   if (cachedTag) applyVersion(cachedTag);
+  // Cached assets render cards instantly, even if the API later fails.
+  const cachedRelease = localStorage.getItem("pdm-latest-release");
+  if (cachedRelease) {
+    const parsed = JSON.parse(cachedRelease) as Release;
+    if (parsed.assets?.length) releaseData = parsed;
+  }
 } catch {
   /* ignore */
 }
@@ -411,7 +417,8 @@ uaData
     /* architecture hint unavailable */
   });
 
-let retried = false;
+let retries = 0;
+const RETRY_DELAYS = [3000, 10000, 30000];
 function hasDesktopBinaries(release: Release): boolean {
   return (release.assets ?? []).some((a) =>
     /windows.*(setup|\.msi$|portable)/i.test(a.name),
@@ -445,14 +452,33 @@ function fetchLatest(): void {
         }
       }
       releaseData = release;
+      try {
+        localStorage.setItem(
+          "pdm-latest-release",
+          JSON.stringify({
+            tag_name: release.tag_name,
+            assets: (release.assets ?? []).map((a) => ({
+              name: a.name,
+              size: a.size,
+              browser_download_url: a.browser_download_url,
+            })),
+          }),
+        );
+      } catch {
+        /* cache unavailable */
+      }
       applyVersion(release.tag_name);
       renderDownloads();
     })
     .catch(() => {
-      // Keep the cached version; retry once shortly (rate limits reset).
-      if (!retried) {
-        retried = true;
-        window.setTimeout(fetchLatest, 3000);
+      // Keep cached data; retry with backoff (rate limits reset over time).
+      if (retries < RETRY_DELAYS.length) {
+        window.setTimeout(fetchLatest, RETRY_DELAYS[retries]);
+        retries++;
+      } else {
+        document.querySelectorAll("[data-count-for]").forEach((el) => {
+          if (el.textContent?.trim() === "…") el.textContent = "GitHub";
+        });
       }
     });
 }
