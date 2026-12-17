@@ -523,13 +523,30 @@ async fn write_inbox(ctx: &Ctx, payload: &serde_json::Value) -> CliResult<PathBu
     let id = uuid::Uuid::new_v4().to_string();
     let tmp = inbox.join(format!(".agent-{id}.tmp"));
     let target = inbox.join(format!("{id}.json"));
-    tokio::fs::write(&tmp, payload.to_string())
-        .await
-        .map_err(|err| CliError::Runtime(format!("could not write capture file: {err}")))?;
-    tokio::fs::rename(&tmp, &target)
-        .await
-        .map_err(|err| CliError::Runtime(format!("could not queue capture: {err}")))?;
-    Ok(target)
+    // Windows scanners can transiently lock new files; retry briefly.
+    let mut last: Option<CliError> = None;
+    for attempt in 0..3 {
+        let outcome = async {
+            tokio::fs::write(&tmp, payload.to_string())
+                .await
+                .map_err(|err| CliError::Runtime(format!("could not write capture file: {err}")))?;
+            tokio::fs::rename(&tmp, &target)
+                .await
+                .map_err(|err| CliError::Runtime(format!("could not queue capture: {err}")))?;
+            Ok::<(), CliError>(())
+        }
+        .await;
+        match outcome {
+            Ok(()) => return Ok(target),
+            Err(err) => {
+                last = Some(err);
+                if attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| CliError::Runtime("could not queue capture".to_string())))
 }
 
 // ------------------------------------------------------------------- commands
