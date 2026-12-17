@@ -89,6 +89,65 @@ pub fn is_newer(current: &str, latest: &str) -> Result<bool> {
     Ok(parse_version(latest)? > parse_version(current)?)
 }
 
+/// Update channels ordered by maturity; alpha admits every tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateChannel {
+    Alpha,
+    Beta,
+    Prerelease,
+    Release,
+}
+
+impl UpdateChannel {
+    pub fn from_setting(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "alpha" => Self::Alpha,
+            "beta" => Self::Beta,
+            "prerelease" => Self::Prerelease,
+            _ => Self::Release,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Alpha => "alpha",
+            Self::Beta => "beta",
+            Self::Prerelease => "prerelease",
+            Self::Release => "release",
+        }
+    }
+
+    /// Lowest admitted tier rank (alpha admits all tiers).
+    fn floor(self) -> u8 {
+        match self {
+            Self::Alpha => 0,
+            Self::Beta => 1,
+            Self::Prerelease => 2,
+            Self::Release => 3,
+        }
+    }
+}
+
+/// Release tier from semver suffix; GitHub flag is the fallback.
+pub fn release_tier(version: &str, prerelease_flag: bool) -> UpdateChannel {
+    let suffix = parse_version(version)
+        .map(|parsed| parsed.pre.as_str().to_ascii_lowercase())
+        .unwrap_or_default();
+    let head = suffix.split('.').next().unwrap_or("");
+    match head {
+        "alpha" | "dev" | "nightly" | "snapshot" => UpdateChannel::Alpha,
+        "beta" => UpdateChannel::Beta,
+        "" if prerelease_flag => UpdateChannel::Prerelease,
+        "" => UpdateChannel::Release,
+        _ => UpdateChannel::Prerelease,
+    }
+}
+
+/// True when `channel` admits this release version/flag pair.
+pub fn channel_admits(channel: UpdateChannel, version: &str, prerelease_flag: bool) -> bool {
+    release_tier(version, prerelease_flag).floor() >= channel.floor()
+}
+
 /// Pick platform asset: prefer Windows setup, then bare OS/arch binaries.
 pub fn select_asset<'a>(
     manifest: &'a ReleaseManifest,
@@ -177,6 +236,30 @@ mod tests {
         assert!(!is_newer("0.2.0", "0.2.0").unwrap());
         assert!(!is_newer("0.3.0", "0.2.9").unwrap());
         assert!(is_newer("0.1.0", "0.2.0-rc.1").unwrap());
+    }
+
+    #[test]
+    fn channel_admission_matrix() {
+        assert!(channel_admits(UpdateChannel::Alpha, "0.5.0-alpha.1", true));
+        assert!(!channel_admits(UpdateChannel::Beta, "0.5.0-alpha.1", true));
+        assert!(channel_admits(UpdateChannel::Beta, "0.5.0-beta.2", true));
+        assert!(!channel_admits(
+            UpdateChannel::Prerelease,
+            "0.5.0-beta.2",
+            true
+        ));
+        assert!(channel_admits(
+            UpdateChannel::Prerelease,
+            "0.5.0-rc.1",
+            true
+        ));
+        assert!(channel_admits(UpdateChannel::Release, "0.5.0", false));
+        assert!(!channel_admits(UpdateChannel::Release, "0.5.0-rc.1", true));
+        assert!(!channel_admits(UpdateChannel::Release, "0.5.0", true));
+        assert!(channel_admits(UpdateChannel::Prerelease, "0.5.0", false));
+        assert_eq!(UpdateChannel::from_setting("beta"), UpdateChannel::Beta);
+        assert_eq!(UpdateChannel::from_setting("bogus"), UpdateChannel::Release);
+        assert_eq!(UpdateChannel::Alpha.as_str(), "alpha");
     }
 
     #[test]

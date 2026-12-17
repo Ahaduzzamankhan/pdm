@@ -122,6 +122,10 @@ pub struct AppSettings {
     pub notifications_enabled: bool,
     /// Check for updates shortly after startup.
     pub auto_check_updates: bool,
+    /// Update channel: `release`, `prerelease`, `beta`, or `alpha`.
+    pub update_channel: String,
+    /// Show the frosted corner overlay with active download progress.
+    pub download_overlay: bool,
     /// RFC 3339 timestamp of the last successful update check.
     pub last_update_check: Option<String>,
     /// Optional proxy URL (`http://`, `https://`, `socks5://`, `socks5h://`);
@@ -189,6 +193,8 @@ impl Default for AppSettings {
             start_queued_automatically: true,
             notifications_enabled: true,
             auto_check_updates: true,
+            update_channel: "release".to_string(),
+            download_overlay: true,
             last_update_check: None,
             proxy: String::new(),
             clipboard_capture: false,
@@ -262,6 +268,11 @@ impl AppSettings {
             (
                 "auto_check_updates",
                 if self.auto_check_updates { "1" } else { "0" }.to_string(),
+            ),
+            ("update_channel", self.update_channel.clone()),
+            (
+                "download_overlay",
+                if self.download_overlay { "1" } else { "0" }.to_string(),
             ),
             (
                 "last_update_check",
@@ -396,6 +407,22 @@ impl AppSettings {
             "auto_check_updates" => {
                 self.auto_check_updates = value == "1" || value == "true";
             }
+            "update_channel" => {
+                let channel = value.trim().to_ascii_lowercase();
+                if matches!(
+                    channel.as_str(),
+                    "release" | "stable" | "prerelease" | "beta" | "alpha"
+                ) {
+                    self.update_channel = if channel == "stable" {
+                        "release".to_string()
+                    } else {
+                        channel
+                    };
+                }
+            }
+            "download_overlay" => {
+                self.download_overlay = value == "1" || value == "true";
+            }
             "last_update_check" => {
                 self.last_update_check = chrono::DateTime::parse_from_rfc3339(value)
                     .ok()
@@ -465,6 +492,12 @@ impl AppSettings {
             .clamp(self.max_connections.max(2), MAX_TOTAL_CONNECTIONS);
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".to_string();
+        }
+        if !matches!(
+            self.update_channel.as_str(),
+            "release" | "prerelease" | "beta" | "alpha"
+        ) {
+            self.update_channel = "release".to_string();
         }
         if let Some(width) = self.window_width {
             self.window_width = Some(width.clamp(880, 7680));
@@ -577,6 +610,27 @@ mod tests {
         assert!(!restored.tray_notifications);
         assert!(restored.tray_progress);
         assert!(restored.start_with_windows);
+    }
+
+    #[test]
+    fn update_channel_and_overlay_round_trip() {
+        let settings = AppSettings {
+            update_channel: "beta".to_string(),
+            download_overlay: false,
+            ..Default::default()
+        };
+        let mut restored = AppSettings::default();
+        for (key, value) in settings.entries() {
+            restored.apply(key, &value);
+        }
+        restored.normalize();
+        assert_eq!(restored.update_channel, "beta");
+        assert!(!restored.download_overlay);
+
+        let mut bogus = AppSettings::default();
+        bogus.apply("update_channel", "nightly");
+        bogus.normalize();
+        assert_eq!(bogus.update_channel, "release");
     }
 
     #[test]

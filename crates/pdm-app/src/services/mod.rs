@@ -587,7 +587,10 @@ async fn perform_check(
     pending: &Arc<StdMutex<Option<PendingUpdate>>>,
 ) {
     let _ = ui_tx.send(UiEvent::Update(UpdateUiEvent::Checking));
-    match Checker::new().check().await {
+    let channel = crate::update::manifest::UpdateChannel::from_setting(
+        &session.settings_snapshot().await.update_channel,
+    );
+    match Checker::new().check_for(channel).await {
         Ok(CheckOutcome::UpToDate { latest }) => {
             if let Err(err) = session.touch_update_check().await {
                 warn!(error = %err, "failed to record update check time");

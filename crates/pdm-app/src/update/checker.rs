@@ -1,24 +1,26 @@
-//! GitHub Releases client: fetch the latest stable release and its manifest.
+//! GitHub Releases client: fetch the channel's newest release and manifest.
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::manifest::{ManifestAsset, ReleaseManifest};
+use super::manifest::{ManifestAsset, ReleaseManifest, UpdateChannel};
 use super::{REPO, Result, UpdateError, UpdateInfo, current_os_arch, current_version, manifest};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GhRelease {
     tag_name: String,
     #[serde(default)]
     body: Option<String>,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    draft: bool,
     assets: Vec<GhAsset>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GhAsset {
     name: String,
     browser_download_url: String,
@@ -62,12 +64,16 @@ impl Checker {
         Self { client }
     }
 
-    /// Fetch latest stable, decide newer; prerelease manifests count as
-    /// no update.
+    /// Fetch the newest release the stable channel admits.
     pub async fn check(&self) -> Result<CheckOutcome> {
-        let manifest = self.fetch_manifest().await?;
+        self.check_for(UpdateChannel::Release).await
+    }
+
+    /// Fetch the newest release `channel` admits; decide newer.
+    pub async fn check_for(&self, channel: UpdateChannel) -> Result<CheckOutcome> {
+        let manifest = self.fetch_manifest(channel).await?;
         if manifest.assets.is_empty()
-            || manifest.prerelease
+            || !manifest::channel_admits(channel, &manifest.version, manifest.prerelease)
             || !manifest::is_newer(current_version(), &manifest.version)?
         {
             return Ok(CheckOutcome::UpToDate {
@@ -87,9 +93,34 @@ impl Checker {
         })))
     }
 
-    async fn fetch_manifest(&self) -> Result<ReleaseManifest> {
-        let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-        let release = self.fetch_release(&url).await?;
+    /// Newest admitted release; stable channel keeps the /latest fast path.
+    async fn fetch_candidate(&self, channel: UpdateChannel) -> Result<GhRelease> {
+        let latest_url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+        if channel == UpdateChannel::Release {
+            return self.fetch_release(&latest_url).await;
+        }
+        let list_url = format!("https://api.github.com/repos/{REPO}/releases?per_page=30");
+        let releases = self.fetch_releases(&list_url).await?;
+        let best = releases
+            .into_iter()
+            .filter(|release| !release.draft)
+            .filter(|release| {
+                manifest::channel_admits(channel, &release.tag_name, release.prerelease)
+            })
+            .filter_map(|release| {
+                manifest::parse_version(&release.tag_name)
+                    .ok()
+                    .map(|version| (version, release))
+            })
+            .max_by_key(|(version, _)| version.clone());
+        match best {
+            Some((_, release)) => Ok(release),
+            None => self.fetch_release(&latest_url).await,
+        }
+    }
+
+    async fn fetch_manifest(&self, channel: UpdateChannel) -> Result<ReleaseManifest> {
+        let release = self.fetch_candidate(channel).await?;
 
         // Preferred: the signed/checksummed manifest asset.
         if let Some(asset) = release
@@ -154,6 +185,14 @@ impl Checker {
     }
 
     async fn fetch_release(&self, url: &str) -> Result<GhRelease> {
+        self.fetch_json(url).await
+    }
+
+    async fn fetch_releases(&self, url: &str) -> Result<Vec<GhRelease>> {
+        self.fetch_json(url).await
+    }
+
+    async fn fetch_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<T> {
         let response = self
             .client
             .get(url)

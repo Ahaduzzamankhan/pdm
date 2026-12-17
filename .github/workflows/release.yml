@@ -421,7 +421,7 @@ jobs:
           manifest = {
               "version": version,
               "tag": tag,
-              "prerelease": False,
+              "prerelease": "-" in version,
               "notes": "",
               "assets": assets,
           }
@@ -465,7 +465,12 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; uploading assets."
           else
-            gh release create "$TAG" --title "PDM $TAG" --generate-notes --verify-tag
+            # Hyphenated tags publish as GitHub prereleases (alpha/beta/rc).
+            PRE_FLAG=""
+            case "$TAG" in
+              *-*) PRE_FLAG="--prerelease" ;;
+            esac
+            gh release create "$TAG" --title "PDM $TAG" --generate-notes --verify-tag $PRE_FLAG
           fi
           gh release upload "$TAG" release-assets/pdm-* release-assets/checksums.txt release-assets/update-manifest.json --clobber
 
