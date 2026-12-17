@@ -14,22 +14,22 @@ no browser clutter.
     <img alt="CI workflow status" src="https://badgecrafts.vercel.app/api/v1/badge/github/workflow/Ahaduzzamankhan/pdm/ci.yml.svg?label=CI&amp;icon=circle-check">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest">
-    <img alt="Latest release" src="https://badgecrafts.vercel.app/api/v1/badge/github/version/Ahaduzzamankhan/pdm.svg?label=release&amp;icon=tag">
+    <img alt="Latest release" src="https://badgecrafts.vercel.app/api/v1/badge/github/version/Ahaduzzamankhan/pdm.svg?label=release&amp;icon=tag&amp;color=%232563eb">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases">
-    <img alt="Release downloads" src="https://badgecrafts.vercel.app/api/v1/badge/github/downloads/Ahaduzzamankhan/pdm.svg?label=downloads&amp;icon=download">
+    <img alt="Release downloads" src="https://badgecrafts.vercel.app/api/v1/badge/github/downloads/Ahaduzzamankhan/pdm.svg?label=downloads&amp;icon=download&amp;color=%237c3aed">
   </a>
   <a href="https://pdmdesktop.vercel.app/">
-    <img alt="Website: pdmdesktop.vercel.app" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=website&amp;value=pdmdesktop.vercel.app&amp;icon=globe">
+    <img alt="Website: pdmdesktop.vercel.app" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=website&amp;value=pdmdesktop.vercel.app&amp;icon=globe&amp;color=%230e7490">
   </a>
   <a href="https://discord.gg/6qgtqcX6BM">
-    <img alt="Discord community" src="https://badgecrafts.vercel.app/api/v1/badge/discord/members/6qgtqcX6BM.svg?label=discord&amp;icon=message-circle">
+    <img alt="Discord community" src="https://badgecrafts.vercel.app/api/v1/badge/discord/members/6qgtqcX6BM.svg?label=discord&amp;icon=message-circle&amp;color=%235865f2">
   </a>
   <a href="LICENSE">
-    <img alt="License: MIT" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=license&amp;value=MIT&amp;icon=scale">
+    <img alt="License: MIT" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=license&amp;value=MIT&amp;icon=scale&amp;color=%2315803d">
   </a>
-  <img alt="Platforms: Windows, Linux, macOS" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=platforms&amp;value=Windows%20%7C%20Linux%20%7C%20macOS&amp;icon=rocket">
-  <img alt="Built with Rust" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=built%20with&amp;value=Rust&amp;icon=code">
+  <img alt="Platforms: Windows, Linux, macOS" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=platforms&amp;value=Windows%20%7C%20Linux%20%7C%20macOS&amp;icon=rocket&amp;color=%23dc2626">
+  <img alt="Built with Rust" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=built%20with&amp;value=Rust&amp;icon=code&amp;color=%23dea584&amp;valueTextColor=%231c1917">
 </p>
 
 ## Download
