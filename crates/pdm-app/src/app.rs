@@ -1588,6 +1588,7 @@ impl PdmApp {
     // ---------------------------------------------------------------- actions
 
     fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.context_menu = None;
         self.show_add = true;
         self.add_error = None;
         self.add_start_now = true;
@@ -1602,6 +1603,7 @@ impl PdmApp {
     }
 
     fn open_batch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.context_menu = None;
         self.show_batch = true;
         self.batch_busy = false;
         self.batch_progress = None;
@@ -1653,6 +1655,7 @@ impl PdmApp {
     }
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.context_menu = None;
         self.settings_theme = self.settings.theme.clone();
         self.settings_auto_start = self.settings.start_queued_automatically;
         self.settings_section = "general".to_string();
@@ -2989,6 +2992,9 @@ impl PdmApp {
                 cx.listener(
                     move |this: &mut Self, event: &MouseDownEvent, _window, cx| {
                         cx.stop_propagation();
+                        if this.modal_dialog_open() {
+                            return;
+                        }
                         this.focused_id = Some(menu_id.clone());
                         this.selection = vec![menu_id.clone()];
                         this.context_menu = Some((menu_id.clone(), event.position));
@@ -3826,6 +3832,8 @@ impl PdmApp {
             .id("dialog-overlay")
             .absolute()
             .inset_0()
+            // Block mouse events from reaching the main window behind.
+            .occlude()
             .bg(overlay_color())
             .flex()
             .items_center()
@@ -7212,6 +7220,7 @@ impl PdmApp {
             .id("context-menu-overlay")
             .absolute()
             .inset_0()
+            .occlude()
             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
                 this.context_menu = None;
                 cx.notify();

@@ -87,12 +87,31 @@ impl OverlayData {
     }
 }
 
+const OVERLAY_WIDTH: f32 = 350.0;
+const OVERLAY_MAX_ROWS: usize = 10;
+const OVERLAY_EMPTY_HEIGHT: f32 = 56.0;
+
+fn overlay_row_height(detailed: bool) -> f32 {
+    if detailed { 98.0 } else { 78.0 }
+}
+
+fn overlay_card_height(rows: usize, detailed: bool, has_progress: bool) -> f32 {
+    120.0 + rows as f32 * overlay_row_height(detailed) + if has_progress { 16.0 } else { 0.0 }
+}
+
+fn overlay_max_rows(max_height: f32, detailed: bool, has_progress: bool) -> usize {
+    let base = if has_progress { 136.0 } else { 120.0 };
+    let fit = ((max_height - base) / overlay_row_height(detailed)).floor();
+    (fit.max(1.0) as usize).min(OVERLAY_MAX_ROWS)
+}
+
 /// Shared frosted card for the inline corner and the floating popup window.
 fn render_overlay_card(
     data: &OverlayData,
     palette: &Palette,
     floating: bool,
     app: Entity<PdmApp>,
+    max_rows: usize,
 ) -> AnyElement {
     let glass_bg = Hsla {
         a: 0.74,
@@ -106,7 +125,7 @@ fn render_overlay_card(
         a: 0.55,
         ..palette.background
     };
-    let shown_count = data.rows.len().min(10);
+    let shown_count = data.rows.len().min(max_rows);
     let batch_eta = if data.total_speed > 0 && data.remaining() > 0 {
         format!(
             " · ~{}",
@@ -479,8 +498,9 @@ impl Render for OverlayPopup {
                 OverlayData::from_app(app)
             }
         };
+        let max_rows = fit_overlay_window(window, cx, data.as_ref());
         match data {
-            Some(data) => render_overlay_card(&data, &palette, true, self.app.clone()),
+            Some(data) => render_overlay_card(&data, &palette, true, self.app.clone(), max_rows),
             None => {
                 let app = self.app.clone();
                 div()
@@ -660,7 +680,13 @@ impl PdmApp {
                     .into_any_element(),
             );
         }
-        Some(render_overlay_card(&data, palette, false, cx.entity()))
+        Some(render_overlay_card(
+            &data,
+            palette,
+            false,
+            cx.entity(),
+            OVERLAY_MAX_ROWS,
+        ))
     }
 
     /// Close the floating popup and return the overlay inline.
@@ -700,23 +726,12 @@ impl PdmApp {
         let Some(data) = OverlayData::from_app(self) else {
             return;
         };
-        let shown = data.rows.len().min(10) as f32;
-        let row_h = if data.detailed { 98.0 } else { 78.0 };
-        let mut height = 120.0 + shown * row_h + if data.known_total > 0 { 16.0 } else { 0.0 };
-        let (disp_x, disp_y, disp_w, disp_h) = match cx.primary_display() {
-            Some(display) => {
-                let bounds = display.bounds();
-                (
-                    f32::from(bounds.origin.x),
-                    f32::from(bounds.origin.y),
-                    f32::from(bounds.size.width),
-                    f32::from(bounds.size.height),
-                )
-            }
-            None => (0.0, 0.0, 1920.0, 1080.0),
-        };
-        height = height.clamp(220.0, (disp_h - 24.0).max(220.0));
-        let width = 350.0_f32;
+        let (disp_x, disp_y, disp_w, disp_h) = overlay_display_bounds(window, cx);
+        let has_progress = data.known_total > 0;
+        let max_rows = overlay_max_rows(disp_h, data.detailed, has_progress);
+        let shown = data.rows.len().min(max_rows);
+        let height = overlay_card_height(shown, data.detailed, has_progress).min(disp_h.max(1.0));
+        let width = OVERLAY_WIDTH.min(disp_w.max(1.0));
         let main_bounds = window.bounds();
         let (origin_x, origin_y) = match (self.settings.overlay_x, self.settings.overlay_y) {
             (Some(x), Some(y)) => (
@@ -815,6 +830,94 @@ impl PdmApp {
         cx.notify();
     }
 }
+
+fn overlay_display_bounds(window: &Window, cx: &App) -> (f32, f32, f32, f32) {
+    let display = window.display(cx).or_else(|| cx.primary_display());
+    match display {
+        Some(display) => {
+            let bounds = display.bounds();
+            (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            )
+        }
+        None => (0.0, 0.0, 1920.0, 1080.0),
+    }
+}
+
+/// Height that can be used without pushing the popup off-screen.
+#[cfg(windows)]
+fn overlay_available_height(_disp_y: f32, disp_h: f32, _cur_y: f32) -> f32 {
+    disp_h.max(120.0)
+}
+
+/// Non-Windows builds cannot move the popup here; fit below its origin.
+#[cfg(not(windows))]
+fn overlay_available_height(disp_y: f32, disp_h: f32, cur_y: f32) -> f32 {
+    let bottom = disp_y + disp_h;
+    let below = (bottom - cur_y.max(disp_y)).max(0.0);
+    below.min(disp_h).max(120.0)
+}
+
+/// Resize the popup to its data and keep it inside the visible display.
+fn fit_overlay_window(window: &mut Window, cx: &App, data: Option<&OverlayData>) -> usize {
+    let (disp_x, disp_y, disp_w, disp_h) = overlay_display_bounds(window, cx);
+    let bounds = window.bounds();
+    let cur_x = f32::from(bounds.origin.x);
+    let cur_y = f32::from(bounds.origin.y);
+    let cur_w = f32::from(bounds.size.width);
+    let cur_h = f32::from(bounds.size.height);
+    let width = OVERLAY_WIDTH.min(disp_w.max(1.0));
+    let available_height = overlay_available_height(disp_y, disp_h, cur_y);
+    let (height, max_rows) = match data {
+        Some(d) if !d.rows.is_empty() => {
+            let has_progress = d.known_total > 0;
+            let max_rows = overlay_max_rows(available_height, d.detailed, has_progress);
+            let shown = d.rows.len().min(max_rows);
+            let height = overlay_card_height(shown, d.detailed, has_progress).min(available_height);
+            (height, max_rows)
+        }
+        _ => (OVERLAY_EMPTY_HEIGHT.min(available_height), 0),
+    };
+    let max_x = (disp_x + disp_w - width).max(disp_x);
+    let max_y = (disp_y + disp_h - height).max(disp_y);
+    let target_x = cur_x.clamp(disp_x, max_x);
+    let target_y = cur_y.clamp(disp_y, max_y);
+    if (cur_w - width).abs() > 0.5 || (cur_h - height).abs() > 0.5 {
+        window.resize(size(px(width), px(height)));
+    }
+    if (cur_x - target_x).abs() > 0.5 || (cur_y - target_y).abs() > 0.5 {
+        move_overlay_window(window, target_x, target_y);
+    }
+    max_rows
+}
+
+/// Move the popup without changing focus; only Windows supports this here.
+#[cfg(windows)]
+fn move_overlay_window(window: &Window, x: f32, y: f32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+    };
+    if let Some(hwnd) = super::titlebar::window_hwnd(window) {
+        let scale = window.scale_factor();
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                (x * scale).round() as i32,
+                (y * scale).round() as i32,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn move_overlay_window(_window: &Window, _x: f32, _y: f32) {}
 
 /// Start a native window drag from the overlay title.
 fn overlay_drag_handler(event: &MouseDownEvent, window: &mut Window, cx: &mut App) {
