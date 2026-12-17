@@ -271,6 +271,9 @@ pub struct PdmApp {
     settings_auto_start: bool,
     settings_notifications: bool,
     settings_auto_check: bool,
+    settings_update_channel: String,
+    settings_download_overlay: bool,
+    overlay_collapsed: bool,
     settings_completion_action: String,
     settings_clipboard: bool,
     settings_auto_extract: bool,
@@ -512,6 +515,9 @@ impl PdmApp {
             settings_auto_start: true,
             settings_notifications: true,
             settings_auto_check: true,
+            settings_update_channel: "release".to_string(),
+            settings_download_overlay: true,
+            overlay_collapsed: false,
             settings_completion_action: "none".to_string(),
             settings_clipboard: false,
             settings_auto_extract: false,
@@ -1774,6 +1780,8 @@ impl PdmApp {
         self.settings_auto_start = s.start_queued_automatically;
         self.settings_notifications = s.notifications_enabled;
         self.settings_auto_check = s.auto_check_updates;
+        self.settings_update_channel = s.update_channel.clone();
+        self.settings_download_overlay = s.download_overlay;
         self.settings_completion_action = s.completion_action.clone();
         self.settings_clipboard = s.clipboard_capture;
         self.settings_auto_extract = s.auto_extract;
@@ -1971,6 +1979,8 @@ impl PdmApp {
         next.start_queued_automatically = self.settings_auto_start;
         next.notifications_enabled = self.settings_notifications;
         next.auto_check_updates = self.settings_auto_check;
+        next.update_channel = self.settings_update_channel.clone();
+        next.download_overlay = self.settings_download_overlay;
         next.completion_action = self.settings_completion_action.clone();
         next.clipboard_capture = self.settings_clipboard;
         next.clipboard_capture_hosts = input_value(&self.set_clipboard_hosts, cx)
@@ -2492,6 +2502,11 @@ impl Render for PdmApp {
             )
             .child(self.render_status_bar(&palette, cx));
 
+        let overlay = self.render_download_overlay(&palette, cx);
+        let root = match overlay {
+            Some(el) => root.child(el),
+            None => root,
+        };
         root.when(self.show_add, |this| {
             this.child(self.render_add_dialog(&palette, cx))
         })
@@ -4795,6 +4810,40 @@ impl PdmApp {
                         cx.notify();
                     }))
             };
+        let channel_segment =
+            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
+                let selected = this.settings_update_channel == value;
+                div()
+                    .id(SharedString::from(format!("channel-{value}")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(26.0))
+                    .px_3()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette.primary))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if selected {
+                                palette.primary_fg
+                            } else {
+                                palette.faint
+                            })
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_update_channel = value.to_string();
+                        cx.notify();
+                    }))
+            };
         let dir_row = div()
             .flex()
             .flex_row()
@@ -6538,6 +6587,30 @@ impl PdmApp {
                             )
                             .child(checkbox_visual(palette, self.settings_auto_check, "auto-check", self.reduce_motion)),
                     )
+                    .child(Self::section_label(palette, "UPDATE CHANNEL"))
+                    .child(
+                        div().flex().flex_row().gap_1().child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .border_1()
+                                .border_color(palette.border)
+                                .rounded_md()
+                                .p_1()
+                                .bg(palette.surface)
+                                .child(channel_segment("Release", "release", cx, self))
+                                .child(channel_segment("Prerelease", "prerelease", cx, self))
+                                .child(channel_segment("Beta", "beta", cx, self))
+                                .child(channel_segment("Alpha", "alpha", cx, self)),
+                        ),
+                    )
+                    .child(text_element(
+                        "Beta, alpha and prerelease builds may be unstable.",
+                        palette.faint,
+                        px(12.0),
+                        FontWeight::NORMAL,
+                    ))
                     .child(Self::section_label(palette, "LICENSES"))
                     .child(text_element(
                         "PDM is free and open source under the MIT License.",
@@ -6593,6 +6666,39 @@ impl PdmApp {
                                     )),
                             )
                             .child(checkbox_visual(palette, self.settings_auto_start, "auto-start", self.reduce_motion)),
+                    )
+                    .child(
+                        div()
+                            .id("set-overlay-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.settings_download_overlay = !this.settings_download_overlay;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(text_element(
+                                        "Frosted download overlay",
+                                        palette.text,
+                                        px(13.0),
+                                        FontWeight::MEDIUM,
+                                    ))
+                                    .child(text_element(
+                                        "A glassy corner bubble with up to 10 active downloads and their progress.",
+                                        palette.faint,
+                                        px(12.0),
+                                        FontWeight::NORMAL,
+                                    )),
+                            )
+                            .child(checkbox_visual(palette, self.settings_download_overlay, "dl-overlay", self.reduce_motion)),
                     )
                     .child(
                         div()
@@ -7211,6 +7317,248 @@ impl PdmApp {
             stack = stack.child(card);
         }
         stack.into_any_element()
+    }
+
+    /// Frosted corner bubble with up to ten in-progress downloads.
+    fn render_download_overlay(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.settings.download_overlay || self.modal_dialog_open() {
+            return None;
+        }
+        let mut rows: Vec<&DownloadDto> = self
+            .downloads
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.status.as_str(),
+                    "downloading" | "connecting" | "queued" | "paused"
+                )
+            })
+            .collect();
+        if rows.is_empty() {
+            return None;
+        }
+        rows.sort_by_key(|d| status_rank(&d.status));
+        let active_count = rows.iter().filter(|d| format::is_active(&d.status)).count();
+        let total = rows.len();
+        let total_speed: i64 = self.downloads.iter().map(|d| d.speed.max(0)).sum();
+        let glass_bg = Hsla {
+            a: 0.74,
+            ..palette.surface_raised
+        };
+        let glass_border = Hsla {
+            a: 0.32,
+            ..palette.text
+        };
+        if self.overlay_collapsed {
+            let label = if active_count > 0 {
+                format!("{active_count} active")
+            } else {
+                format!("{total} waiting")
+            };
+            return Some(
+                div()
+                    .id("dl-overlay-pill")
+                    .absolute()
+                    .bottom_4()
+                    .right_4()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(glass_border)
+                    .bg(glass_bg)
+                    .shadow_lg()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                        this.overlay_collapsed = false;
+                        cx.notify();
+                    }))
+                    .child(icon_element(
+                        AssetIcon::CloudDownload,
+                        palette.primary,
+                        px(16.0),
+                    ))
+                    .child(text_element(
+                        label,
+                        palette.text,
+                        px(12.0),
+                        FontWeight::SEMIBOLD,
+                    ))
+                    .child(mono_element(
+                        format::format_speed(total_speed),
+                        palette.faint,
+                        px(11.0),
+                        FontWeight::NORMAL,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        let shown: Vec<&DownloadDto> = rows.into_iter().take(10).collect();
+        let shown_count = shown.len();
+        let inner_bg = Hsla {
+            a: 0.55,
+            ..palette.background
+        };
+        let mut card = div()
+            .id("dl-overlay")
+            .absolute()
+            .bottom_4()
+            .right_4()
+            .w(px(330.0))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(px(16.0))
+            .border_1()
+            .border_color(glass_border)
+            .bg(glass_bg)
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(icon_element(
+                        AssetIcon::CloudDownload,
+                        palette.primary,
+                        px(16.0),
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(text_element(
+                                "Downloads",
+                                palette.text,
+                                px(13.0),
+                                FontWeight::SEMIBOLD,
+                            ))
+                            .child(text_element(
+                                format!(
+                                    "{active_count} active · {}",
+                                    format::format_speed(total_speed)
+                                ),
+                                palette.faint,
+                                px(11.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(
+                        Button::new("dl-overlay-collapse")
+                            .rounded(px(6.0))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .icon(AssetIcon::Minus)
+                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                                this.overlay_collapsed = true;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        for d in shown {
+            let mut name = d.file_name.clone();
+            if name.chars().count() > 34 {
+                name = name.chars().take(33).collect::<String>() + "…";
+            }
+            let detail = if format::is_active(&d.status) && d.speed > 0 {
+                format::format_speed(d.speed)
+            } else {
+                match d.total_bytes {
+                    Some(size) => format!(
+                        "{} / {}",
+                        format::format_bytes(Some(d.downloaded_bytes)),
+                        format::format_bytes(Some(size))
+                    ),
+                    None => format::format_bytes(Some(d.downloaded_bytes)),
+                }
+            };
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_2()
+                    .py_2()
+                    .rounded(px(10.0))
+                    .bg(inner_bg)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(icon_element(
+                                file_icon(&d.file_name),
+                                palette.primary,
+                                px(15.0),
+                            ))
+                            .child(div().flex_1().min_w_0().child(text_element(
+                                name,
+                                palette.text,
+                                px(12.0),
+                                FontWeight::MEDIUM,
+                            )))
+                            .child(mono_element(
+                                format::progress_label(
+                                    &d.status,
+                                    d.downloaded_bytes,
+                                    d.total_bytes,
+                                ),
+                                palette.muted_text,
+                                px(11.0),
+                                FontWeight::NORMAL,
+                            )),
+                    )
+                    .child(progress_bar(
+                        palette,
+                        format::progress_of(d.downloaded_bytes, d.total_bytes),
+                        palette.status_color(&d.status),
+                        px(5.0),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(text_element(
+                                format::status_label(&d.status),
+                                palette.faint,
+                                px(10.0),
+                                FontWeight::NORMAL,
+                            ))
+                            .child(mono_element(
+                                detail,
+                                palette.faint,
+                                px(10.0),
+                                FontWeight::NORMAL,
+                            )),
+                    ),
+            );
+        }
+        if total > shown_count {
+            card = card.child(div().flex().justify_center().child(text_element(
+                format!("+{} more", total - shown_count),
+                palette.faint,
+                px(11.0),
+                FontWeight::NORMAL,
+            )));
+        }
+        Some(card.into_any_element())
     }
 }
 
