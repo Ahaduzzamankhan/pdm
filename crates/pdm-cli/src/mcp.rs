@@ -556,6 +556,26 @@ mod tests {
     #[tokio::test]
     async fn list_result_structured_content_is_object() {
         let (ctx, dir) = test_ctx();
+        // Seed an empty database so pdm_list returns an empty array.
+        let seed_pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(dir.join("pdm.db"))
+                    .create_if_missing(true),
+            )
+            .await
+            .expect("seed db");
+        for stmt in [
+            "CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+            "CREATE TABLE downloads (id TEXT PRIMARY KEY, url TEXT NOT NULL, final_url TEXT, file_name TEXT NOT NULL, destination TEXT NOT NULL, category_id TEXT, total_bytes INTEGER, downloaded_bytes INTEGER NOT NULL, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, connections INTEGER NOT NULL)",
+        ] {
+            sqlx::query(stmt)
+                .execute(&seed_pool)
+                .await
+                .expect("seed table");
+        }
+        seed_pool.close().await;
         let resp = handle(
             &ctx,
             &req(
@@ -566,6 +586,7 @@ mod tests {
         )
         .await
         .expect("response");
+        assert_ne!(resp["result"]["isError"], true);
         assert!(resp["result"]["structuredContent"].is_object());
         let _ = std::fs::remove_dir_all(dir);
     }
