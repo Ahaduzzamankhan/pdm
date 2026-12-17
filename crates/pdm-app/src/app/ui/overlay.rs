@@ -795,7 +795,7 @@ impl PdmApp {
                 tick.detach();
                 OverlayPopup {
                     app: app_entity.clone(),
-                    main_window: Some(main_window.clone()),
+                    main_window: Some(main_window),
                     initial: Some(initial),
                     last_bounds: None,
                     last_move: Instant::now(),

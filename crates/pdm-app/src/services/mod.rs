@@ -175,7 +175,7 @@ pub struct NoticeMsg {
 pub enum UiEvent {
     Loaded {
         downloads: Vec<DownloadDto>,
-        settings: AppSettings,
+        settings: Box<AppSettings>,
         categories: Vec<CategoryDto>,
         queue: QueueInfo,
         info: AppInfo,
@@ -560,7 +560,7 @@ async fn send_loaded(session: &session::AppSession, ui_tx: &Sender<UiEvent>) {
         Ok((downloads, settings, categories, queue, info)) => {
             let _ = ui_tx.send(UiEvent::Loaded {
                 downloads,
-                settings,
+                settings: Box::new(settings),
                 categories,
                 queue,
                 info,

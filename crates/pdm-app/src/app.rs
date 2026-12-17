@@ -881,7 +881,7 @@ impl PdmApp {
             } => {
                 let first_load = !self.loaded_once;
                 self.downloads = downloads;
-                self.settings = settings;
+                self.settings = *settings;
                 self.settings_theme = self.settings.theme.clone();
                 self.categories = categories;
                 self.queue = queue;
