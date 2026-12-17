@@ -129,8 +129,7 @@ impl Button {
         self
     }
 
-    /// Stored for parity with call sites; gpui has no built-in tooltip
-    /// rendering, so this is currently a visual no-op.
+    /// Show a small hover tip with this text.
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
         self
@@ -181,8 +180,8 @@ impl RenderOnce for Button {
                     (
                         theme.accent,
                         theme.accent_foreground,
-                        theme.accent,
-                        theme.accent,
+                        theme.primary.opacity(0.20),
+                        theme.primary.opacity(0.30),
                         transparent,
                     )
                 } else {
@@ -258,6 +257,37 @@ impl RenderOnce for Button {
         {
             el = el.on_click(move |event, window, cx| handler(event, window, cx));
         }
+        if let Some(tooltip) = self.tooltip.clone() {
+            el = el.tooltip(tooltip_builder(tooltip));
+        }
         el
+    }
+}
+
+/// Build the hover tip view used by buttons and small controls.
+pub fn tooltip_builder(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text: SharedString = text.into();
+    move |_, cx| AnyView::from(cx.new(|_| TooltipView { text: text.clone() }))
+}
+
+struct TooltipView {
+    text: SharedString,
+}
+
+impl Render for TooltipView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.try_global::<Theme>().cloned().unwrap_or_default();
+        div()
+            .px_2()
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.surface_raised)
+            .text_color(theme.foreground)
+            .text_size(px(11.0))
+            .font_weight(FontWeight::MEDIUM)
+            .shadow_lg()
+            .child(self.text.clone())
     }
 }

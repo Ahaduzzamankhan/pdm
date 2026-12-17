@@ -100,7 +100,7 @@ impl PdmApp {
                     .when(collapsed, |this| this.justify_center())
                     .child(
                         Button::new("collapse-sidebar")
-                            .rounded(px(7.0))
+                            .rounded(px(6.0))
                             .ghost()
                             .xsmall()
                             .compact()
@@ -270,6 +270,7 @@ impl PdmApp {
                     .cursor_pointer()
                     .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
+                    .tooltip(pdm_ui::tooltip_builder(strings.nav_history))
                     .child(icon_element(AssetIcon::Clock, palette.faint, px(15.0)))
                     .when(!collapsed, |this| {
                         this.child(
@@ -301,6 +302,7 @@ impl PdmApp {
                     .cursor_pointer()
                     .when(collapsed, |this| this.justify_center())
                     .hover(|s| s.bg(palette.hover))
+                    .tooltip(pdm_ui::tooltip_builder(strings.nav_settings))
                     .child(icon_element(AssetIcon::Settings, palette.faint, px(15.0)))
                     .when(!collapsed, |this| {
                         this.child(
@@ -422,7 +424,7 @@ impl PdmApp {
                     .py_2()
                     .child(
                         Button::new("toggle-sidebar")
-                            .rounded(px(7.0))
+                            .rounded(px(6.0))
                             .ghost()
                             .xsmall()
                             .compact()

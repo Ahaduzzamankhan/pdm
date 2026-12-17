@@ -262,6 +262,7 @@ fn render_overlay_card(
                     .xsmall()
                     .compact()
                     .icon(AssetIcon::ListChecks)
+                    .tooltip("Toggle details")
                     .on_click(move |_, _, cx| {
                         detail_app.update(cx, |app, cx| {
                             app.overlay_detailed = !app.overlay_detailed;
@@ -283,6 +284,7 @@ fn render_overlay_card(
                         .xsmall()
                         .compact()
                         .icon(AssetIcon::Minus)
+                        .tooltip("Collapse to pill")
                         .on_click(move |_, _, cx| {
                             collapse_app.update(cx, |app, cx| {
                                 app.overlay_collapsed = true;
@@ -302,6 +304,7 @@ fn render_overlay_card(
                         .xsmall()
                         .compact()
                         .icon(AssetIcon::X)
+                        .tooltip("Close overlay")
                         .on_click(move |_, window, cx| {
                             let bounds = window.bounds();
                             let x = f32::from(bounds.origin.x) as i64;
@@ -327,6 +330,7 @@ fn render_overlay_card(
                     .xsmall()
                     .compact()
                     .icon(AssetIcon::ExternalLink)
+                    .tooltip("Open floating overlay")
                     .on_click(move |_, window, cx| {
                         pop_app.update(cx, |app, cx| {
                             app.detach_overlay(window, cx, false);
@@ -340,6 +344,7 @@ fn render_overlay_card(
                     .xsmall()
                     .compact()
                     .icon(AssetIcon::Minus)
+                    .tooltip("Collapse to pill")
                     .on_click(move |_, window, cx| {
                         collapse_app.update(cx, |app, cx| {
                             app.detach_overlay(window, cx, true);
@@ -589,6 +594,7 @@ fn render_compact_overlay(
             px(11.0),
             FontWeight::NORMAL,
         ))
+        .child(div().flex_1())
         .child(
             div().flex().occlude().child(
                 Button::new("dl-overlay-compact-expand")
@@ -597,6 +603,7 @@ fn render_compact_overlay(
                     .xsmall()
                     .compact()
                     .icon(AssetIcon::ListChecks)
+                    .tooltip("Expand")
                     .on_click(move |_, _, cx| {
                         expand_app.update(cx, |app, cx| {
                             app.overlay_collapsed = false;
@@ -614,6 +621,7 @@ fn render_compact_overlay(
                     .xsmall()
                     .compact()
                     .icon(AssetIcon::X)
+                    .tooltip("Close")
                     .on_click(move |_, window, cx| {
                         let bounds = window.bounds();
                         let x = f32::from(bounds.origin.x) as i64;
@@ -709,6 +717,7 @@ impl Render for OverlayPopup {
                                 .xsmall()
                                 .compact()
                                 .icon(AssetIcon::X)
+                                .tooltip("Close")
                                 .on_click(move |_, window, cx| {
                                     let bounds = window.bounds();
                                     let x = f32::from(bounds.origin.x) as i64;

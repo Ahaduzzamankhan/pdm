@@ -202,6 +202,17 @@ impl PdmApp {
                         // Repaint the caption icon for the new state.
                         cx.notify();
                     }))
+                    .tooltip(pdm_ui::tooltip_builder(match id {
+                        "win-min" => "Minimize",
+                        "win-max" => {
+                            if maximized {
+                                "Restore"
+                            } else {
+                                "Maximize"
+                            }
+                        }
+                        _ => "Close",
+                    }))
             };
 
         div()
@@ -282,7 +293,7 @@ impl PdmApp {
                         )
                         .child(
                             Button::new("tb-theme")
-                                .rounded(px(7.0))
+                                .rounded(px(6.0))
                                 .ghost()
                                 .small()
                                 .compact()
@@ -427,7 +438,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("act-refresh")
-                    .rounded(px(8.0))
+                    .rounded(px(6.0))
                     .ghost()
                     .small()
                     .compact()
@@ -443,7 +454,7 @@ impl PdmApp {
                     .relative()
                     .child(
                         Button::new("act-telemetry")
-                            .rounded(px(8.0))
+                            .rounded(px(6.0))
                             .ghost()
                             .small()
                             .compact()
@@ -545,7 +556,7 @@ impl PdmApp {
             )
             .child(
                 Button::new("act-details")
-                    .rounded(px(8.0))
+                    .rounded(px(6.0))
                     .ghost()
                     .small()
                     .compact()
@@ -621,6 +632,7 @@ impl PdmApp {
         let id_str: SharedString = id.into();
         let mut item = div()
             .id(SharedString::from(format!("nav-{id_str}")))
+            .relative()
             .flex()
             .flex_row()
             .items_center()
@@ -634,8 +646,12 @@ impl PdmApp {
             .when(active, |this| {
                 let bar_key = SharedString::from(format!("nav-bar-{id_str}"));
                 let reduced = self.reduce_motion;
+                // Absolute so active rows keep the same icon alignment.
                 this.bg(palette.accent).child(
                     div()
+                        .absolute()
+                        .left(px(8.0))
+                        .top(px(8.0))
                         .w(px(2.0))
                         .h(px(14.0))
                         .rounded_full()
@@ -669,6 +685,9 @@ impl PdmApp {
                         .child(label.to_string()),
                 )
             });
+        if collapsed {
+            item = item.tooltip(pdm_ui::tooltip_builder(label.to_string()));
+        }
         if !collapsed && let Some(count) = count.filter(|value| *value > 0) {
             item = item.child(
                 div()

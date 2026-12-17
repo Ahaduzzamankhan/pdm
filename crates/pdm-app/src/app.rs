@@ -6334,12 +6334,28 @@ impl PdmApp {
                         );
                     }
                     UpdateUiState::UpToDate => {
+                        let newer_than_release = !self.update_latest_version.is_empty()
+                            && crate::update::manifest::is_newer(
+                                &self.update_latest_version,
+                                &current_version,
+                            )
+                            .unwrap_or(false);
+                        let message = if newer_than_release {
+                            format!(
+                                "You're running a newer version than the latest release ({}).",
+                                self.update_latest_version
+                            )
+                        } else if self.update_latest_version.is_empty() {
+                            "You're using the latest version.".to_string()
+                        } else {
+                            format!(
+                                "You're using the latest version ({}).",
+                                self.update_latest_version
+                            )
+                        };
                         content = content
                             .child(text_element(
-                                format!(
-                                    "You're using the latest version ({}).",
-                                    self.update_latest_version
-                                ),
+                                message,
                                 palette.faint,
                                 px(12.0),
                                 FontWeight::NORMAL,

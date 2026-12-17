@@ -121,7 +121,7 @@ fn stat_card(
         .border_color(palette.border_subtle)
         .bg(palette.surface)
         .cursor_pointer()
-        .hover(|s| s.bg(palette.hover))
+        .hover(|s| s.bg(palette.hover).border_color(palette.border))
         .child(
             div()
                 .flex()
