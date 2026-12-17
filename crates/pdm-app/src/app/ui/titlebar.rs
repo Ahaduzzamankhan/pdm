@@ -166,6 +166,7 @@ impl PdmApp {
             |id: &'static str, icon: AssetIcon, is_close: bool, cx: &mut Context<Self>| {
                 div()
                     .id(id)
+                    .group(id)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -188,7 +189,16 @@ impl PdmApp {
                             s.bg(palette.selected)
                         }
                     })
-                    .child(pdm_ui::Icon::new(icon).inherit_color().w(px(15.0)).h(px(15.0)))
+                    .child(
+                        gpui::svg()
+                            .path(icon.path())
+                            .w(px(15.0))
+                            .h(px(15.0))
+                            .text_color(palette.text)
+                            .when(is_close, |svg| {
+                                svg.group_hover(id, |s| s.text_color(palette.danger_fg))
+                            }),
+                    )
                     // Caption buttons are plain client controls: platform
                     // NC hit-test swallowed/double-acted clicks;
                     // stop_propagation keeps platform out.

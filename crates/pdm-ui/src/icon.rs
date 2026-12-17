@@ -153,7 +153,7 @@ impl IconName {
 #[derive(IntoElement)]
 pub struct Icon {
     icon: IconName,
-    color: Option<Hsla>,
+    color: Hsla,
     size: Pixels,
 }
 
@@ -161,19 +161,13 @@ impl Icon {
     pub fn new(icon: IconName) -> Self {
         Self {
             icon,
-            color: Some(white()),
+            color: white(),
             size: px(16.0),
         }
     }
 
     pub fn text_color(mut self, color: Hsla) -> Self {
-        self.color = Some(color);
-        self
-    }
-
-    /// Inherit the parent element's text color (including hover/active states).
-    pub fn inherit_color(mut self) -> Self {
-        self.color = None;
+        self.color = color;
         self
     }
 
@@ -192,10 +186,10 @@ impl RenderOnce for Icon {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         // `svg()` (not `img()`) so the element's text color tints the
         // `currentColor` strokes instead of baking them black.
-        let el = gpui::svg().path(self.icon.path()).w(self.size).h(self.size);
-        match self.color {
-            Some(color) => el.text_color(color),
-            None => el,
-        }
+        gpui::svg()
+            .path(self.icon.path())
+            .w(self.size)
+            .h(self.size)
+            .text_color(self.color)
     }
 }
