@@ -14,11 +14,20 @@ documented first-launch warnings (Windows SmartScreen, macOS Gatekeeper)
 and SHA-256 checksums per release. Known limitation: the system tray is
 Windows-only (Linux/macOS close exits cleanly; no tray parity yet).
 
+### Added
+
+- Delta updates on Windows, Linux, and macOS: the updater downloads only
+  changed files, verifies them, and applies them in-app (with the full
+  setup as fallback) ([`fd26a9f`](https://github.com/Ahaduzzamankhan/pdm/commit/fd26a9f), [`b293985`](https://github.com/Ahaduzzamankhan/pdm/commit/b293985), [`961ab23`](https://github.com/Ahaduzzamankhan/pdm/commit/961ab23)).
+
 ### Fixed
 
 - Dashboard navigation icon: replaced the Gauge glyph, which rendered as a
   clipped-looking partial arc at 16px, with the Lucide layout-dashboard
   icon in the sidebar and toolbar ([`13cbccb`](https://github.com/Ahaduzzamankhan/pdm/commit/13cbccb)).
+- MCP server reaps stale same-parent servers and exits when its parent
+  dies, preventing orphaned `pdm-cli mcp` processes after client
+  reconnects/restarts ([`ea674d9`](https://github.com/Ahaduzzamankhan/pdm/commit/ea674d9), [`dac8409`](https://github.com/Ahaduzzamankhan/pdm/commit/dac8409)).
 
 ## [0.6.0] - 2026-12-18
 
