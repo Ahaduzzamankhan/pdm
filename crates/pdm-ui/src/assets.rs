@@ -36,6 +36,9 @@ impl AssetSource for EmbeddedAssets {
             "icons/gauge.svg" => include_bytes!("../assets/icons/gauge.svg"),
             "icons/inbox.svg" => include_bytes!("../assets/icons/inbox.svg"),
             "icons/info.svg" => include_bytes!("../assets/icons/info.svg"),
+            "icons/layout-dashboard.svg" => {
+                include_bytes!("../assets/icons/layout-dashboard.svg")
+            }
             "icons/list-checks.svg" => include_bytes!("../assets/icons/list-checks.svg"),
             "icons/loader-circle.svg" => include_bytes!("../assets/icons/loader-circle.svg"),
             "icons/minus.svg" => include_bytes!("../assets/icons/minus.svg"),

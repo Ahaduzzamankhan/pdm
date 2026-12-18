@@ -470,7 +470,7 @@ impl PdmApp {
                             .small()
                             .compact()
                             .selected(self.show_telemetry)
-                            .icon(AssetIcon::Gauge)
+                            .icon(AssetIcon::LayoutDashboard)
                             .label("Speed")
                             .tooltip("Speed and engine telemetry")
                             .on_click(cx.listener(|this, _, _, cx| {

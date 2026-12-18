@@ -119,7 +119,7 @@ impl PdmApp {
             .child(self.nav_item(
                 palette,
                 "dashboard",
-                AssetIcon::Gauge,
+                AssetIcon::LayoutDashboard,
                 strings.nav_dashboard,
                 None,
                 self.filter == Filter::Dashboard && self.category_filter.is_none(),
