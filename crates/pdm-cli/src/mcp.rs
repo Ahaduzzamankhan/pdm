@@ -6,8 +6,8 @@ use std::io::{BufRead, Write};
 use serde_json::{json, Value};
 
 use crate::{
-    derive_file_name, fetch_rows, fetch_settings, pdm_running_pid, pid_alive, resolve_ids,
-    run_command, sanitize_file_name, write_inbox, CliError, Ctx,
+    derive_file_name, fetch_rows, fetch_settings, pdm_running_pid, resolve_ids, run_command,
+    sanitize_file_name, write_inbox, CliError, Ctx,
 };
 
 fn cli_err(err: CliError) -> String {
@@ -207,7 +207,7 @@ fn supervise_mcp_process() {
             }
             #[cfg(windows)]
             {
-                pid_alive(parent)
+                crate::pid_alive(parent)
             }
             #[cfg(not(any(unix, windows)))]
             {

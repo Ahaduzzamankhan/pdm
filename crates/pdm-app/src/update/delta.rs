@@ -216,7 +216,7 @@ pub fn apply_delta_files(delta_dir: &Path, install_dir: &Path) -> Result<()> {
         }
         let src = safe_join(delta_dir, &file.path)
             .ok_or_else(|| UpdateError::InvalidManifest("unsafe delta path".to_string()))?;
-        if std::fs::metadata(&src).map(|meta| meta.len()) != Some(file.size) {
+        if std::fs::metadata(&src).ok().map(|meta| meta.len()) != Some(file.size) {
             return Err(UpdateError::InvalidManifest(format!(
                 "delta size mismatch: {}",
                 file.path
@@ -390,7 +390,7 @@ fn extract_delta(zip_path: &Path, out_dir: &Path, target_version: &str) -> Resul
     for file in &manifest.files {
         let path = safe_join(out_dir, &file.path)
             .ok_or_else(|| UpdateError::InvalidManifest("unsafe delta path".to_string()))?;
-        if std::fs::metadata(&path).map(|meta| meta.len()) != Some(file.size) {
+        if std::fs::metadata(&path).ok().map(|meta| meta.len()) != Some(file.size) {
             return Err(UpdateError::InvalidManifest(format!(
                 "delta size mismatch: {}",
                 file.path

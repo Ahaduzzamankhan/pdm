@@ -1283,7 +1283,7 @@ fn apply_delta(delta_dir: &PathBuf, install_dir: &PathBuf) -> CliResult<()> {
         }
         let src = delta_safe_join(delta_dir, &file.path)
             .ok_or_else(|| CliError::Runtime("unsafe delta path".to_string()))?;
-        if std::fs::metadata(&src).map(|meta| meta.len()) != Some(file.size) {
+        if std::fs::metadata(&src).ok().map(|meta| meta.len()) != Some(file.size) {
             return Err(CliError::Runtime(format!(
                 "delta size mismatch: {}",
                 file.path
