@@ -56,11 +56,6 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
 - Protocols: **HTTP/HTTPS/HTTP3** (Alt-Svc upgrade with TCP fallback),
   **FTP**, **FTPS**, **SFTP**, **BitTorrent**, and **YouTube/video**
   downloads via a provisioned yt-dlp subprocess.
-- **Android frontend** (`apps/android`): React Native + TypeScript over
-  the shared `pdm-headless` session core through `pdm-android-bridge`
-  (UniFFI). Kotlin is only the platform layer: foreground service,
-  notifications, storage and the native module. See §2.11 and Appendix
-  D.5/D.6.
 - Browsing integration: a Manifest V3 browser extension captures
   downloads (with cookies/referer scoped to the primary host), supports
   per-site auto-capture pause and recent captures, and sends captures
@@ -212,21 +207,16 @@ A flashing console window is treated as a bug.
   `Cargo.lock` (refreshed by dependency resolution only, never by a
   local build — see §2.11), tag `vX.Y.Z`.
 
-### 2.11 No local builds or tests — CI only (GPUI UI and Android especially)
+### 2.11 No local builds or tests — CI only (GPUI UI especially)
 
 **Forbidden locally, no exceptions — not even a "quick check":**
 
 - **GPUI UI crates:** never compile, check, test, clippy, or run
   `pdm-app`, `pdm-ui`, or `installer-ui` on the development machine
   (no `cargo build/check/test/clippy/run` for them, in any profile).
-- **Android:** never build or test `apps/android/` locally — no Gradle
-  (`gradlew`/`gradle assemble*`), no `npm install`/Metro/`tsc`, no
-  `cargo-ndk`, no Android-target `cargo build`, no emulator/device
-  builds, and no local UniFFI binding generation. Android is built
-  **only** by `.github/workflows/android.yml` in CI.
 - In general: **do not build or test locally at all.** Verification is
   a push plus polling the relevant CI workflow (`ci.yml`,
-  `installer-ci.yml`, `android.yml`, `pages.yml`, `fuzz.yml`,
+  `installer-ci.yml`, `pages.yml`, `fuzz.yml`,
   `security.yml`) to a conclusion on
   the current HEAD (§16 rule 5). If CI is red, read `--log-failed`,
   fix, and re-push — never fall back to a local compile.
@@ -235,7 +225,7 @@ A flashing console window is treated as a bug.
   dependency-resolution-only lockfile updates (`cargo metadata` /
   `cargo tree`) when a new crate must enter `Cargo.lock` for `--locked`
   CI. Resolution is not a build; never refresh the lockfile by
-  compiling GPUI or Android targets.
+  compiling GPUI targets.
 
 ### 2.12 Comments — at most 20 words per block (strict)
 
@@ -293,8 +283,8 @@ repo must contain at most 20 words:**
 
 The vendored **`vendor/xattr`** patch exists because gpui's dep chain
 (`zed-async-tar` → `xattr 0.2.3`) referenced `libc::ENOATTR`, removed in
-libc ≥ 0.2.190 on Linux/Android. The vendored copy resolves it to
-`ENODATA` on those targets. Remove the patch only when the gpui chain
+libc ≥ 0.2.190 on Linux. The vendored copy resolves it to
+`ENODATA` on that target. Remove the patch only when the gpui chain
 upgrades xattr itself.
 
 ### 3.3 Networking and protocols
@@ -563,15 +553,14 @@ downloads default 3 (settings, clamped 1–16).
 
 ### 4.5 `crates/pdm-headless` — shared headless session core
 
-UI-free client facade over `download-engine` for Android and future
-clients. Owns one Tokio runtime, the engine, listener slot and saved
+UI-free client facade over `download-engine` for future clients.
+Owns one Tokio runtime, the engine, listener slot and saved
 specs per id; exposes `HeadlessCore` (`new`/`with_config`, `probe_url`,
 `start_download`, `resume_download`, `snapshot(s)`, `pause_download`,
 `cancel_download`, `remove_download`, speed limit, active counts),
 plain serde DTOs (`EngineInfo`, `ProbeInfo`, `SnapshotInfo`,
 `HeadlessEvent`) and `HeadlessObserver`. `pdm-android-bridge` is a thin
-UniFFI adapter over it; future mobile clients can reuse the same API
-without GPUI or UniFFI.
+UniFFI adapter over it (crate kept; no mobile frontend ships).
 
 ### 4.6 `crates/pdm-core`
 
@@ -1245,19 +1234,17 @@ Implemented in `crates/pdm-cli/src/mcp.rs` reusing `main.rs` helpers.
 cargo fmt --all              # formatting only (not a build) — allowed locally
 bash tools/check-versions.sh  # reads manifests only — allowed locally
 # FORBIDDEN locally (§2.11): cargo build/check/test/clippy/run for GPUI
-# crates (pdm-app, pdm-ui, installer-ui) and everything Android
-# (Gradle, cargo-ndk, Android-target cargo). Push and poll CI instead:
-#   ci.yml · installer-ci.yml · android.yml · pages.yml · release.yml
+# crates (pdm-app, pdm-ui, installer-ui). Push and poll CI instead:
+#   ci.yml · installer-ci.yml · pages.yml · release.yml
 #   fuzz.yml (nightly cargo-fuzz, weekly long runs) · security.yml (CodeQL + gitleaks)
 #
 # Signing, packaging and publishing are release.yml only. Setup, secrets
 # and the trigger/retrieve steps: docs/BUILD_AND_RELEASE.md
 ```
 
-**Owner rule (§2.11):** no local builds or tests at all — GPUI UI and
-Android especially. CI validates the GPUI app on Windows/macOS/Linux
-runners and builds the Android APKs (arm64-v8a / armeabi-v7a / x86_64
-splits + universal) in `android.yml`. There is no "compile-check it
+**Owner rule (§2.11):** no local builds or tests at all — GPUI UI
+especially. CI validates the GPUI app on Windows/macOS/Linux
+runners. There is no "compile-check it
 quickly on this machine" exception.
 
 **CodeRabbit:** PR reviews are configured in `.coderabbit.yaml` (V2 schema,
@@ -1276,7 +1263,6 @@ never let it override the golden rules in §2.
 | `ci.yml` | push/PR to main | Format check (`cargo fmt --check`); Linux: check + test + clippy (`-D warnings`); macOS/Windows: tests + full-workspace release-mode builds |
 | `installer-ci.yml` | installer paths | installer crates check/test incl. `installer-ui` GPUI check per target |
 | `pages.yml` | main pushes touching website/extension | Astro build, extension zip generation, GitHub Pages deploy |
-| `android.yml` | apps/android + engine-path pushes | `npm install` → TypeScript typecheck → Rust host lib (unstripped dev profile — §17/Appendix D.5) → UniFFI Kotlin bindings → cargo-ndk arm64-v8a/armeabi-v7a/x86_64 → Gradle `assembleDebug` (per-ABI splits + universal APK) artifact |
 | `release.yml` | tag `v*` (or manual) | `tag-check` gate, 5-target matrix builds (app + cli + installer tools), asset packaging (Inno/MSI/portable/deb/rpm/tar.zst/DMG/manifests/cli/native-host), publish job (checksums + update manifest + GitHub Release), AppImage + Universal post-jobs |
 
 Notes: `release.yml` pins `RUST_TOOLCHAIN` and requires
@@ -1358,10 +1344,9 @@ overridable per-download in the Add dialog and globally in Settings
 3. **Format first.** `cargo fmt --all` before every commit; CI's
    format check is authoritative.
 4. **Verify in CI only — never locally (§2.11).** No local builds or
-   tests, especially GPUI UI (`pdm-app`, `pdm-ui`, `installer-ui`) and
-   Android (`apps/android/`, Gradle, Metro/tsc, cargo-ndk): forbidden
-   without exception. Push and poll the relevant workflow (`ci.yml`,
-   `installer-ci.yml`, `android.yml`, `pages.yml`) to a conclusion on
+   tests, especially GPUI UI (`pdm-app`, `pdm-ui`, `installer-ui`):
+   forbidden without exception. Push and poll the relevant workflow
+   (`ci.yml`, `installer-ci.yml`, `pages.yml`) to a conclusion on
    the current HEAD, and say in reports what CI verified vs what
    remains unverified. Website: verify on the deployed Pages site.
    Extension JS: no local tooling needed — owner loads it unpacked.
@@ -1963,8 +1948,6 @@ first), and DMG preference over raw macOS binaries.
 | CLI | none yet (smoke-tested manually: version/status/list/settings/add --dry-run) | CI build; manual smoke against a real data dir by the owner |
 | Extension | no automated tests (plain JS) | manual: owner loads unpacked, capture + picker flows |
 | Website | no test suite | Pages build (CI) + browser check of the deployed site |
-| Android | `apps/android/` React Native app + `pdm-android-bridge` | CI only (`android.yml`: `tsc --noEmit` + APK build) — local builds forbidden |
-
 Change-type checklists:
 
 - **Engine/protocol changes** → engine tests + a real download per
@@ -1975,7 +1958,7 @@ Change-type checklists:
   (Best/720p/360p/Audio) + magic validation; never mark unverified
   successes as Completed.
 - **UI changes** → CI compile on all platforms is the gate. Local
-  GPUI/Android builds are forbidden (§2.11) — never "just check it
+  GPUI builds are forbidden (§2.11) — never "just check it
   compiles" on this machine; keep changes build-safe by construction
   (check GPUI API signatures in the vendored 0.2.2 sources when
   unsure) and let CI prove it.
@@ -2154,51 +2137,11 @@ rerun once before debugging.
 - **appimage** (post-publish): linuxdeploy AppImage using the Linux
   artifacts
 
-### D.5 `android.yml` (Android, CI-only builds — §2.11)
+### D.5 Mobile frontend (removed)
 
-- **JavaScript** — Node 20, `npm install` in `apps/android`, then
-  `npx tsc --noEmit` with `strict` on. A type error fails the job before
-  any native work starts.
-- **SDK/NDK** — sdkmanager installs `platforms;android-35`,
-  `build-tools;35.0.0`, `ndk;27.0.12077973`, `cmake;3.22.1` directly
-  (the `setup-android@v3` action is broken on current repos). The
-  Android UI is React Native 0.75 with the legacy bridge; the new
-  architecture is off in `gradle.properties`.
-- **Host library for bindings** — `pdm-android-bridge` is a thin UniFFI
-  adapter over the shared `pdm-headless` core; `cargo build -p
-  pdm-android-bridge`
-  in the **dev profile on purpose**: the workspace release profile has
-  `strip = true`, which removes the ELF symbol table UniFFI
-  library-mode discovery reads, silently generating zero bindings
-- **Bindings** — `cargo run -p pdm-android-bridge --features uniffi/cli
-  --bin uniffi-bindgen -- generate --library target/debug/libpdm_android_bridge.so
-  --language kotlin --out-dir apps/android/android/app/src/main/java`
-  (package pinned by `crates/pdm-android-bridge/uniffi.toml` →
-  `uniffi.pdm_android_bridge`; generated dir is gitignored)
-- **Native libs** — `cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o
-  apps/android/android/app/src/main/jniLibs build -p pdm-android-bridge --release`
-- **APK** — Gradle wrapper generated in CI, `:app:assembleDebug`
-  (minSdk 28 / Android 9, targetSdk 35, per-ABI splits + universal APK);
-  JNA `@aar` dependency is required by the generated bindings.
-  Artifact: `pdm-android-debug-apk`
-
-### D.6 Android app layout (`apps/android`)
-
-- **TypeScript UI** — `src/screens` (Downloads, Add, Details, Categories,
-  eight settings screens), `src/components` (hand-drawn icon set,
-  animated progress, bottom sheet, rows), `src/navigation`,
-  `src/theme` (obsidian/daylight tokens), `src/store` (task and setting
-  caches), `src/services/engine.ts` (the typed bridge).
-- **Kotlin platform glue** — `android/app/src/main/java/com/pdm/android/`
-  `MainActivity`/`MainApplication` (React Native host),
-  `engine/PdmEngineHolder` (owns the one engine, task persistence, Wi-Fi
-  policy), `engine/PdmDownloadService` (foreground service and
-  notification), `engine/PdmEngineModule` (NativeModule, JSON +
-  promises), `bridge/RustBridge` (UniFFI wrapper).
-- **No download logic in Kotlin or TypeScript.** Probe, segments,
-  retries, resume, protocols and integrity all come from the Rust crates.
-- **Events** — the bridge registers an `EngineObserver`; the holder
-  coalesces events for 250 ms and emits one `PDM_DOWNLOADS_CHANGED` list.
+The mobile frontend and its CI workflow were deleted by owner direction.
+The `pdm-android-bridge` crate remains in the workspace (kept crate);
+no mobile frontend ships.
 
 ---
 

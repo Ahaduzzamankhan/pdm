@@ -1,5 +1,5 @@
 //! Shared headless core: a UI-free download session facade over
-//! `download-engine`. Desktop, Android and future clients reuse it.
+//! `download-engine`. Desktop and future clients reuse it.
 
 use std::collections::HashMap;
 use std::fmt;

@@ -29,7 +29,6 @@ gh run view / gh run download         # read CI results, fetch artifacts
 | --- | --- | --- |
 | `ci.yml` | every push and pull request | version consistency, dependency audit, `cargo fmt --check`, Linux check + test + clippy (`-D warnings`), Windows/macOS check + test, full-workspace release builds, artifact upload |
 | `installer-ci.yml` | installer paths, manual | installer crate tests, packager/runtime CLIs, `installer-ui` compile per target, install/uninstall smoke test |
-| `android.yml` | Android or engine paths | TypeScript check, Rust bridge, UniFFI bindings, `cargo-ndk`, Gradle APK splits |
 | `pages.yml` | website/extension changes on main | Astro build, extension zip, GitHub Pages deploy |
 | `release.yml` | tag `v*` or manual dispatch | 5-target builds, packaging (Inno Setup + WiX MSI installers, portable archives, deb/rpm/tar.zst/DMG), checksums, update manifest, GitHub Release, AppImage, Universal DMG/PKG |
 
