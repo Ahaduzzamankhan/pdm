@@ -1370,6 +1370,13 @@ overridable per-download in the Add dialog and globally in Settings
 11. **Comment limit (§2.12, strict):** ≤20 words per comment block, no
     exceptions. Check the diff before committing; compress over-limit
     blocks in any file you touch.
+12. **Changelog discipline.** `CHANGELOG.md` records main-app changes
+    only (shipped desktop app, engine, CLI/MCP behavior) — never
+    website, CI, docs, or test-only changes. Every bullet ends with
+    its commit hash(es) linked to GitHub; find them via `git log`
+    over the release tag range, never invent hashes. The website
+    changelog page renders this file, so keep entries parseable
+    (`## [version] - date`, `###` sections, `-` bullets).
 
 ---
 
