@@ -6,8 +6,8 @@ use std::io::{BufRead, Write};
 use serde_json::{json, Value};
 
 use crate::{
-    derive_file_name, fetch_rows, fetch_settings, pdm_running_pid, resolve_ids, run_command,
-    sanitize_file_name, write_inbox, CliError, Ctx,
+    derive_file_name, fetch_rows, fetch_settings, pdm_running_pid, pid_alive, resolve_ids,
+    run_command, sanitize_file_name, write_inbox, CliError, Ctx,
 };
 
 fn cli_err(err: CliError) -> String {
@@ -16,8 +16,199 @@ fn cli_err(err: CliError) -> String {
     }
 }
 
+/// Rows are (pid, ppid, is_mcp_server); pick stale siblings of `mine`.
+fn stale_siblings(entries: &[(i32, i32, bool)], mine: i32, parent: i32) -> Vec<i32> {
+    entries
+        .iter()
+        .filter_map(|(pid, ppid, is_mcp)| {
+            (*is_mcp && *ppid == parent && *pid != mine).then_some(*pid)
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn windows_snapshot() -> Vec<(i32, i32, bool)> {
+    let script = "Get-CimInstance Win32_Process -Filter \"Name='pdm-cli.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }";
+    let Ok(out) = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let pid: i32 = parts.next()?.parse().ok()?;
+            let ppid: i32 = parts.next()?.parse().ok()?;
+            let is_mcp = line.split_whitespace().any(|token| token == "mcp");
+            Some((pid, ppid, is_mcp))
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn windows_parent_pid(mine: i32) -> Option<i32> {
+    let script = format!(
+        "(Get-CimInstance Win32_Process -Filter \"ProcessId={mine}\").ParentProcessId"
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_snapshot() -> Vec<(i32, i32, bool)> {
+    let mut rows = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return rows;
+    };
+    for entry in entries.flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let Some((_, rest)) = stat.rsplit_once(") ") else {
+            continue;
+        };
+        let Some(ppid) = rest.split_whitespace().nth(1).and_then(|v| v.parse().ok()) else {
+            continue;
+        };
+        let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let args: Vec<String> = cmdline
+            .split(|b| *b == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect();
+        let is_mcp = args
+            .first()
+            .map(|first| first.contains("pdm-cli"))
+            .unwrap_or(false)
+            && args.iter().any(|arg| arg == "mcp");
+        rows.push((pid, ppid, is_mcp));
+    }
+    rows
+}
+
+#[cfg(target_os = "macos")]
+fn macos_snapshot() -> Vec<(i32, i32, bool)> {
+    let Ok(out) = std::process::Command::new("ps")
+        .args(["-eo", "pid=,ppid=,args="])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let pid: i32 = parts.next()?.parse().ok()?;
+            let ppid: i32 = parts.next()?.parse().ok()?;
+            let args: Vec<&str> = parts.collect();
+            let is_mcp = args
+                .first()
+                .map(|first| first.contains("pdm-cli"))
+                .unwrap_or(false)
+                && args.iter().any(|arg| *arg == "mcp");
+            Some((pid, ppid, is_mcp))
+        })
+        .collect()
+}
+
+/// (pid, ppid, is_mcp_server) for candidate pdm-cli processes on this OS.
+fn snapshot_processes() -> Vec<(i32, i32, bool)> {
+    #[cfg(windows)]
+    {
+        windows_snapshot()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_snapshot()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_snapshot()
+    }
+    #[cfg(all(not(windows), not(any(target_os = "linux", target_os = "macos"))))]
+    {
+        Vec::new()
+    }
+}
+
+fn mcp_parent_pid() -> Option<i32> {
+    #[cfg(unix)]
+    {
+        Some(unsafe { libc::getppid() })
+    }
+    #[cfg(windows)]
+    {
+        windows_parent_pid(std::process::id() as i32)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+}
+
+fn kill_process(pid: i32) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F"])
+            .output();
+    }
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("kill")
+            .arg(pid.to_string())
+            .status();
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = pid;
+    }
+}
+
+/// Reap superseded same-parent servers; exit when the parent dies.
+fn supervise_mcp_process() {
+    let mine = std::process::id() as i32;
+    let Some(parent) = mcp_parent_pid() else {
+        return;
+    };
+    for pid in stale_siblings(&snapshot_processes(), mine, parent) {
+        kill_process(pid);
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let alive = {
+            #[cfg(unix)]
+            {
+                unsafe { libc::getppid() } == parent
+            }
+            #[cfg(windows)]
+            {
+                pid_alive(parent)
+            }
+            #[cfg(not(any(unix, windows)))]
+            {
+                true
+            }
+        };
+        if !alive {
+            std::process::exit(0);
+        }
+    });
+}
+
 /// Serve stdin requests until EOF (launched by MCP client as stdio server).
 pub(crate) async fn serve(ctx: &Ctx) -> Result<(), CliError> {
+    supervise_mcp_process();
     let stdin = std::io::stdin();
     let lines = stdin.lock().lines();
     let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
@@ -659,6 +850,19 @@ mod tests {
         .expect("response");
         assert_eq!(resp["result"]["isError"], true);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_sibling_selection() {
+        let entries = vec![
+            (100, 42, true),
+            (101, 42, true),
+            (102, 42, false),
+            (103, 99, true),
+            (104, 42, true),
+        ];
+        assert_eq!(stale_siblings(&entries, 104, 42), vec![100, 101]);
+        assert!(stale_siblings(&entries, 100, 42).contains(&104));
     }
 
     #[tokio::test]
