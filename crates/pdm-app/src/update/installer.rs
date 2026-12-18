@@ -35,6 +35,7 @@ pub fn install(staged: &StagedUpdate) -> Result<()> {
 }
 
 /// Console-free spawn builder (Windows: CREATE_NO_WINDOW; unix: plain).
+#[allow(unused_mut)]
 fn delta_spawn_command(program: &str) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
