@@ -4,8 +4,10 @@ PDM (Public Download Manager) is a cross-platform desktop download manager
 (Windows, Linux, macOS) written in Rust on GPUI. **`AGENT.md` at the repo root
 is the authoritative architecture and rules document** — read it before
 reviewing; where this file and `AGENT.md` disagree, `AGENT.md` wins. This file
-is the condensed review standard; `.coderabbit/instructions/` holds the
-machine-consumed copies scoped per subsystem.
+is the condensed review standard; `.coderabbit/instructions/` holds scoped
+guidance documents per subsystem. These are separate partial documents, not
+copies: update this file for general rules and the scoped file for
+subsystem-specific guidance.
 
 ## Repository shape (verify paths, do not assume)
 
