@@ -18,6 +18,8 @@
 !readme-banner.png
 !LICENSE
 !AGENT.md
+!CONTRIBUTING.md
+!SECURITY.md
 !crates/
 !extension/
 !fuzz/

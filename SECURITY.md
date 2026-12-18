@@ -4,9 +4,10 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.1.x   | Yes       |
+| Latest release | Yes |
+| Older releases | No |
 
-PDM is early software. Only the latest release gets fixes.
+Only the latest release gets fixes.
 
 ## Reporting a vulnerability
 
@@ -37,3 +38,10 @@ Out of scope:
 - Problems in third-party dependencies that are already public (report them
   upstream, and tell us if PDM is affected)
 - Social engineering
+
+## Release integrity
+
+Release binaries are unsigned by owner decision. Windows SmartScreen and
+macOS Gatekeeper may warn on first launch — verify downloads against
+`checksums.txt` (SHA-256) from the same release. The in-app updater
+always verifies checksums and never installs without confirmation.

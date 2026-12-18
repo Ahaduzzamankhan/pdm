@@ -13,8 +13,8 @@ merge.
 ## Development setup
 
 PDM is built only by CI. Do not run `cargo build`, `cargo check`, `cargo test`,
-`cargo clippy` or any packaging command on your machine: the GPUI UI crates and
-the Android app are validated on GitHub Actions runners, which is the only
+`cargo clippy` or any packaging command on your machine: the GPUI UI crates
+are validated on GitHub Actions runners, which is the only
 source of build artifacts and releases.
 
 1. Install Rust 1.100.1 or newer for `cargo fmt` and editor support.
