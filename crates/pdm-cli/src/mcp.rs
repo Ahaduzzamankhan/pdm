@@ -30,7 +30,14 @@ fn stale_siblings(entries: &[(i32, i32, bool)], mine: i32, parent: i32) -> Vec<i
 fn windows_snapshot() -> Vec<(i32, i32, bool)> {
     let script = "Get-CimInstance Win32_Process -Filter \"Name='pdm-cli.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }";
     let Ok(out) = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            script,
+        ])
         .output()
     else {
         return Vec::new();
@@ -49,11 +56,17 @@ fn windows_snapshot() -> Vec<(i32, i32, bool)> {
 
 #[cfg(windows)]
 fn windows_parent_pid(mine: i32) -> Option<i32> {
-    let script = format!(
-        "(Get-CimInstance Win32_Process -Filter \"ProcessId={mine}\").ParentProcessId"
-    );
+    let script =
+        format!("(Get-CimInstance Win32_Process -Filter \"ProcessId={mine}\").ParentProcessId");
     let out = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
         .output()
         .ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
@@ -189,7 +202,8 @@ fn supervise_mcp_process() {
         let alive = {
             #[cfg(unix)]
             {
-                unsafe { libc::getppid() } == parent
+                let ppid = unsafe { libc::getppid() };
+                ppid == parent
             }
             #[cfg(windows)]
             {
