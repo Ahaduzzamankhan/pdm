@@ -1144,3 +1144,5 @@ h2 { font-size: clamp(21px, 2.6vw, 29px); }
 .cta-band .dl-btn.primary:hover { filter: brightness(1.08); }
 .cta-band .cta-ghost { background: transparent; color: var(--text); border-color: var(--border); }
 .cta-band .cta-ghost:hover { background: transparent; border-color: var(--primary); color: var(--primary); }
+.release-head a { color: inherit; text-decoration: none; }
+.release-head a:hover { color: var(--primary); }

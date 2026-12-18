@@ -5,9 +5,15 @@ import Footer from "../components/Footer.astro";
 import { SITE } from "../content/site";
 import changelogRaw from "../../../CHANGELOG.md?raw";
 
+interface Seg {
+  kind: "text" | "code" | "strong" | "link";
+  text: string;
+  href?: string;
+  code?: boolean;
+}
 interface Section {
   title: string;
-  items: string[];
+  items: Seg[][];
 }
 interface Release {
   version: string;
@@ -15,51 +21,101 @@ interface Release {
   sections: Section[];
 }
 
-const clean = (s: string): string =>
-  s
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .trim();
+const COMMIT_BASE = "https://github.com/Ahaduzzamankhan/pdm/commit/";
 
-const releases: Release[] = [];
-let release: Release | null = null;
-let section: Section | null = null;
+/** Linkify bare parenthesized hashes like (52b497b) missed by markdown links. */
+function linkifyParenHashes(text: string): Seg[] {
+  const out: Seg[] = [];
+  const re = /\(([0-9a-f]{7,40})\)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push({ kind: "text", text: text.slice(last, m.index) });
+    out.push({ kind: "text", text: "(" });
+    out.push({ kind: "link", text: m[1], href: `${COMMIT_BASE}${m[1]}`, code: true });
+    out.push({ kind: "text", text: ")" });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({ kind: "text", text: text.slice(last) });
+  return out.length ? out : [{ kind: "text", text }];
+}
+
+/** Split one changelog bullet into text/code/strong/link segments. */
+function tokenize(raw: string): Seg[] {
+  const segs: Seg[] = [];
+  const pushText = (t: string) => segs.push(...linkifyParenHashes(t));
+  const re = /\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*(.+?)\*\*/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw))) {
+    if (m.index > last) pushText(raw.slice(last, m.index));
+    if (m[1] !== undefined) {
+      const inner = m[1];
+      const isCode = inner.startsWith("`") && inner.endsWith("`");
+      segs.push({
+        kind: "link",
+        text: isCode ? inner.slice(1, -1) : inner,
+        href: m[2],
+        code: isCode,
+      });
+    } else if (m[3] !== undefined) {
+      segs.push({ kind: "code", text: m[3] });
+    } else if (m[4] !== undefined) {
+      segs.push({ kind: "strong", text: m[4] });
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < raw.length) pushText(raw.slice(last));
+  return segs;
+}
+
+const rawReleases: { version: string; date: string; sections: { title: string; items: string[] }[] }[] = [];
+let rawRelease: (typeof rawReleases)[number] | null = null;
+let rawSection: (typeof rawReleases)[number]["sections"][number] | null = null;
 
 for (const line of changelogRaw.split("\n")) {
   const head = line.match(/^## \[([^\]]+)\](?:\s*-\s*(\S+))?/);
   if (head) {
-    section = null;
+    rawSection = null;
     if (head[1].toLowerCase() === "unreleased") {
-      release = null;
+      rawRelease = null;
       continue;
     }
-    release = { version: head[1], date: head[2] ?? "", sections: [] };
-    releases.push(release);
+    rawRelease = { version: head[1], date: head[2] ?? "", sections: [] };
+    rawReleases.push(rawRelease);
     continue;
   }
-  if (!release) continue;
+  if (!rawRelease) continue;
   const sub = line.match(/^### (.+)/);
   if (sub) {
-    section = { title: sub[1].trim(), items: [] };
-    release.sections.push(section);
+    rawSection = { title: sub[1].trim(), items: [] };
+    rawRelease.sections.push(rawSection);
     continue;
   }
-  const item = line.match(/^- (.+)/);
+  const item = line.match(/^\s*- (.+)/);
   if (item) {
-    section?.items.push(clean(item[1]));
+    rawSection?.items.push(item[1].trim());
     continue;
   }
   const text = line.trim();
-  if (section && section.items.length && text && !text.startsWith("[")) {
-    section.items[section.items.length - 1] += ` ${clean(text)}`;
+  if (rawSection && rawSection.items.length && text && !text.startsWith("[")) {
+    rawSection.items[rawSection.items.length - 1] += ` ${text}`;
   }
 }
+
+const releases: Release[] = rawReleases.map((entry) => ({
+  version: entry.version,
+  date: entry.date,
+  sections: entry.sections.map((sec) => ({
+    title: sec.title,
+    items: sec.items.map(tokenize),
+  })),
+}));
 ---
 
 <BaseLayout
   title={`Changelog — ${SITE.name}`}
-  description="Every PDM release and every fix, newest first."
+  description="Every PDM release and every fix, newest first. Commit hashes link to GitHub."
 >
   <TopBar />
   <main class="wrap" id="top">
@@ -69,7 +125,7 @@ for (const line of changelogRaw.split("\n")) {
       <p class="lede reveal">
         PDM follows <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>
         {" "}and <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.
-        The full history is also in the repository.
+        Every commit hash links to GitHub; the full history is also in the repository.
       </p>
     </div>
     <section id="releases" aria-label="Releases">
@@ -77,7 +133,11 @@ for (const line of changelogRaw.split("\n")) {
         releases.map((item) => (
           <article class="release reveal" id={`v${item.version}`}>
             <div class="release-head">
-              <h2>v{item.version}</h2>
+              <h2>
+                <a href={`https://github.com/Ahaduzzamankhan/pdm/releases/tag/v${item.version}`}>
+                  v{item.version}
+                </a>
+              </h2>
               {item.date && <span class="release-date">{item.date}</span>}
             </div>
             {item.sections.map((sec) => (
@@ -85,7 +145,19 @@ for (const line of changelogRaw.split("\n")) {
                 <h3>{sec.title}</h3>
                 <ul>
                   {sec.items.map((entry) => (
-                    <li>{entry}</li>
+                    <li>
+                      {entry.map((seg) =>
+                        seg.kind === "link" ? (
+                          <a href={seg.href}>{seg.code ? <code>{seg.text}</code> : seg.text}</a>
+                        ) : seg.kind === "code" ? (
+                          <code>{seg.text}</code>
+                        ) : seg.kind === "strong" ? (
+                          <strong>{seg.text}</strong>
+                        ) : (
+                          seg.text
+                        ),
+                      )}
+                    </li>
                   ))}
                 </ul>
               </div>
