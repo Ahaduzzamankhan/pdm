@@ -34,6 +34,17 @@ pub fn install(staged: &StagedUpdate) -> Result<()> {
     }
 }
 
+/// Console-free spawn builder (Windows: CREATE_NO_WINDOW; unix: plain).
+fn delta_spawn_command(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
+}
+
 /// Spawn a copy of this app in `--apply-delta` helper mode.
 fn spawn_delta_helper(exe: &Path, staged: &StagedUpdate, install_dir: &Path) -> Result<()> {
     let staging = super::staging_dir();
@@ -49,7 +60,7 @@ fn spawn_delta_helper(exe: &Path, staged: &StagedUpdate, install_dir: &Path) -> 
         use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755));
     }
-    let mut cmd = crate::services::native_host::quiet_command(&helper.to_string_lossy());
+    let mut cmd = delta_spawn_command(&helper.to_string_lossy());
     cmd.arg("--apply-delta")
         .arg("--delta-dir")
         .arg(&staged.path)
@@ -82,7 +93,7 @@ fn install_delta(staged: &StagedUpdate) -> Result<()> {
                 "delta applier not found beside app".to_string(),
             ));
         }
-        let mut cmd = crate::services::native_host::quiet_command(&cli.to_string_lossy());
+        let mut cmd = delta_spawn_command(&cli.to_string_lossy());
         cmd.arg("update-apply")
             .arg("--delta-dir")
             .arg(&staged.path)
