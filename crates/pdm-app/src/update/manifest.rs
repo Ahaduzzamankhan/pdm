@@ -186,18 +186,20 @@ pub fn select_asset<'a>(
         })
 }
 
-/// Windows delta bundle (changed portable files only), if published.
+/// Delta bundle (changed portable files only), if published for this OS/arch.
 pub fn select_delta_asset<'a>(
     manifest: &'a ReleaseManifest,
     os: &str,
     arch: &str,
 ) -> Option<&'a ManifestAsset> {
-    if os != "windows" {
-        return None;
-    }
+    // Asset labels use arm64 where std ARCH reports aarch64 (Windows).
+    let label = match (os, arch) {
+        ("windows", "aarch64") => "arm64",
+        _ => arch,
+    };
     manifest.assets.iter().find(|asset| {
         let name = asset.name.to_ascii_lowercase();
-        name.contains("windows") && name.contains(arch) && name.ends_with("-delta.zip")
+        name.contains(os) && name.contains(label) && name.ends_with("-delta.zip")
     })
 }
 
@@ -278,18 +280,30 @@ mod tests {
     }
 
     #[test]
-    fn delta_asset_selection_windows_only() {
+    fn delta_asset_selection_by_platform() {
         let mut manifest = sample_manifest();
-        manifest.assets.push(ManifestAsset {
-            name: "pdm-0.3.0-windows-x86_64-delta.zip".to_string(),
-            sha256: "c".repeat(64),
-            size: 42,
-            download_url: "https://example.invalid/delta.zip".to_string(),
-        });
-        let delta = select_delta_asset(&manifest, "windows", "x86_64").expect("delta");
-        assert!(delta.name.ends_with("-delta.zip"));
-        assert!(select_delta_asset(&manifest, "windows", "aarch64").is_none());
-        assert!(select_delta_asset(&manifest, "linux", "x86_64").is_none());
+        for name in [
+            "pdm-0.3.0-windows-x86_64-delta.zip",
+            "pdm-0.3.0-windows-arm64-delta.zip",
+            "pdm-0.3.0-linux-x86_64-delta.zip",
+            "pdm-0.3.0-macos-aarch64-delta.zip",
+        ] {
+            manifest.assets.push(ManifestAsset {
+                name: name.to_string(),
+                sha256: "c".repeat(64),
+                size: 42,
+                download_url: "https://example.invalid/delta.zip".to_string(),
+            });
+        }
+        let win = select_delta_asset(&manifest, "windows", "x86_64").expect("win delta");
+        assert!(win.name.contains("windows-x86_64"));
+        let arm = select_delta_asset(&manifest, "windows", "aarch64").expect("arm delta");
+        assert!(arm.name.contains("windows-arm64"), "{}", arm.name);
+        let linux = select_delta_asset(&manifest, "linux", "x86_64").expect("linux delta");
+        assert!(linux.name.contains("linux-x86_64"));
+        let mac = select_delta_asset(&manifest, "macos", "aarch64").expect("mac delta");
+        assert!(mac.name.contains("macos-aarch64"));
+        assert!(select_delta_asset(&manifest, "macos", "x86_64").is_none());
         // Full setup still wins the primary asset selection.
         let primary = select_asset(&manifest, "windows", "x86_64").unwrap();
         assert!(primary.name.ends_with("-setup.exe"), "{}", primary.name);

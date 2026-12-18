@@ -109,6 +109,10 @@ pub fn run() {
     if std::env::args().any(|arg| arg == "--native-host") {
         std::process::exit(services::native_host::run_native_host());
     }
+    // Delta-update helper mode: must precede the single-instance guard.
+    if std::env::args().any(|arg| arg == "--apply-delta") {
+        std::process::exit(update::delta::run_apply_delta_mode());
+    }
     // Single instance: second launch would race DB and duplicate window;
     // restore existing window instead (recoverable from app icon).
     if services::native_host::gui_running() {

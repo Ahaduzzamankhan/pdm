@@ -1336,11 +1336,14 @@ async fn cmd_update_apply(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     }
     match apply_delta(&delta_dir, &install_dir) {
         Ok(()) => {
-            let exe = install_dir.join(if cfg!(windows) { "pdm.exe" } else { "pdm" });
-            if exe.is_file() {
-                std::process::Command::new(&exe)
-                    .spawn()
-                    .map_err(|err| CliError::Runtime(format!("launch {}: {err}", exe.display())))?;
+            for relative in ["pdm.exe", "pdm", "Contents/MacOS/pdm"] {
+                let exe = install_dir.join(relative);
+                if exe.is_file() {
+                    std::process::Command::new(&exe).spawn().map_err(|err| {
+                        CliError::Runtime(format!("launch {}: {err}", exe.display()))
+                    })?;
+                    break;
+                }
             }
             println!("{}", ctx.paint.green("Delta update applied"));
             Ok(())

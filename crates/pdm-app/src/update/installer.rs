@@ -34,31 +34,64 @@ pub fn install(staged: &StagedUpdate) -> Result<()> {
     }
 }
 
-/// Hand off to pdm-cli, which swaps files after this process exits.
-fn install_delta(staged: &StagedUpdate) -> Result<()> {
-    let exe = std::env::current_exe().map_err(UpdateError::Io)?;
-    let dir = exe
-        .parent()
-        .ok_or_else(|| UpdateError::Install("executable has no parent directory".to_string()))?;
+/// Spawn a copy of this app in `--apply-delta` helper mode.
+fn spawn_delta_helper(exe: &Path, staged: &StagedUpdate, install_dir: &Path) -> Result<()> {
+    let staging = super::staging_dir();
+    std::fs::create_dir_all(&staging)?;
     #[cfg(windows)]
-    let cli_name = "pdm-cli.exe";
+    let helper_name = "pdm-update-helper.exe";
     #[cfg(not(windows))]
-    let cli_name = "pdm-cli";
-    let cli = dir.join(cli_name);
-    if !cli.is_file() {
-        return Err(UpdateError::Install(
-            "delta applier pdm-cli not found beside app".to_string(),
-        ));
+    let helper_name = "pdm-update-helper";
+    let helper = staging.join(helper_name);
+    std::fs::copy(exe, &helper)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755));
     }
-    let mut cmd = crate::services::native_host::quiet_command(&cli.to_string_lossy());
-    cmd.arg("update-apply")
+    let mut cmd = crate::services::native_host::quiet_command(&helper.to_string_lossy());
+    cmd.arg("--apply-delta")
         .arg("--delta-dir")
         .arg(&staged.path)
         .arg("--install-dir")
-        .arg(dir)
+        .arg(install_dir)
         .arg("--pid")
         .arg(std::process::id().to_string());
     cmd.spawn().map_err(UpdateError::Io)?;
+    Ok(())
+}
+
+/// Hand off to the in-app helper (or pdm-cli fallback) after this process exits.
+fn install_delta(staged: &StagedUpdate) -> Result<()> {
+    let exe = std::env::current_exe().map_err(UpdateError::Io)?;
+    let Some(exe_dir) = exe.parent() else {
+        return Err(UpdateError::Install(
+            "executable has no parent directory".to_string(),
+        ));
+    };
+    let install_dir = super::delta::install_dir_for_delta(&exe);
+    if let Err(err) = spawn_delta_helper(&exe, staged, &install_dir) {
+        tracing::warn!(error = %err, "in-app delta helper failed; trying pdm-cli");
+        #[cfg(windows)]
+        let cli_name = "pdm-cli.exe";
+        #[cfg(not(windows))]
+        let cli_name = "pdm-cli";
+        let cli = exe_dir.join(cli_name);
+        if !cli.is_file() {
+            return Err(UpdateError::Install(
+                "delta applier not found beside app".to_string(),
+            ));
+        }
+        let mut cmd = crate::services::native_host::quiet_command(&cli.to_string_lossy());
+        cmd.arg("update-apply")
+            .arg("--delta-dir")
+            .arg(&staged.path)
+            .arg("--install-dir")
+            .arg(&install_dir)
+            .arg("--pid")
+            .arg(std::process::id().to_string());
+        cmd.spawn().map_err(UpdateError::Io)?;
+    }
     Ok(())
 }
 
