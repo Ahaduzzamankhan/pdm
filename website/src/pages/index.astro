@@ -8,6 +8,9 @@ import CtaBand from "../components/CtaBand.astro";
 import Extension from "../components/Extension.astro";
 import PhBanner from "../components/PhBanner.astro";
 import Footer from "../components/Footer.astro";
+import DownloadDemo from "../components/react/DownloadDemo";
+import InstallTabs from "../components/react/InstallTabs";
+import McpTabs from "../components/react/McpTabs";
 
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 
@@ -30,7 +33,7 @@ const PAGES = [
   {
     title: "AI integration",
     href: "aiintegration",
-    body: "Let an agent queue downloads through the CLI or the local inbox folder.",
+    body: "Let an agent queue downloads through the built-in MCP server, the CLI or the local inbox folder.",
   },
   {
     title: "Changelog",
@@ -54,8 +57,35 @@ const PAGES = [
   <TopBar />
   <main class="wrap" id="top">
     <Hero />
-    <Preview />
+    <nav class="dyn-sections" aria-label="Sections">
+      <a href="#top">README</a>
+      <a href="#demo">Live demo</a>
+      <a href="#features">Features</a>
+      <a href="#mcp">AI / MCP</a>
+      <a href="#install">Install</a>
+      <a href="#explore">Explore</a>
+    </nav>
+    <div id="features"><Preview /></div>
+    <section id="demo">
+      <div class="kicker reveal">Live demo</div>
+      <h2 class="reveal">Feel the 32 connections</h2>
+      <p class="section-sub reveal">
+        A simulated race in your browser: PDM with segment stealing versus a
+        single-connection browser download, plus a live queue you can pause
+        and resume.
+      </p>
+      <DownloadDemo client:visible />
+    </section>
     <CompatBand />
+    <section id="mcp">
+      <div class="kicker reveal">AI integration</div>
+      <h2 class="reveal">Give your agent download tools</h2>
+      <p class="section-sub reveal">
+        PDM ships an MCP server inside pdm-cli. Pick your client, copy the
+        config, and your agent can queue and control downloads directly.
+      </p>
+      <McpTabs client:visible />
+    </section>
     <section id="explore">
       <div class="kicker reveal">Explore</div>
       <h2 class="reveal">Everything about PDM</h2>
@@ -76,6 +106,15 @@ const PAGES = [
       </div>
     </section>
     <Extension />
+    <section id="install">
+      <div class="kicker reveal">Install</div>
+      <h2 class="reveal">Get PDM on your machine</h2>
+      <p class="section-sub reveal">
+        Unsigned builds by owner decision — verify downloads against
+        checksums.txt (SHA-256) from the same release.
+      </p>
+      <InstallTabs client:visible />
+    </section>
   </main>
   <CtaBand />
   <PhBanner />

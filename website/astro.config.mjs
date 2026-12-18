@@ -1,9 +1,11 @@
 import { defineConfig } from 'astro/config';
+import react from '@astrojs/react';
 
 // Canonical: Vercel root domain. Base '/' there; '/pdm' on GitHub Pages (assets 404 otherwise).
 const isVercel = Boolean(process.env.VERCEL);
 
 export default defineConfig({
+  integrations: [react()],
   site: 'https://pdmdesktop.vercel.app',
   base: isVercel ? '/' : '/pdm',
   vite: {
