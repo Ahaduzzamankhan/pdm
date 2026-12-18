@@ -6,11 +6,13 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-18
+## [0.9.0] - 2026-12-18
 
-First stable release. 1.0.0 declares the 0.6.0 feature set stable; builds
-remain unsigned by owner decision, with documented first-launch warnings
-(Windows SmartScreen, macOS Gatekeeper) and SHA-256 checksums per release.
+Last pre-1.0 release: 0.9.0 ratifies the 0.6.0 feature set ahead of the
+1.0.0 stable release. Builds remain unsigned by owner decision, with
+documented first-launch warnings (Windows SmartScreen, macOS Gatekeeper)
+and SHA-256 checksums per release. Known limitation: the system tray is
+Windows-only (Linux/macOS close exits cleanly; no tray parity yet).
 
 ### Fixed
 

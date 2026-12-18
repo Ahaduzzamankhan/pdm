@@ -74,7 +74,8 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
 
 ### 1.2 Current status
 
-- Release line: **1.0.x** (workspace version in root `Cargo.toml`).
+- Release line: **0.9.x** (workspace version in root `Cargo.toml`); 1.0.0
+  stable is a later milestone, not yet tagged.
 - Windows artifacts are **unsigned** (no Authenticode signing in
   `release.yml`, §11.4); macOS is likewise unsigned/notarized-less. The
   website documents first-launch warnings honestly.
