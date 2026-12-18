@@ -21,6 +21,9 @@ pub fn check_disk_space(dir: &Path, needed_bytes: u64) -> Result<()> {
 /// Install verified staged update, launch new version; caller (view)
 /// quits old process on Ok.
 pub fn install(staged: &StagedUpdate) -> Result<()> {
+    if staged.path.is_dir() {
+        return install_delta(staged);
+    }
     #[cfg(windows)]
     {
         install_windows(staged)
@@ -29,6 +32,34 @@ pub fn install(staged: &StagedUpdate) -> Result<()> {
     {
         install_unix(staged)
     }
+}
+
+/// Hand off to pdm-cli, which swaps files after this process exits.
+fn install_delta(staged: &StagedUpdate) -> Result<()> {
+    let exe = std::env::current_exe().map_err(UpdateError::Io)?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| UpdateError::Install("executable has no parent directory".to_string()))?;
+    #[cfg(windows)]
+    let cli_name = "pdm-cli.exe";
+    #[cfg(not(windows))]
+    let cli_name = "pdm-cli";
+    let cli = dir.join(cli_name);
+    if !cli.is_file() {
+        return Err(UpdateError::Install(
+            "delta applier pdm-cli not found beside app".to_string(),
+        ));
+    }
+    let mut cmd = crate::services::native_host::quiet_command(&cli.to_string_lossy());
+    cmd.arg("update-apply")
+        .arg("--delta-dir")
+        .arg(&staged.path)
+        .arg("--install-dir")
+        .arg(dir)
+        .arg("--pid")
+        .arg(std::process::id().to_string());
+    cmd.spawn().map_err(UpdateError::Io)?;
+    Ok(())
 }
 
 /// Exe-swap primitive: stage beside exe, current→backup, staged→place;

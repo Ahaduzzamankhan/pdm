@@ -1148,6 +1148,213 @@ async fn cmd_quit(ctx: &Ctx) -> CliResult<()> {
     Ok(())
 }
 
+#[derive(Clone, serde::Deserialize)]
+struct DeltaManifestFile {
+    path: String,
+    sha256: String,
+    size: u64,
+}
+
+#[derive(Clone, serde::Deserialize)]
+struct DeltaManifest {
+    #[allow(dead_code)]
+    base_version: String,
+    #[allow(dead_code)]
+    target_version: String,
+    #[serde(default)]
+    files: Vec<DeltaManifestFile>,
+    #[serde(default)]
+    removed: Vec<String>,
+}
+
+/// Portable relative path only: no absolute, drive, backslash, or traversal.
+fn delta_path_is_safe(path: &str) -> bool {
+    if path.is_empty() || path.contains('\\') || path.contains('\0') {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    if bytes.first() == Some(&b'/') {
+        return false;
+    }
+    if bytes.len() >= 2 && bytes[1] == b':' {
+        return false;
+    }
+    path.split('/')
+        .all(|component| !component.is_empty() && component != "." && component != "..")
+}
+
+fn delta_safe_join(base: &PathBuf, relative: &str) -> Option<PathBuf> {
+    if !delta_path_is_safe(relative) {
+        return None;
+    }
+    let mut joined = base.clone();
+    for component in relative.split('/') {
+        joined.push(component);
+    }
+    Some(joined)
+}
+
+fn sha256_hex_file(path: &PathBuf) -> CliResult<String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path)
+        .map_err(|err| CliError::Runtime(format!("delta file {}: {err}", path.display())))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| CliError::Runtime(format!("delta file {}: {err}", path.display())))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Copy beside destination, swap into place, restore backup on failure.
+fn swap_delta_file(src: &PathBuf, dest: &PathBuf) -> CliResult<()> {
+    let parent = dest
+        .parent()
+        .ok_or_else(|| CliError::Runtime("delta destination has no parent".to_string()))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|err| CliError::Runtime(format!("delta dir {}: {err}", parent.display())))?;
+    let file_name = dest
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let tmp = parent.join(format!(".pdm-delta-tmp-{}-{file_name}", std::process::id()));
+    let backup = parent.join(format!(".pdm-delta-bak-{}-{file_name}", std::process::id()));
+    std::fs::copy(src, &tmp)
+        .map_err(|err| CliError::Runtime(format!("delta stage {}: {err}", tmp.display())))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if file_name.starts_with("pdm") {
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _ = std::fs::remove_file(&backup);
+    let had_existing = dest.exists();
+    if had_existing {
+        std::fs::rename(dest, &backup).map_err(|err| {
+            let _ = std::fs::remove_file(&tmp);
+            CliError::Runtime(format!("delta move current {}: {err}", dest.display()))
+        })?;
+    }
+    match std::fs::rename(&tmp, dest) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&backup);
+            Ok(())
+        }
+        Err(err) => {
+            if had_existing {
+                let _ = std::fs::rename(&backup, dest);
+            }
+            let _ = std::fs::remove_file(&tmp);
+            Err(CliError::Runtime(format!(
+                "delta install {}: {err}",
+                dest.display()
+            )))
+        }
+    }
+}
+
+fn apply_delta(delta_dir: &PathBuf, install_dir: &PathBuf) -> CliResult<()> {
+    let raw = std::fs::read(delta_dir.join("delta-manifest.json"))
+        .map_err(|err| CliError::Runtime(format!("delta manifest: {err}")))?;
+    let manifest: DeltaManifest = serde_json::from_slice(&raw)
+        .map_err(|err| CliError::Runtime(format!("delta manifest: {err}")))?;
+    if manifest.files.is_empty() || manifest.files.len() > 512 || manifest.removed.len() > 512 {
+        return Err(CliError::Runtime(
+            "delta manifest rejected: bad entry count".to_string(),
+        ));
+    }
+    // Verify everything first; swap only after all hashes pass.
+    for file in &manifest.files {
+        if !delta_path_is_safe(&file.path)
+            || file.sha256.len() != 64
+            || !file.sha256.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(CliError::Runtime(format!(
+                "unsafe delta entry: {}",
+                file.path
+            )));
+        }
+        let src = delta_safe_join(delta_dir, &file.path)
+            .ok_or_else(|| CliError::Runtime("unsafe delta path".to_string()))?;
+        if std::fs::metadata(&src).map(|meta| meta.len()) != Some(file.size) {
+            return Err(CliError::Runtime(format!(
+                "delta size mismatch: {}",
+                file.path
+            )));
+        }
+        if !sha256_hex_file(&src)?.eq_ignore_ascii_case(&file.sha256) {
+            return Err(CliError::Runtime(format!(
+                "delta hash mismatch: {}",
+                file.path
+            )));
+        }
+    }
+    for file in &manifest.files {
+        let src = delta_safe_join(delta_dir, &file.path)
+            .ok_or_else(|| CliError::Runtime("unsafe delta path".to_string()))?;
+        let dest = delta_safe_join(install_dir, &file.path)
+            .ok_or_else(|| CliError::Runtime("unsafe delta path".to_string()))?;
+        swap_delta_file(&src, &dest)?;
+    }
+    for removed in &manifest.removed {
+        if !delta_path_is_safe(removed) {
+            return Err(CliError::Runtime(format!(
+                "unsafe delta removal: {removed}"
+            )));
+        }
+        if let Some(path) = delta_safe_join(install_dir, removed) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    Ok(())
+}
+
+async fn cmd_update_apply(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let delta_dir = PathBuf::from(
+        flag_value(args, "--delta-dir").ok_or_else(|| usage("--delta-dir needs a path"))?,
+    );
+    let install_dir = PathBuf::from(
+        flag_value(args, "--install-dir").ok_or_else(|| usage("--install-dir needs a path"))?,
+    );
+    if let Some(pid) = flag_value(args, "--pid").and_then(|value| value.parse::<i32>().ok()) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while pid_alive(pid) && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if pid_alive(pid) {
+            return Err(CliError::Runtime(
+                "timed out waiting for PDM to exit".to_string(),
+            ));
+        }
+    }
+    match apply_delta(&delta_dir, &install_dir) {
+        Ok(()) => {
+            let exe = install_dir.join(if cfg!(windows) { "pdm.exe" } else { "pdm" });
+            if exe.is_file() {
+                std::process::Command::new(&exe)
+                    .spawn()
+                    .map_err(|err| CliError::Runtime(format!("launch {}: {err}", exe.display())))?;
+            }
+            println!("{}", ctx.paint.green("Delta update applied"));
+            Ok(())
+        }
+        Err(err) => {
+            let message = match &err {
+                CliError::Usage(message) | CliError::Runtime(message) => message.clone(),
+            };
+            let _ = std::fs::write(delta_dir.join("apply-error.txt"), message);
+            Err(err)
+        }
+    }
+}
+
 fn print_help(paint: &Paint) {
     let c = |s: &str| paint.cyan(s);
     let b = |s: &str| paint.bold(s);
@@ -1200,6 +1407,10 @@ fn print_help(paint: &Paint) {
         b("history")
     );
     println!("  {}            Ask PDM to shut down cleanly", b("quit"));
+    println!(
+        "  {}   Apply a verified delta update bundle, then relaunch PDM (internal)",
+        b("update-apply")
+    );
     println!(
         "  {}              Start the MCP stdio server for AI agents (pdm_add, pdm_list, pdm_pause, …)",
         b("mcp")
@@ -1290,6 +1501,7 @@ async fn run() -> CliResult<()> {
         "settings" => cmd_settings(&ctx, &args).await,
         "history" => cmd_history(&ctx, &args).await,
         "quit" | "exit" => cmd_quit(&ctx).await,
+        "update-apply" => cmd_update_apply(&ctx, &args).await,
         "version" | "-V" | "--version" => {
             println!("pdm-cli {}", env!("CARGO_PKG_VERSION"));
             println!(
@@ -1356,5 +1568,16 @@ mod tests {
         assert!(is_terminal_status("canceled"));
         assert!(!is_terminal_status("downloading"));
         assert!(!is_terminal_status("paused"));
+    }
+
+    #[test]
+    fn delta_paths_reject_traversal() {
+        for bad in ["../evil", "/abs", "a\\b", "C:/evil", "a//b", "./x", ""] {
+            assert!(!delta_path_is_safe(bad), "{bad}");
+            assert!(delta_safe_join(&PathBuf::from("base"), bad).is_none());
+        }
+        assert!(delta_path_is_safe("pdm.exe"));
+        assert!(delta_path_is_safe("sub/dir/file.bin"));
+        assert!(delta_safe_join(&PathBuf::from("base"), "sub/file.bin").is_some());
     }
 }

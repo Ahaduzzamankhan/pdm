@@ -2,6 +2,7 @@
 //! → SHA-256/Ed25519 verify → safe install → restart.
 
 pub mod checker;
+pub mod delta;
 pub mod downloader;
 pub mod installer;
 pub mod manifest;
@@ -34,6 +35,7 @@ pub struct UpdateInfo {
     pub tag: String,
     pub notes: String,
     pub asset: manifest::ManifestAsset,
+    pub delta_asset: Option<manifest::ManifestAsset>,
 }
 
 #[derive(Debug, Clone)]

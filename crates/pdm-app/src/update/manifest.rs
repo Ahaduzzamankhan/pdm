@@ -186,6 +186,21 @@ pub fn select_asset<'a>(
         })
 }
 
+/// Windows delta bundle (changed portable files only), if published.
+pub fn select_delta_asset<'a>(
+    manifest: &'a ReleaseManifest,
+    os: &str,
+    arch: &str,
+) -> Option<&'a ManifestAsset> {
+    if os != "windows" {
+        return None;
+    }
+    manifest.assets.iter().find(|asset| {
+        let name = asset.name.to_ascii_lowercase();
+        name.contains("windows") && name.contains(arch) && name.ends_with("-delta.zip")
+    })
+}
+
 /// Signed payload: {name} {sha256} {size} lines sorted by name; workflow
 /// signs, verifier rebuilds.
 pub fn signing_payload(manifest: &ReleaseManifest) -> String {
@@ -260,6 +275,24 @@ mod tests {
         assert_eq!(UpdateChannel::from_setting("beta"), UpdateChannel::Beta);
         assert_eq!(UpdateChannel::from_setting("bogus"), UpdateChannel::Release);
         assert_eq!(UpdateChannel::Alpha.as_str(), "alpha");
+    }
+
+    #[test]
+    fn delta_asset_selection_windows_only() {
+        let mut manifest = sample_manifest();
+        manifest.assets.push(ManifestAsset {
+            name: "pdm-0.3.0-windows-x86_64-delta.zip".to_string(),
+            sha256: "c".repeat(64),
+            size: 42,
+            download_url: "https://example.invalid/delta.zip".to_string(),
+        });
+        let delta = select_delta_asset(&manifest, "windows", "x86_64").expect("delta");
+        assert!(delta.name.ends_with("-delta.zip"));
+        assert!(select_delta_asset(&manifest, "windows", "aarch64").is_none());
+        assert!(select_delta_asset(&manifest, "linux", "x86_64").is_none());
+        // Full setup still wins the primary asset selection.
+        let primary = select_asset(&manifest, "windows", "x86_64").unwrap();
+        assert!(primary.name.ends_with("-setup.exe"), "{}", primary.name);
     }
 
     #[test]

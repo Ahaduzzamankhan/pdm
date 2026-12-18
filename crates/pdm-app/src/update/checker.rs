@@ -82,12 +82,14 @@ impl Checker {
         }
         let (os, arch) = current_os_arch();
         let asset = manifest::select_asset(&manifest, os, arch)?.clone();
+        let delta_asset = manifest::select_delta_asset(&manifest, os, arch).cloned();
         Ok(CheckOutcome::Available(Box::new(AvailableUpdate {
             info: UpdateInfo {
                 version: manifest.version.clone(),
                 tag: manifest.tag.clone(),
                 notes: manifest.notes.clone().unwrap_or_default(),
                 asset,
+                delta_asset,
             },
             manifest,
         })))

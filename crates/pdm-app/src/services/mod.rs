@@ -585,6 +585,19 @@ fn update_check_due(last: Option<&str>) -> bool {
     }
 }
 
+fn update_progress(ui: Sender<UiEvent>, last: Arc<StdMutex<u64>>) -> impl FnMut(u64, u64) {
+    move |downloaded, total| {
+        let mut guard = last.lock().expect("progress mutex poisoned");
+        if downloaded.saturating_sub(*guard) >= 256 * 1024 || downloaded == total {
+            *guard = downloaded;
+            let _ = ui.send(UiEvent::Update(UpdateUiEvent::Progress {
+                downloaded,
+                total,
+            }));
+        }
+    }
+}
+
 async fn perform_check(
     session: &session::AppSession,
     ui_tx: &Sender<UiEvent>,
@@ -1034,27 +1047,59 @@ async fn handle(
                         let pending_slot = pending.clone();
                         let ui = ui_tx.clone();
                         tokio::spawn(async move {
-                            let dest = dest_dir.join(&update.info.asset.name);
                             let last_sent = Arc::new(StdMutex::new(0u64));
-                            let progress_ui = ui.clone();
-                            let progress_last = last_sent.clone();
+                            // Delta first (changed files only); fall back to full setup.
+                            let delta_try = crate::update::delta::try_download_delta(
+                                &update.info,
+                                &update.manifest,
+                                &dest_dir,
+                                &cancel,
+                                update_progress(ui.clone(), last_sent.clone()),
+                            )
+                            .await;
+                            match delta_try {
+                                Err(crate::update::UpdateError::Cancelled) => {
+                                    let _ =
+                                        ui.send(UiEvent::Update(UpdateUiEvent::DownloadCancelled));
+                                    return;
+                                }
+                                Ok(Some(delta_dir)) => {
+                                    let staged = StagedUpdate {
+                                        version: update.info.version.clone(),
+                                        asset_name: format!(
+                                            "{} (delta)",
+                                            update
+                                                .info
+                                                .delta_asset
+                                                .as_ref()
+                                                .map(|asset| asset.name.as_str())
+                                                .unwrap_or("delta")
+                                        ),
+                                        path: delta_dir,
+                                    };
+                                    if let Some(slot) = pending_slot
+                                        .lock()
+                                        .expect("pending update mutex poisoned")
+                                        .as_mut()
+                                    {
+                                        slot.staged = Some(staged.clone());
+                                    }
+                                    let _ =
+                                        ui.send(UiEvent::Update(UpdateUiEvent::ReadyToInstall {
+                                            version: staged.version,
+                                            asset_name: staged.asset_name,
+                                        }));
+                                    return;
+                                }
+                                Ok(None) | Err(_) => {}
+                            }
+                            let dest = dest_dir.join(&update.info.asset.name);
                             let result = downloader::download(
                                 &update.info.asset.download_url,
                                 &dest,
                                 update.info.asset.size,
                                 &cancel,
-                                move |downloaded, total| {
-                                    let mut guard =
-                                        progress_last.lock().expect("progress mutex poisoned");
-                                    if downloaded.saturating_sub(*guard) >= 256 * 1024
-                                        || downloaded == total
-                                    {
-                                        *guard = downloaded;
-                                        let _ = progress_ui.send(UiEvent::Update(
-                                            UpdateUiEvent::Progress { downloaded, total },
-                                        ));
-                                    }
-                                },
+                                update_progress(ui.clone(), last_sent.clone()),
                             )
                             .await;
                             match result {
