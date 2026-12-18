@@ -391,6 +391,59 @@ jobs:
                       z.write(path, arc)
           print(out)
           PY
+      - name: Build Windows delta bundles
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PREV_TAG=$(gh release view --json tagName --jq .tagName)
+          PREV_VER="${PREV_TAG#v}"
+          export PREV_TAG PREV_VER
+          mkdir -p "$RUNNER_TEMP/prev"
+          for arch in x86_64 arm64; do
+            gh release download "$PREV_TAG" --pattern "pdm-${PREV_VER}-windows-${arch}-portable.zip" --dir "$RUNNER_TEMP/prev"
+          done
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          prev_ver = os.environ["PREV_VER"]
+          tmp = Path(os.environ["RUNNER_TEMP"]) / "prev"
+          def hashes(path):
+              with zipfile.ZipFile(path) as z:
+                  return {i.filename: hashlib.sha256(z.read(i.filename)).hexdigest() for i in z.infolist() if not i.is_dir()}
+          for arch in ("x86_64", "arm64"):
+              new_path = Path("release-assets") / f"pdm-{version}-windows-{arch}-portable.zip"
+              prev_path = tmp / f"pdm-{prev_ver}-windows-{arch}-portable.zip"
+              if not new_path.is_file() or not prev_path.is_file():
+                  print(f"delta skip {arch}: missing portable zip")
+                  continue
+              prev = hashes(prev_path)
+              with zipfile.ZipFile(new_path) as z:
+                  new = {i.filename: hashlib.sha256(z.read(i.filename)).hexdigest() for i in z.infolist() if not i.is_dir()}
+                  changed = sorted(n for n in new if prev.get(n) != new[n])
+                  removed = sorted(n for n in prev if n not in new)
+                  if not changed:
+                      print(f"delta skip {arch}: no changes")
+                      continue
+                  manifest = {
+                      "base_version": prev_ver,
+                      "target_version": version,
+                      "files": [
+                          {"path": n, "sha256": new[n], "size": z.getinfo(n).file_size}
+                          for n in changed
+                      ],
+                      "removed": removed,
+                  }
+                  out = Path("release-assets") / f"pdm-{version}-windows-{arch}-delta.zip"
+                  with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dz:
+                      dz.writestr("delta-manifest.json", json.dumps(manifest, indent=2))
+                      for n in changed:
+                          dz.writestr(n, z.read(n))
+                  print(out, out.stat().st_size)
+          PY
       - name: Generate checksums and update manifest
         shell: bash
         env:

@@ -108,6 +108,7 @@ function renderAllDownloads(): void {
   const isVerify = (name: string): boolean =>
     /checksums\.txt$/i.test(name) ||
     /update-manifest\.json$/i.test(name) ||
+    /-delta\.zip$/i.test(name) ||
     /installer-manifest/i.test(name);
   const groupOf = (name: string): string => {
     if (/browser-extension/i.test(name) || /native-host/i.test(name))
