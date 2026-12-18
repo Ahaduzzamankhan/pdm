@@ -1183,18 +1183,18 @@ fn delta_path_is_safe(path: &str) -> bool {
         .all(|component| !component.is_empty() && component != "." && component != "..")
 }
 
-fn delta_safe_join(base: &PathBuf, relative: &str) -> Option<PathBuf> {
+fn delta_safe_join(base: &std::path::Path, relative: &str) -> Option<PathBuf> {
     if !delta_path_is_safe(relative) {
         return None;
     }
-    let mut joined = base.clone();
+    let mut joined = base.to_path_buf();
     for component in relative.split('/') {
         joined.push(component);
     }
     Some(joined)
 }
 
-fn sha256_hex_file(path: &PathBuf) -> CliResult<String> {
+fn sha256_hex_file(path: &std::path::Path) -> CliResult<String> {
     use sha2::{Digest, Sha256};
     let mut file = std::fs::File::open(path)
         .map_err(|err| CliError::Runtime(format!("delta file {}: {err}", path.display())))?;
@@ -1213,7 +1213,7 @@ fn sha256_hex_file(path: &PathBuf) -> CliResult<String> {
 }
 
 /// Copy beside destination, swap into place, restore backup on failure.
-fn swap_delta_file(src: &PathBuf, dest: &PathBuf) -> CliResult<()> {
+fn swap_delta_file(src: &std::path::Path, dest: &std::path::Path) -> CliResult<()> {
     let parent = dest
         .parent()
         .ok_or_else(|| CliError::Runtime("delta destination has no parent".to_string()))?;
@@ -1260,7 +1260,7 @@ fn swap_delta_file(src: &PathBuf, dest: &PathBuf) -> CliResult<()> {
     }
 }
 
-fn apply_delta(delta_dir: &PathBuf, install_dir: &PathBuf) -> CliResult<()> {
+fn apply_delta(delta_dir: &std::path::Path, install_dir: &std::path::Path) -> CliResult<()> {
     let raw = std::fs::read(delta_dir.join("delta-manifest.json"))
         .map_err(|err| CliError::Runtime(format!("delta manifest: {err}")))?;
     let manifest: DeltaManifest = serde_json::from_slice(&raw)
