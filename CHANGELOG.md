@@ -6,6 +6,24 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
+First stable release. 1.0.0 declares the 0.6.0 feature set stable; builds
+remain unsigned by owner decision, with documented first-launch warnings
+(Windows SmartScreen, macOS Gatekeeper) and SHA-256 checksums per release.
+
+### Fixed
+
+- Dashboard navigation icon: replaced the Gauge glyph, which rendered as a
+  clipped-looking partial arc at 16px, with the Lucide layout-dashboard
+  icon in the sidebar and toolbar ([`13cbccb`](https://github.com/Ahaduzzamankhan/pdm/commit/13cbccb)).
+
+### Documentation
+
+- Documented the CodeRabbit review configuration in AGENT.md section 14 and
+  clarified that scoped guidance files are separate partial documents, not
+  copies of `.coderabbit/instructions.md` ([#3](https://github.com/Ahaduzzamankhan/pdm/pull/3)).
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

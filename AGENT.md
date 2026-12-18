@@ -74,7 +74,7 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
 
 ### 1.2 Current status
 
-- Release line: **0.2.x** (workspace version in root `Cargo.toml`).
+- Release line: **1.0.x** (workspace version in root `Cargo.toml`).
 - Windows artifacts are **unsigned** (no Authenticode signing in
   `release.yml`, §11.4); macOS is likewise unsigned/notarized-less. The
   website documents first-launch warnings honestly.
@@ -82,6 +82,8 @@ Rust on the **GPUI** framework (the UI framework from Zed Industries).
   installer exists in-tree but is **not shipped**.
 - Windows has a native system-tray implementation; macOS/Linux tray is
   a graceful stub (close exits cleanly — never hides without a tray).
+- The detached download overlay uses frosted translucency by explicit
+  owner direction (scoped exception to §1.3.5).
 
 ### 1.3 Design principles
 
