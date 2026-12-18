@@ -391,58 +391,99 @@ jobs:
                       z.write(path, arc)
           print(out)
           PY
-      - name: Build Windows delta bundles
+      - name: Build delta bundles
         continue-on-error: true
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          sudo apt-get install -y zstd p7zip-full
           PREV_TAG=$(gh release view --json tagName --jq .tagName)
           PREV_VER="${PREV_TAG#v}"
           export PREV_TAG PREV_VER
-          mkdir -p "$RUNNER_TEMP/prev"
+          mkdir -p "$RUNNER_TEMP/prev" "$RUNNER_TEMP/linux-prev" "$RUNNER_TEMP/linux-new"
           for arch in x86_64 arm64; do
             gh release download "$PREV_TAG" --pattern "pdm-${PREV_VER}-windows-${arch}-portable.zip" --dir "$RUNNER_TEMP/prev"
+          done
+          gh release download "$PREV_TAG" --pattern "pdm-${PREV_VER}-linux-x86_64.tar.zst" --dir "$RUNNER_TEMP/prev"
+          tar --zstd -xf "$RUNNER_TEMP/prev/pdm-${PREV_VER}-linux-x86_64.tar.zst" -C "$RUNNER_TEMP/linux-prev"
+          tar --zstd -xf "release-assets/pdm-${VERSION}-linux-x86_64.tar.zst" -C "$RUNNER_TEMP/linux-new"
+          for arch in x86_64 aarch64; do
+            gh release download "$PREV_TAG" --pattern "pdm-${PREV_VER}-macos-${arch}.dmg" --dir "$RUNNER_TEMP/prev"
+            mkdir -p "$RUNNER_TEMP/mac-${arch}-prev" "$RUNNER_TEMP/mac-${arch}-new"
+            7z x -y -o"$RUNNER_TEMP/mac-${arch}-prev" "$RUNNER_TEMP/prev/pdm-${PREV_VER}-macos-${arch}.dmg" >/dev/null
+            7z x -y -o"$RUNNER_TEMP/mac-${arch}-new" "release-assets/pdm-${VERSION}-macos-${arch}.dmg" >/dev/null
           done
           python3 - <<'PY'
           import hashlib, json, os, zipfile
           from pathlib import Path
           version = os.environ["VERSION"]
           prev_ver = os.environ["PREV_VER"]
-          tmp = Path(os.environ["RUNNER_TEMP"]) / "prev"
-          def hashes(path):
-              with zipfile.ZipFile(path) as z:
-                  return {i.filename: hashlib.sha256(z.read(i.filename)).hexdigest() for i in z.infolist() if not i.is_dir()}
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          def tree_hashes(root):
+              out = {}
+              for p in sorted(root.rglob("*")):
+                  if p.is_file() and not p.is_symlink():
+                      rel = p.relative_to(root).as_posix()
+                      data = p.read_bytes()
+                      out[rel] = (hashlib.sha256(data).hexdigest(), len(data))
+              return out
+          def app_root(extract):
+              apps = sorted(p for p in extract.rglob("*.app") if p.is_dir())
+              return apps[0] if apps else extract
+          def emit(name, prev, new, datas):
+              changed = sorted(n for n in new if prev.get(n) != new[n])
+              removed = sorted(n for n in prev if n not in new)
+              if not changed:
+                  print(f"delta skip {name}: no changes")
+                  return
+              manifest = {
+                  "base_version": prev_ver,
+                  "target_version": version,
+                  "files": [{"path": n, "sha256": new[n][0], "size": new[n][1]} for n in changed],
+                  "removed": removed,
+              }
+              out = Path("release-assets") / name
+              with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dz:
+                  dz.writestr("delta-manifest.json", json.dumps(manifest, indent=2))
+                  for n in changed:
+                      dz.writestr(n, datas(n))
+              print(out, out.stat().st_size)
           for arch in ("x86_64", "arm64"):
               new_path = Path("release-assets") / f"pdm-{version}-windows-{arch}-portable.zip"
-              prev_path = tmp / f"pdm-{prev_ver}-windows-{arch}-portable.zip"
+              prev_path = tmp / "prev" / f"pdm-{prev_ver}-windows-{arch}-portable.zip"
               if not new_path.is_file() or not prev_path.is_file():
-                  print(f"delta skip {arch}: missing portable zip")
+                  print(f"delta skip windows-{arch}: missing portable zip")
                   continue
-              prev = hashes(prev_path)
-              with zipfile.ZipFile(new_path) as z:
-                  new = {i.filename: hashlib.sha256(z.read(i.filename)).hexdigest() for i in z.infolist() if not i.is_dir()}
-                  changed = sorted(n for n in new if prev.get(n) != new[n])
-                  removed = sorted(n for n in prev if n not in new)
-                  if not changed:
-                      print(f"delta skip {arch}: no changes")
-                      continue
-                  manifest = {
-                      "base_version": prev_ver,
-                      "target_version": version,
-                      "files": [
-                          {"path": n, "sha256": new[n], "size": z.getinfo(n).file_size}
-                          for n in changed
-                      ],
-                      "removed": removed,
-                  }
-                  out = Path("release-assets") / f"pdm-{version}-windows-{arch}-delta.zip"
-                  with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dz:
-                      dz.writestr("delta-manifest.json", json.dumps(manifest, indent=2))
-                      for n in changed:
-                          dz.writestr(n, z.read(n))
-                  print(out, out.stat().st_size)
+              with zipfile.ZipFile(new_path) as zf, zipfile.ZipFile(prev_path) as zp:
+                  def hashes(z):
+                      return {i.filename: (hashlib.sha256(z.read(i.filename)).hexdigest(), z.getinfo(i.filename).file_size) for i in z.infolist() if not i.is_dir()}
+                  emit(
+                      f"pdm-{version}-windows-{arch}-delta.zip",
+                      hashes(zp),
+                      hashes(zf),
+                      lambda n, zf=zf: zf.read(n),
+                  )
+          linux_prev = tmp / "linux-prev"
+          linux_new = tmp / "linux-new"
+          if linux_prev.is_dir() and linux_new.is_dir():
+              emit(
+                  f"pdm-{version}-linux-x86_64-delta.zip",
+                  tree_hashes(linux_prev),
+                  tree_hashes(linux_new),
+                  lambda n: (linux_new / n).read_bytes(),
+              )
+          for arch in ("x86_64", "aarch64"):
+              prev_root = app_root(tmp / f"mac-{arch}-prev")
+              new_root = app_root(tmp / f"mac-{arch}-new")
+              if prev_root.is_dir() and new_root.is_dir():
+                  emit(
+                      f"pdm-{version}-macos-{arch}-delta.zip",
+                      tree_hashes(prev_root),
+                      tree_hashes(new_root),
+                      lambda n, root=new_root: (root / n).read_bytes(),
+                  )
           PY
       - name: Generate checksums and update manifest
         shell: bash
