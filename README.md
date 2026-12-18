@@ -6,28 +6,28 @@
 
 <p align="center">
   <a href="https://github.com/Ahaduzzamankhan/pdm/actions/workflows/ci.yml">
-    <img alt="CI" src="https://badgecrafts.vercel.app/api/v1/badge/github/workflow/Ahaduzzamankhan/pdm/ci.yml.svg?label=CI&icon=circle-check">
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Ahaduzzamankhan/pdm/ci.yml?label=CI&style=flat-square">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases/latest">
-    <img alt="Latest Release" src="https://badgecrafts.vercel.app/api/v1/badge/github/version/Ahaduzzamankhan/pdm.svg?label=release&icon=tag&color=%232563eb">
+    <img alt="Latest Release" src="https://img.shields.io/github/v/release/Ahaduzzamankhan/pdm?label=release&style=flat-square&color=2563eb">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/releases">
-    <img alt="Downloads" src="https://badgecrafts.vercel.app/api/v1/badge/github/downloads/Ahaduzzamankhan/pdm.svg?label=downloads&icon=download&color=%237c3aed">
+    <img alt="Downloads" src="https://img.shields.io/github/downloads/Ahaduzzamankhan/pdm/total?label=downloads&style=flat-square&color=7c3aed">
   </a>
   <a href="https://github.com/Ahaduzzamankhan/pdm/stargazers">
-    <img alt="GitHub stars" src="https://badgecrafts.vercel.app/api/v1/badge/github/stars/Ahaduzzamankhan/pdm.svg?label=stars&icon=star&color=%23d97706">
+    <img alt="GitHub stars" src="https://img.shields.io/github/stars/Ahaduzzamankhan/pdm?style=flat-square&color=d97706&logo=github">
   </a>
   <a href="https://pdmdesktop.vercel.app/">
-    <img alt="Website" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=website&value=pdmdesktop.vercel.app&icon=globe&color=%230e7490">
+    <img alt="Website" src="https://img.shields.io/badge/website-pdmdesktop.vercel.app-0e7490?style=flat-square">
   </a>
   <a href="https://discord.gg/6qgtqcX6BM">
-    <img alt="Discord" src="https://badgecrafts.vercel.app/api/v1/badge/discord/members/6qgtqcX6BM.svg?label=discord&icon=message-circle&color=%235865f2">
+    <img alt="Discord" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2F6qgtqcX6BM%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=discord%20members&logo=discord&color=5865f2&style=flat-square">
   </a>
   <a href="LICENSE">
-    <img alt="License" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=license&value=MIT&icon=scale&color=%2315803d">
+    <img alt="License" src="https://img.shields.io/github/license/Ahaduzzamankhan/pdm?style=flat-square&color=15803d">
   </a>
-  <img alt="Platforms" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=platforms&value=Windows%20%7C%20Linux%20%7C%20macOS&icon=rocket&color=%23dc2626">
-  <img alt="Built with Rust" src="https://badgecrafts.vercel.app/api/v1/badge/custom.svg?label=built%20with&value=Rust&icon=code&color=%23dea584&valueTextColor=%231c1917">
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-dc2626?style=flat-square">
+  <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-dea584?style=flat-square&logo=rust&logoColor=black">
 </p>
 
 <p align="center">
