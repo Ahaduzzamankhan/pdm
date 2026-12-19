@@ -11,12 +11,14 @@
                   DowngradeErrorMessage="A newer version of PDM is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
-    <!-- Force-close running PDM before files are replaced. -->
+    <!-- Force-close running PDM before file replacement. Immediate, before
+         InstallInitialize: RemoveExistingProducts must stay first
+         in-script after InstallInitialize. -->
     <CustomAction Id="ForceClosePdm" Directory="SystemFolder"
                   ExeCommand="taskkill.exe /F /IM pdm.exe /IM pdm-native-host.exe"
-                  Execute="deferred" Impersonate="yes" Return="ignore" />
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
-      <Custom Action="ForceClosePdm" Before="RemoveExistingProducts" />
+      <Custom Action="ForceClosePdm" Before="InstallInitialize" />
     </InstallExecuteSequence>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
