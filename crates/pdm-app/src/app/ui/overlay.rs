@@ -137,6 +137,26 @@ fn overlay_desired_size(
     }
 }
 
+/// Frost fill alpha by surface lightness: clearer in dark, firmer in light.
+fn glass_fill(palette: &Palette) -> Hsla {
+    let a = if palette.surface_raised.l < 0.5 {
+        0.58
+    } else {
+        0.74
+    };
+    Hsla {
+        a,
+        ..palette.surface_raised
+    }
+}
+
+fn glass_edge(palette: &Palette) -> Hsla {
+    Hsla {
+        a: 0.4,
+        ..palette.text
+    }
+}
+
 /// Shared frosted card for the inline corner and the floating popup window.
 fn render_overlay_card(
     data: &OverlayData,
@@ -146,16 +166,10 @@ fn render_overlay_card(
     max_rows: usize,
     popup: Option<Entity<OverlayPopup>>,
 ) -> AnyElement {
-    let glass_bg = Hsla {
-        a: 0.74,
-        ..palette.surface_raised
-    };
-    let glass_border = Hsla {
-        a: 0.32,
-        ..palette.text
-    };
+    let glass_bg = glass_fill(palette);
+    let glass_border = glass_edge(palette);
     let inner_bg = Hsla {
-        a: 0.55,
+        a: (glass_fill(palette).a - 0.2).clamp(0.3, 0.6),
         ..palette.background
     };
     let shown_count = data.rows.len().min(max_rows);
@@ -180,6 +194,7 @@ fn render_overlay_card(
             .border_1()
             .border_color(glass_border)
             .bg(glass_bg)
+            .overflow_hidden()
             .window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, overlay_drag_handler)
     } else {
@@ -200,6 +215,62 @@ fn render_overlay_card(
             .bg(glass_bg)
             .shadow_lg()
     };
+    if floating {
+        // Soft color glows under the frost, like blurred light behind glass.
+        card = card
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-56.0))
+                    .right(px(-40.0))
+                    .w(px(190.0))
+                    .h(px(190.0))
+                    .rounded_full()
+                    .bg(Hsla {
+                        h: 0.48,
+                        s: 0.65,
+                        l: 0.55,
+                        a: 0.16,
+                    })
+                    .shadow(vec![BoxShadow {
+                        color: Hsla {
+                            h: 0.48,
+                            s: 0.65,
+                            l: 0.5,
+                            a: 0.32,
+                        },
+                        offset: point(px(0.0), px(0.0)),
+                        blur_radius: px(52.0),
+                        spread_radius: px(14.0),
+                    }]),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(-64.0))
+                    .left(px(-44.0))
+                    .w(px(170.0))
+                    .h(px(170.0))
+                    .rounded_full()
+                    .bg(Hsla {
+                        h: 0.6,
+                        s: 0.7,
+                        l: 0.55,
+                        a: 0.13,
+                    })
+                    .shadow(vec![BoxShadow {
+                        color: Hsla {
+                            h: 0.6,
+                            s: 0.7,
+                            l: 0.5,
+                            a: 0.28,
+                        },
+                        offset: point(px(0.0), px(0.0)),
+                        blur_radius: px(48.0),
+                        spread_radius: px(12.0),
+                    }]),
+            );
+    }
     let title = div()
         .flex()
         .flex_row()
@@ -546,14 +617,8 @@ fn render_compact_overlay(
     app: Entity<PdmApp>,
     popup: Entity<OverlayPopup>,
 ) -> AnyElement {
-    let glass_bg = Hsla {
-        a: 0.74,
-        ..palette.surface_raised
-    };
-    let glass_border = Hsla {
-        a: 0.32,
-        ..palette.text
-    };
+    let glass_bg = glass_fill(palette);
+    let glass_border = glass_edge(palette);
     let label = if data.active_count > 0 {
         format!("{} active", data.active_count)
     } else {
@@ -693,14 +758,8 @@ impl Render for OverlayPopup {
                     .px_3()
                     .rounded_full()
                     .border_1()
-                    .border_color(Hsla {
-                        a: 0.32,
-                        ..palette.text
-                    })
-                    .bg(Hsla {
-                        a: 0.74,
-                        ..palette.surface_raised
-                    })
+                    .border_color(glass_edge(palette))
+                    .bg(glass_fill(palette))
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, overlay_drag_handler)
                     .child(div().flex_1().min_w_0().child(text_element(
@@ -754,14 +813,8 @@ impl PdmApp {
             self.overlay_handle = None;
         }
         let data = OverlayData::from_app(self)?;
-        let glass_bg = Hsla {
-            a: 0.74,
-            ..palette.surface_raised
-        };
-        let glass_border = Hsla {
-            a: 0.32,
-            ..palette.text
-        };
+        let glass_bg = glass_fill(palette);
+        let glass_border = glass_edge(palette);
         if self.overlay_handle.is_some() {
             return Some(
                 div()
