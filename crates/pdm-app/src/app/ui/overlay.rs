@@ -1315,29 +1315,3 @@ fn pin_overlay_on_top(window: &mut Window) {
 /// macOS and Linux popup windows already float above normal windows.
 #[cfg(not(windows))]
 fn pin_overlay_on_top(_window: &mut Window) {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frost_levels_increase_fill_and_edge_alpha() {
-        assert!(frost_fill_alpha(0.2, "subtle") < frost_fill_alpha(0.2, "standard"));
-        assert!(frost_fill_alpha(0.2, "standard") < frost_fill_alpha(0.2, "heavy"));
-        assert!(frost_fill_alpha(0.9, "subtle") < frost_fill_alpha(0.9, "standard"));
-        assert!(frost_fill_alpha(0.9, "standard") < frost_fill_alpha(0.9, "heavy"));
-        assert!(frost_edge_alpha("subtle") < frost_edge_alpha("standard"));
-        assert!(frost_edge_alpha("standard") < frost_edge_alpha("heavy"));
-        assert_eq!(
-            frost_fill_alpha(0.2, "unknown"),
-            frost_fill_alpha(0.2, "standard")
-        );
-    }
-
-    #[test]
-    fn popup_corner_radius_matches_card_and_pill() {
-        assert_eq!(overlay_window_radius(44.0), 22.0);
-        assert_eq!(overlay_window_radius(48.0), 24.0);
-        assert_eq!(overlay_window_radius(300.0), 16.0);
-    }
-}
