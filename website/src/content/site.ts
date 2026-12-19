@@ -16,7 +16,7 @@ export const SITE = {
   releasesUrl: "https://github.com/Ahaduzzamankhan/pdm/releases/latest",
   discordUrl: "https://discord.gg/6qgtqcX6BM",
   productHuntUrl: "https://www.producthunt.com/products/pdm?launch=pdm",
-  version: "0.9.0",
+  version: "0.9.1",
   googleVerification: "co4eDeR_xoEHNPvgNxjqI43YikPYq_dEGciWQKcMcYw",
 } as const;
 
@@ -114,7 +114,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Automatic updates",
     icon: UPDATE_ICON,
-    visual: `<div class="fv-row"><span class="fv-chip ok">v0.9.0 — SHA-256 verified</span></div><div class="fv-row"><span class="grow">checks GitHub Releases daily</span><span>never auto-installs</span></div>`,
+    visual: `<div class="fv-row"><span class="fv-chip ok">v0.9.1 — SHA-256 verified</span></div><div class="fv-row"><span class="grow">checks GitHub Releases daily</span><span>never auto-installs</span></div>`,
     body: "PDM checks GitHub Releases on startup (daily cache, never auto-installs). Updates are SHA-256 verified — and signature-verified when the release is signed — before anything is installed.",
   },
   {

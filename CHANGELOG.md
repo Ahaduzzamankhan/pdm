@@ -6,6 +6,20 @@ All notable changes to PDM are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-19
+
+Patch release: fixes the Windows MSI install error shipped in 0.9.0 and
+polishes the floating download dock. Builds remain unsigned by owner
+decision, with documented first-launch warnings and SHA-256 checksums.
+
+### Fixed
+
+- Windows MSI error 2613: `ForceClosePdm` now runs immediately before
+  `InstallInitialize`, so `RemoveExistingProducts` is the first scripted
+  action and major upgrades install cleanly ([`63abdf8`](https://github.com/Ahaduzzamankhan/pdm/commit/63abdf8)).
+- Floating overlay frost strengthened with a theme-aware translucent fill,
+  softer inner rows, and blurred color glows behind the glass ([`3052497`](https://github.com/Ahaduzzamankhan/pdm/commit/3052497)).
+
 ## [0.9.0] - 2026-12-18
 
 Last pre-1.0 release: 0.9.0 ratifies the 0.6.0 feature set ahead of the

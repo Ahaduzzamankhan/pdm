@@ -47,8 +47,11 @@ impl BrowserKind {
             Self::Firefox => {
                 "Firefox: about:debugging → This Firefox → Load Temporary Add-on → pick manifest.json in the extension folder."
             }
+            Self::Chrome => {
+                "Google Chrome 137+: chrome://extensions → Developer mode → Load unpacked → select the PDM folder."
+            }
             _ => {
-                "Chrome, Edge, Brave and Chromium: open the extensions page, turn on Developer mode, choose Load unpacked, then select the extension folder."
+                "Edge, Brave and Chromium: open the extensions page, turn on Developer mode, choose Load unpacked, then select the extension folder."
             }
         }
     }
@@ -147,47 +150,65 @@ impl BrowserKind {
         }
     }
 
-    /// Launch Chromium browser with unpacked PDM extension loaded; returns
-    /// summary note or impossibility explanation.
-    fn inject_extension(self, extension: &Path) -> Result<String, String> {
-        if self == Self::Firefox {
-            return Err(
-                "Firefox does not allow automatic extension loading; use about:debugging → Load Temporary Add-on"
-                    .to_string(),
-            );
-        }
-        let exe = self
-            .executable()
-            .ok_or_else(|| format!("{} executable was not found", self.label()))?;
-        if self.is_running() {
-            return Err(format!(
-                "{} is open; close it fully, then click Install again",
-                self.label()
-            ));
-        }
-        #[cfg(windows)]
-        {
-            if self == Self::Chrome && chrome_major_version(&exe).is_some_and(|major| major >= 137)
-            {
-                return Err(
-                    "Chrome 137+ blocks the extension launch flag; load the extension manually"
-                        .to_string(),
-                );
-            }
-        }
-        let page = match self {
+    /// Extensions management page for unpacked loading.
+    fn extensions_page(self) -> &'static str {
+        match self {
             Self::Chrome | Self::Chromium => "chrome://extensions",
             Self::Edge => "edge://extensions",
             Self::Brave => "brave://extensions",
             Self::Firefox => "about:debugging",
+        }
+    }
+
+    /// Open only the extensions page. Running browsers open a new tab.
+    fn open_extensions_page(self) -> Result<(), String> {
+        let exe = self
+            .executable()
+            .ok_or_else(|| format!("{} executable was not found", self.label()))?;
+        std::process::Command::new(&exe)
+            .arg(self.extensions_page())
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("could not launch {}: {err}", self.label()))
+    }
+
+    /// Launch with the unpacked extension when the browser allows it.
+    /// Chrome 137+ and running browsers get guided manual setup instead.
+    fn inject_extension(self, extension: &Path) -> ExtensionAttempt {
+        if self == Self::Firefox {
+            return match self.open_extensions_page() {
+                Ok(()) => ExtensionAttempt::manual(format!(
+                    "Firefox: opened about:debugging — choose This Firefox → Load Temporary Add-on → manifest.json in {}",
+                    extension.display()
+                )),
+                Err(err) => ExtensionAttempt::failed(err),
+            };
+        }
+        let Some(exe) = self.executable() else {
+            return ExtensionAttempt::failed(format!("{} executable was not found", self.label()));
         };
+        let chrome_blocked =
+            self == Self::Chrome && chrome_major_version(&exe).is_some_and(|major| major >= 137);
+        if chrome_blocked || self.is_running() {
+            return match self.open_extensions_page() {
+                Ok(()) => ExtensionAttempt::manual(format!(
+                    "{}: opened {} — turn on Developer mode, choose Load unpacked, and select {}",
+                    self.label(),
+                    self.extensions_page(),
+                    extension.display()
+                )),
+                Err(err) => ExtensionAttempt::failed(err),
+            };
+        }
         let mut command = std::process::Command::new(&exe);
         command.arg(format!("--load-extension={}", extension.display()));
-        command.arg(page);
-        command
-            .spawn()
-            .map_err(|err| format!("could not launch {}: {err}", self.label()))?;
-        Ok(format!("{}: extension loaded", self.label()))
+        command.arg(self.extensions_page());
+        match command.spawn() {
+            Ok(_) => ExtensionAttempt::loaded(format!("{}: extension loaded", self.label())),
+            Err(err) => {
+                ExtensionAttempt::failed(format!("could not launch {}: {err}", self.label()))
+            }
+        }
     }
 
     fn install_paths(self) -> Vec<PathBuf> {
@@ -386,6 +407,43 @@ impl BrowserKind {
     }
 }
 
+/// Outcome of one browser extension launch attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExtensionOutcome {
+    Loaded,
+    Manual,
+    Failed,
+}
+
+#[derive(Debug, Clone)]
+struct ExtensionAttempt {
+    outcome: ExtensionOutcome,
+    note: String,
+}
+
+impl ExtensionAttempt {
+    fn loaded(note: String) -> Self {
+        Self {
+            outcome: ExtensionOutcome::Loaded,
+            note,
+        }
+    }
+
+    fn manual(note: String) -> Self {
+        Self {
+            outcome: ExtensionOutcome::Manual,
+            note,
+        }
+    }
+
+    fn failed(note: String) -> Self {
+        Self {
+            outcome: ExtensionOutcome::Failed,
+            note,
+        }
+    }
+}
+
 /// One row of the Settings → Browser panel.
 #[derive(Debug, Clone)]
 pub struct BrowserStatus {
@@ -446,6 +504,19 @@ pub fn running_from_temp() -> bool {
     })
 }
 
+/// First dotted number in version text, as a major version.
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
+fn major_version_from_text(text: &str) -> Option<u32> {
+    for token in text.split(|character: char| !(character.is_ascii_digit() || character == '.')) {
+        if token.contains('.') {
+            if let Ok(major) = token.split('.').next().unwrap_or_default().parse::<u32>() {
+                return Some(major);
+            }
+        }
+    }
+    None
+}
+
 /// Major version of a Windows Chrome install, read from the version folder
 /// next to `chrome.exe` (for example `Application\\151.0.7922.76`).
 #[cfg(windows)]
@@ -453,15 +524,35 @@ fn chrome_major_version(exe: &Path) -> Option<u32> {
     let directory = exe.parent()?;
     let mut best: Option<u32> = None;
     for entry in std::fs::read_dir(directory).ok()?.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let parts: Vec<&str> = name.split('.').collect();
-        if parts.len() >= 2 && parts.iter().all(|part| part.parse::<u32>().is_ok()) {
-            if let Ok(major) = parts[0].parse::<u32>() {
-                best = Some(best.map_or(major, |current| current.max(major)));
-            }
+        if let Some(major) = major_version_from_text(&entry.file_name().to_string_lossy()) {
+            best = Some(best.map_or(major, |current| current.max(major)));
         }
     }
     best
+}
+
+/// Major version from the macOS bundle's `Info.plist`.
+#[cfg(target_os = "macos")]
+fn chrome_major_version(exe: &Path) -> Option<u32> {
+    let plist = exe.parent()?.parent()?.join("Info.plist");
+    let text = std::fs::read_to_string(plist).ok()?;
+    let rest = text.split("CFBundleShortVersionString").nth(1)?;
+    major_version_from_text(rest)
+}
+
+/// Major version from `chrome --version` on Linux.
+#[cfg(target_os = "linux")]
+fn chrome_major_version(exe: &Path) -> Option<u32> {
+    let output = std::process::Command::new(exe)
+        .arg("--version")
+        .output()
+        .ok()?;
+    major_version_from_text(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn chrome_major_version(_exe: &Path) -> Option<u32> {
+    None
 }
 
 /// Detection + registration state per browser; cheap enough for Settings
@@ -489,30 +580,65 @@ pub fn statuses() -> Vec<BrowserStatus> {
         .collect()
 }
 
+/// Guided manual setup: open the first installed browser's extensions
+/// page and reveal the extracted extension folder beside it.
+pub fn open_manual_extension_setup() -> Result<String, String> {
+    let extension = native_host::ensure_embedded_extension()?;
+    for browser in BrowserKind::ALL {
+        if !browser.is_installed() {
+            continue;
+        }
+        browser.open_extensions_page()?;
+        let _ = crate::services::system::open_path(&extension);
+        let instruction = if browser == BrowserKind::Firefox {
+            "choose This Firefox → Load Temporary Add-on → manifest.json in the opened folder"
+        } else {
+            "turn on Developer mode, choose Load unpacked, and select the opened folder"
+        };
+        return Ok(format!(
+            "{}: opened {}. {}",
+            browser.label(),
+            browser.extensions_page(),
+            instruction
+        ));
+    }
+    Err("No supported browser was found".to_string())
+}
+
 /// Full install: register host, extract extension, launch Chromium with
-/// it loaded; else website manual-install fallback.
+/// it loaded where supported; guide manual loading where required.
 pub fn install_browser_integration() -> Result<String, String> {
     let base = native_host::install_native_host()?;
     let extension = native_host::ensure_embedded_extension()?;
     let mut notes: Vec<String> = Vec::new();
     let mut installed = 0usize;
     let mut failed = 0usize;
+    let mut manual = false;
     for browser in BrowserKind::ALL {
         if !browser.is_installed() {
             continue;
         }
         installed += 1;
-        match browser.inject_extension(&extension) {
-            Ok(note) => notes.push(note),
-            Err(note) => {
+        let attempt = browser.inject_extension(&extension);
+        match attempt.outcome {
+            ExtensionOutcome::Loaded => notes.push(attempt.note),
+            ExtensionOutcome::Manual => {
+                manual = true;
+                notes.push(attempt.note);
+            }
+            ExtensionOutcome::Failed => {
                 failed += 1;
-                notes.push(note);
+                notes.push(attempt.note);
             }
         }
     }
     if installed == 0 {
         notes.push("No supported browser was found".to_string());
         failed += 1;
+    }
+    if manual {
+        let _ = crate::services::system::open_path(&extension);
+        notes.push(format!("Extension folder opened: {}", extension.display()));
     }
     if failed > 0 {
         if crate::services::system::open_url(EXTENSION_FALLBACK_URL).is_ok() {
@@ -659,6 +785,28 @@ mod tests {
             assert!(!browser.label().is_empty());
             assert!(!browser.hint().is_empty());
         }
+    }
+
+    #[test]
+    fn extensions_pages_are_browser_specific() {
+        assert_eq!(BrowserKind::Chrome.extensions_page(), "chrome://extensions");
+        assert_eq!(BrowserKind::Edge.extensions_page(), "edge://extensions");
+        assert_eq!(BrowserKind::Brave.extensions_page(), "brave://extensions");
+        assert_eq!(
+            BrowserKind::Chromium.extensions_page(),
+            "chrome://extensions"
+        );
+        assert_eq!(BrowserKind::Firefox.extensions_page(), "about:debugging");
+    }
+
+    #[test]
+    fn major_version_is_parsed_from_browser_text() {
+        assert_eq!(
+            major_version_from_text("Google Chrome 151.0.7922.76"),
+            Some(151)
+        );
+        assert_eq!(major_version_from_text("151.0.7922.76"), Some(151));
+        assert_eq!(major_version_from_text("no version here"), None);
     }
 
     #[test]

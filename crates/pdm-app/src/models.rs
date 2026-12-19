@@ -126,6 +126,12 @@ pub struct AppSettings {
     pub update_channel: String,
     /// Show the frosted corner overlay with active download progress.
     pub download_overlay: bool,
+    /// Overlay presentation: `docked`, `floating`, or `pill`.
+    pub overlay_mode: String,
+    /// Dock corner: `bottom_right`, `bottom_left`, `top_right`, or `top_left`.
+    pub overlay_corner: String,
+    /// Frost strength: `subtle`, `standard`, or `heavy`.
+    pub overlay_frost: String,
     /// Saved floating overlay position; `None` = default placement.
     pub overlay_x: Option<i64>,
     pub overlay_y: Option<i64>,
@@ -198,6 +204,9 @@ impl Default for AppSettings {
             auto_check_updates: true,
             update_channel: "release".to_string(),
             download_overlay: true,
+            overlay_mode: "docked".to_string(),
+            overlay_corner: "bottom_right".to_string(),
+            overlay_frost: "heavy".to_string(),
             overlay_x: None,
             overlay_y: None,
             last_update_check: None,
@@ -279,6 +288,9 @@ impl AppSettings {
                 "download_overlay",
                 if self.download_overlay { "1" } else { "0" }.to_string(),
             ),
+            ("overlay_mode", self.overlay_mode.clone()),
+            ("overlay_corner", self.overlay_corner.clone()),
+            ("overlay_frost", self.overlay_frost.clone()),
             (
                 "overlay_x",
                 self.overlay_x
@@ -440,6 +452,24 @@ impl AppSettings {
             "download_overlay" => {
                 self.download_overlay = value == "1" || value == "true";
             }
+            "overlay_mode" => {
+                if matches!(value, "docked" | "floating" | "pill") {
+                    self.overlay_mode = value.to_string();
+                }
+            }
+            "overlay_corner" => {
+                if matches!(
+                    value,
+                    "bottom_right" | "bottom_left" | "top_right" | "top_left"
+                ) {
+                    self.overlay_corner = value.to_string();
+                }
+            }
+            "overlay_frost" => {
+                if matches!(value, "subtle" | "standard" | "heavy") {
+                    self.overlay_frost = value.to_string();
+                }
+            }
             "overlay_x" => self.overlay_x = value.parse::<i64>().ok(),
             "overlay_y" => self.overlay_y = value.parse::<i64>().ok(),
             "last_update_check" => {
@@ -517,6 +547,18 @@ impl AppSettings {
             "release" | "prerelease" | "beta" | "alpha"
         ) {
             self.update_channel = "release".to_string();
+        }
+        if !matches!(self.overlay_mode.as_str(), "docked" | "floating" | "pill") {
+            self.overlay_mode = "docked".to_string();
+        }
+        if !matches!(
+            self.overlay_corner.as_str(),
+            "bottom_right" | "bottom_left" | "top_right" | "top_left"
+        ) {
+            self.overlay_corner = "bottom_right".to_string();
+        }
+        if !matches!(self.overlay_frost.as_str(), "subtle" | "standard" | "heavy") {
+            self.overlay_frost = "heavy".to_string();
         }
         if let Some(width) = self.window_width {
             self.window_width = Some(width.clamp(880, 7680));
@@ -638,6 +680,9 @@ mod tests {
         let settings = AppSettings {
             update_channel: "beta".to_string(),
             download_overlay: false,
+            overlay_mode: "floating".to_string(),
+            overlay_corner: "top_left".to_string(),
+            overlay_frost: "subtle".to_string(),
             overlay_x: Some(640),
             overlay_y: Some(-12),
             ..Default::default()
@@ -649,13 +694,22 @@ mod tests {
         restored.normalize();
         assert_eq!(restored.update_channel, "beta");
         assert!(!restored.download_overlay);
+        assert_eq!(restored.overlay_mode, "floating");
+        assert_eq!(restored.overlay_corner, "top_left");
+        assert_eq!(restored.overlay_frost, "subtle");
         assert_eq!(restored.overlay_x, Some(640));
         assert_eq!(restored.overlay_y, Some(-12));
 
         let mut bogus = AppSettings::default();
         bogus.apply("update_channel", "nightly");
+        bogus.apply("overlay_mode", "sideways");
+        bogus.apply("overlay_corner", "middle");
+        bogus.apply("overlay_frost", "solid");
         bogus.normalize();
         assert_eq!(bogus.update_channel, "release");
+        assert_eq!(bogus.overlay_mode, "docked");
+        assert_eq!(bogus.overlay_corner, "bottom_right");
+        assert_eq!(bogus.overlay_frost, "heavy");
     }
 
     #[test]

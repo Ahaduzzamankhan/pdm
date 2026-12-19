@@ -28,6 +28,8 @@ struct OverlayData {
     known_downloaded: i64,
     detailed: bool,
     collapsed: bool,
+    corner: String,
+    frost: String,
     tx: Sender<Command>,
 }
 
@@ -68,6 +70,8 @@ impl OverlayData {
             tx: app.cmd_tx.clone(),
             detailed: app.overlay_detailed,
             collapsed: app.overlay_collapsed,
+            corner: app.settings.overlay_corner.clone(),
+            frost: app.settings.overlay_frost.clone(),
             rows,
             active_count,
             total_speed,
@@ -137,23 +141,69 @@ fn overlay_desired_size(
     }
 }
 
-/// Frost fill alpha by surface lightness: clearer in dark, firmer in light.
-fn glass_fill(palette: &Palette) -> Hsla {
-    let a = if palette.surface_raised.l < 0.5 {
-        0.58
-    } else {
-        0.74
-    };
+/// Fill alpha by frost level and surface lightness.
+fn frost_fill_alpha(lightness: f32, frost: &str) -> f32 {
+    let dark = lightness < 0.5;
+    match frost {
+        "subtle" => {
+            if dark {
+                0.5
+            } else {
+                0.66
+            }
+        }
+        "heavy" => {
+            if dark {
+                0.7
+            } else {
+                0.84
+            }
+        }
+        _ => {
+            if dark {
+                0.58
+            } else {
+                0.74
+            }
+        }
+    }
+}
+
+/// Edge alpha by frost level.
+fn frost_edge_alpha(frost: &str) -> f32 {
+    match frost {
+        "subtle" => 0.34,
+        "heavy" => 0.52,
+        _ => 0.42,
+    }
+}
+
+/// Frosted fill for overlay surfaces.
+fn glass_fill(palette: &Palette, frost: &str) -> Hsla {
     Hsla {
-        a,
+        a: frost_fill_alpha(palette.surface_raised.l, frost),
         ..palette.surface_raised
     }
 }
 
-fn glass_edge(palette: &Palette) -> Hsla {
+/// Frosted edge for overlay surfaces.
+fn glass_edge(palette: &Palette, frost: &str) -> Hsla {
     Hsla {
-        a: 0.4,
+        a: frost_edge_alpha(frost),
         ..palette.text
+    }
+}
+
+/// Place an in-app dock at the selected main-window corner.
+fn docked<E>(element: E, corner: &str) -> E
+where
+    E: Styled,
+{
+    match corner {
+        "bottom_left" => element.bottom(px(42.0)).left_4(),
+        "top_right" => element.top(px(16.0)).right_4(),
+        "top_left" => element.top(px(16.0)).left_4(),
+        _ => element.bottom(px(42.0)).right_4(),
     }
 }
 
@@ -166,10 +216,10 @@ fn render_overlay_card(
     max_rows: usize,
     popup: Option<Entity<OverlayPopup>>,
 ) -> AnyElement {
-    let glass_bg = glass_fill(palette);
-    let glass_border = glass_edge(palette);
+    let glass_bg = glass_fill(palette, &data.frost);
+    let glass_border = glass_edge(palette, &data.frost);
     let inner_bg = Hsla {
-        a: (glass_fill(palette).a - 0.2).clamp(0.3, 0.6),
+        a: (glass_bg.a - 0.2).clamp(0.3, 0.6),
         ..palette.background
     };
     let shown_count = data.rows.len().min(max_rows);
@@ -201,8 +251,6 @@ fn render_overlay_card(
         div()
             .id("dl-overlay")
             .absolute()
-            .bottom(px(42.0))
-            .right_4()
             .w(px(330.0))
             .max_w_full()
             .flex()
@@ -215,6 +263,9 @@ fn render_overlay_card(
             .bg(glass_bg)
             .shadow_lg()
     };
+    if !floating {
+        card = docked(card, &data.corner);
+    }
     if floating {
         // Soft color glows under the frost, like blurred light behind glass.
         card = card
@@ -384,6 +435,7 @@ fn render_overlay_card(
                             close_app.update(cx, |app, cx| {
                                 app.persist_overlay_position(x, y);
                                 app.overlay_handle = None;
+                                app.overlay_float_dismissed = true;
                                 app.overlay_collapsed = false;
                                 cx.notify();
                             });
@@ -617,8 +669,8 @@ fn render_compact_overlay(
     app: Entity<PdmApp>,
     popup: Entity<OverlayPopup>,
 ) -> AnyElement {
-    let glass_bg = glass_fill(palette);
-    let glass_border = glass_edge(palette);
+    let glass_bg = glass_fill(palette, &data.frost);
+    let glass_border = glass_edge(palette, &data.frost);
     let label = if data.active_count > 0 {
         format!("{} active", data.active_count)
     } else {
@@ -747,6 +799,7 @@ impl Render for OverlayPopup {
             ),
             None => {
                 let app = self.app.clone();
+                let frost = self.app.read(cx).settings.overlay_frost.clone();
                 div()
                     .id("dl-overlay-empty")
                     .w_full()
@@ -758,8 +811,8 @@ impl Render for OverlayPopup {
                     .px_3()
                     .rounded_full()
                     .border_1()
-                    .border_color(glass_edge(palette))
-                    .bg(glass_fill(palette))
+                    .border_color(glass_edge(palette, &frost))
+                    .bg(glass_fill(palette, &frost))
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, overlay_drag_handler)
                     .child(div().flex_1().min_w_0().child(text_element(
@@ -785,6 +838,7 @@ impl Render for OverlayPopup {
                                     app.update(cx, |app, cx| {
                                         app.persist_overlay_position(x, y);
                                         app.overlay_handle = None;
+                                        app.overlay_float_dismissed = true;
                                         app.overlay_collapsed = false;
                                         cx.notify();
                                     });
@@ -802,6 +856,7 @@ impl PdmApp {
     pub(crate) fn render_download_overlay(
         &mut self,
         palette: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !self.settings.download_overlay || self.modal_dialog_open() {
@@ -812,49 +867,60 @@ impl PdmApp {
         {
             self.overlay_handle = None;
         }
-        let data = OverlayData::from_app(self)?;
-        let glass_bg = glass_fill(palette);
-        let glass_border = glass_edge(palette);
+        let Some(data) = OverlayData::from_app(self) else {
+            self.overlay_float_dismissed = false;
+            return None;
+        };
+        let glass_bg = glass_fill(palette, &data.frost);
+        let glass_border = glass_edge(palette, &data.frost);
+        if self.settings.overlay_mode == "floating"
+            && !self.overlay_float_dismissed
+            && self.overlay_handle.is_none()
+        {
+            self.overlay_collapsed = false;
+            self.detach_overlay(window, cx, false);
+        }
         if self.overlay_handle.is_some() {
             return Some(
-                div()
-                    .id("dl-overlay-docked-pill")
-                    .absolute()
-                    .bottom(px(42.0))
-                    .right_4()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(glass_border)
-                    .bg(glass_bg)
-                    .shadow_lg()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.close_overlay_window(cx);
-                    }))
-                    .child(icon_element(
-                        AssetIcon::CloudDownload,
-                        palette.primary,
-                        px(16.0),
-                    ))
-                    .child(text_element(
-                        "Floating",
-                        palette.text,
-                        px(12.0),
-                        FontWeight::SEMIBOLD,
-                    ))
-                    .child(mono_element(
-                        "dock",
-                        palette.faint,
-                        px(11.0),
-                        FontWeight::NORMAL,
-                    ))
-                    .into_any_element(),
+                docked(
+                    div()
+                        .id("dl-overlay-docked-pill")
+                        .absolute()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(glass_border)
+                        .bg(glass_bg)
+                        .shadow_lg()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                            this.close_overlay_window(cx);
+                        }))
+                        .child(icon_element(
+                            AssetIcon::CloudDownload,
+                            palette.primary,
+                            px(16.0),
+                        ))
+                        .child(text_element(
+                            "Floating",
+                            palette.text,
+                            px(12.0),
+                            FontWeight::SEMIBOLD,
+                        ))
+                        .child(mono_element(
+                            "dock",
+                            palette.faint,
+                            px(11.0),
+                            FontWeight::NORMAL,
+                        )),
+                    &data.corner,
+                )
+                .into_any_element(),
             );
         }
         if self.overlay_collapsed {
@@ -864,45 +930,46 @@ impl PdmApp {
                 format!("{} waiting", data.total)
             };
             return Some(
-                div()
-                    .id("dl-overlay-pill")
-                    .absolute()
-                    .bottom(px(42.0))
-                    .right_4()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(glass_border)
-                    .bg(glass_bg)
-                    .shadow_lg()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.overlay_collapsed = false;
-                        cx.notify();
-                    }))
-                    .child(icon_element(
-                        AssetIcon::CloudDownload,
-                        palette.primary,
-                        px(16.0),
-                    ))
-                    .child(text_element(
-                        label,
-                        palette.text,
-                        px(12.0),
-                        FontWeight::SEMIBOLD,
-                    ))
-                    .child(mono_element(
-                        format::format_speed(data.total_speed),
-                        palette.faint,
-                        px(11.0),
-                        FontWeight::NORMAL,
-                    ))
-                    .into_any_element(),
+                docked(
+                    div()
+                        .id("dl-overlay-pill")
+                        .absolute()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(glass_border)
+                        .bg(glass_bg)
+                        .shadow_lg()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
+                            this.overlay_collapsed = false;
+                            cx.notify();
+                        }))
+                        .child(icon_element(
+                            AssetIcon::CloudDownload,
+                            palette.primary,
+                            px(16.0),
+                        ))
+                        .child(text_element(
+                            label,
+                            palette.text,
+                            px(12.0),
+                            FontWeight::SEMIBOLD,
+                        ))
+                        .child(mono_element(
+                            format::format_speed(data.total_speed),
+                            palette.faint,
+                            px(11.0),
+                            FontWeight::NORMAL,
+                        )),
+                    &data.corner,
+                )
+                .into_any_element(),
             );
         }
         Some(render_overlay_card(
@@ -915,8 +982,33 @@ impl PdmApp {
         ))
     }
 
+    /// Apply the saved overlay mode after settings are saved.
+    pub(crate) fn apply_overlay_mode(&mut self, cx: &mut Context<Self>) {
+        match self.settings.overlay_mode.as_str() {
+            "floating" => {
+                self.overlay_collapsed = false;
+                self.overlay_float_dismissed = false;
+            }
+            "pill" => {
+                if self.overlay_handle.is_some() {
+                    self.close_overlay_window(cx);
+                }
+                self.overlay_collapsed = true;
+                self.overlay_float_dismissed = true;
+            }
+            _ => {
+                if self.overlay_handle.is_some() {
+                    self.close_overlay_window(cx);
+                }
+                self.overlay_collapsed = false;
+                self.overlay_float_dismissed = false;
+            }
+        }
+    }
+
     /// Close the floating popup and return the overlay inline.
     pub(crate) fn close_overlay_window(&mut self, cx: &mut Context<Self>) {
+        self.overlay_float_dismissed = true;
         self.overlay_collapsed = false;
         if let Some(handle) = self.overlay_handle.take() {
             let mut pos = None;
@@ -969,16 +1061,26 @@ impl PdmApp {
                 (x as f32).clamp(disp_x, (disp_x + disp_w - width).max(disp_x)),
                 (y as f32).clamp(disp_y, (disp_y + disp_h - height).max(disp_y)),
             ),
-            _ => (
-                (f32::from(main_bounds.origin.x) + f32::from(main_bounds.size.width)
-                    - width
-                    - 12.0)
-                    .clamp(disp_x, (disp_x + disp_w - width).max(disp_x)),
-                (f32::from(main_bounds.origin.y) + f32::from(main_bounds.size.height)
-                    - height
-                    - 12.0)
-                    .clamp(disp_y, (disp_y + disp_h - height).max(disp_y)),
-            ),
+            _ => {
+                let main_x = f32::from(main_bounds.origin.x);
+                let main_y = f32::from(main_bounds.origin.y);
+                let main_w = f32::from(main_bounds.size.width);
+                let main_h = f32::from(main_bounds.size.height);
+                let near_x = if self.settings.overlay_corner.contains("left") {
+                    main_x + 12.0
+                } else {
+                    main_x + main_w - width - 12.0
+                };
+                let near_y = if self.settings.overlay_corner.starts_with("top") {
+                    main_y + 12.0
+                } else {
+                    main_y + main_h - height - 12.0
+                };
+                (
+                    near_x.clamp(disp_x, (disp_x + disp_w - width).max(disp_x)),
+                    near_y.clamp(disp_y, (disp_y + disp_h - height).max(disp_y)),
+                )
+            }
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -1050,12 +1152,14 @@ impl PdmApp {
             })
         }) {
             Ok(handle) => {
+                self.overlay_float_dismissed = false;
                 self.overlay_handle = Some(handle);
                 if let Some(handle) = self.overlay_handle {
                     let _ = handle.update(cx, |_, window, _| pin_overlay_on_top(window));
                 }
             }
             Err(err) => {
+                self.overlay_float_dismissed = true;
                 self.overlay_collapsed = previous_collapsed;
                 tracing::error!(error = %err, "failed to open overlay popup");
             }
@@ -1094,6 +1198,35 @@ fn overlay_available_height(disp_y: f32, disp_h: f32, cur_y: f32) -> f32 {
     below.min(disp_h).max(120.0)
 }
 
+/// Native corner radius matching the rendered card or pill.
+fn overlay_window_radius(height: f32) -> f32 {
+    if height <= 52.0 { height / 2.0 } else { 16.0 }
+}
+
+/// Clip Windows popup corners to the rendered rounded shape.
+#[cfg(windows)]
+fn clip_overlay_window(window: &Window, width: f32, height: f32, radius: f32) {
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+
+    let Some(hwnd) = super::titlebar::window_hwnd(window) else {
+        return;
+    };
+    let scale = window.scale_factor();
+    let physical_w = (width * scale).round() as i32;
+    let physical_h = (height * scale).round() as i32;
+    let diameter = (radius * 2.0 * scale).round() as i32;
+    unsafe {
+        let region = CreateRoundRectRgn(0, 0, physical_w + 1, physical_h + 1, diameter, diameter);
+        if !region.is_null() {
+            SetWindowRgn(hwnd, region, 1);
+        }
+    }
+}
+
+/// Other platforms keep their native popup corner handling.
+#[cfg(not(windows))]
+fn clip_overlay_window(_window: &Window, _width: f32, _height: f32, _radius: f32) {}
+
 /// Resize the popup to its data and keep it inside the visible display.
 fn fit_overlay_window(window: &mut Window, cx: &App, data: Option<&OverlayData>) -> usize {
     let (disp_x, disp_y, disp_w, disp_h) = overlay_display_bounds(window, cx);
@@ -1110,6 +1243,7 @@ fn fit_overlay_window(window: &mut Window, cx: &App, data: Option<&OverlayData>)
     let target_y = cur_y.clamp(disp_y, max_y);
     if (cur_w - width).abs() > 0.5 || (cur_h - height).abs() > 0.5 {
         window.resize(size(px(width), px(height)));
+        clip_overlay_window(window, width, height, overlay_window_radius(height));
     }
     if (cur_x - target_x).abs() > 0.5 || (cur_y - target_y).abs() > 0.5 {
         move_overlay_window(window, target_x, target_y);
@@ -1172,8 +1306,38 @@ fn pin_overlay_on_top(window: &mut Window) {
             );
         }
     }
+    let bounds = window.bounds();
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    clip_overlay_window(window, width, height, overlay_window_radius(height));
 }
 
 /// macOS and Linux popup windows already float above normal windows.
 #[cfg(not(windows))]
 fn pin_overlay_on_top(_window: &mut Window) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frost_levels_increase_fill_and_edge_alpha() {
+        assert!(frost_fill_alpha(0.2, "subtle") < frost_fill_alpha(0.2, "standard"));
+        assert!(frost_fill_alpha(0.2, "standard") < frost_fill_alpha(0.2, "heavy"));
+        assert!(frost_fill_alpha(0.9, "subtle") < frost_fill_alpha(0.9, "standard"));
+        assert!(frost_fill_alpha(0.9, "standard") < frost_fill_alpha(0.9, "heavy"));
+        assert!(frost_edge_alpha("subtle") < frost_edge_alpha("standard"));
+        assert!(frost_edge_alpha("standard") < frost_edge_alpha("heavy"));
+        assert_eq!(
+            frost_fill_alpha(0.2, "unknown"),
+            frost_fill_alpha(0.2, "standard")
+        );
+    }
+
+    #[test]
+    fn popup_corner_radius_matches_card_and_pill() {
+        assert_eq!(overlay_window_radius(44.0), 22.0);
+        assert_eq!(overlay_window_radius(48.0), 24.0);
+        assert_eq!(overlay_window_radius(300.0), 16.0);
+    }
+}

@@ -273,8 +273,12 @@ pub struct PdmApp {
     settings_auto_check: bool,
     settings_update_channel: String,
     settings_download_overlay: bool,
+    settings_overlay_mode: String,
+    settings_overlay_corner: String,
+    settings_overlay_frost: String,
     overlay_collapsed: bool,
     overlay_detailed: bool,
+    overlay_float_dismissed: bool,
     overlay_handle: Option<WindowHandle<ui::overlay::OverlayPopup>>,
     settings_completion_action: String,
     settings_clipboard: bool,
@@ -519,8 +523,12 @@ impl PdmApp {
             settings_auto_check: true,
             settings_update_channel: "release".to_string(),
             settings_download_overlay: true,
+            settings_overlay_mode: "docked".to_string(),
+            settings_overlay_corner: "bottom_right".to_string(),
+            settings_overlay_frost: "heavy".to_string(),
             overlay_collapsed: false,
             overlay_detailed: true,
+            overlay_float_dismissed: false,
             overlay_handle: None,
             settings_completion_action: "none".to_string(),
             settings_clipboard: false,
@@ -891,6 +899,14 @@ impl PdmApp {
                 self.sync_tray_settings();
                 if first_load {
                     self.start_hidden_pending = self.settings.start_minimized_to_tray;
+                    match self.settings.overlay_mode.as_str() {
+                        "pill" => self.overlay_collapsed = true,
+                        "floating" => {
+                            self.overlay_collapsed = false;
+                            self.overlay_float_dismissed = false;
+                        }
+                        _ => {}
+                    }
                 }
                 self.prune_selection();
                 self.apply_theme(window, cx);
@@ -962,6 +978,7 @@ impl PdmApp {
                         self.show_settings = false;
                         self.settings_error = None;
                         self.sync_settings_inputs(window, cx);
+                        self.apply_overlay_mode(cx);
                         self.apply_theme(window, cx);
                         if was_open {
                             self.push_notice(NoticeKind::Success, "Settings saved");
@@ -1789,6 +1806,9 @@ impl PdmApp {
         self.settings_auto_check = s.auto_check_updates;
         self.settings_update_channel = s.update_channel.clone();
         self.settings_download_overlay = s.download_overlay;
+        self.settings_overlay_mode = s.overlay_mode.clone();
+        self.settings_overlay_corner = s.overlay_corner.clone();
+        self.settings_overlay_frost = s.overlay_frost.clone();
         self.settings_completion_action = s.completion_action.clone();
         self.settings_clipboard = s.clipboard_capture;
         self.settings_auto_extract = s.auto_extract;
@@ -1988,6 +2008,13 @@ impl PdmApp {
         next.auto_check_updates = self.settings_auto_check;
         next.update_channel = self.settings_update_channel.clone();
         next.download_overlay = self.settings_download_overlay;
+        next.overlay_mode = self.settings_overlay_mode.clone();
+        next.overlay_corner = self.settings_overlay_corner.clone();
+        next.overlay_frost = self.settings_overlay_frost.clone();
+        if next.overlay_corner != self.settings.overlay_corner {
+            next.overlay_x = None;
+            next.overlay_y = None;
+        }
         next.completion_action = self.settings_completion_action.clone();
         next.clipboard_capture = self.settings_clipboard;
         next.clipboard_capture_hosts = input_value(&self.set_clipboard_hosts, cx)
@@ -2222,90 +2249,6 @@ fn compute_file_sha256(path: &str) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-/// Best-effort: open installed Chromium's extension page (Firefox add-ons
-/// page) for unpacked loading. Windows only.
-fn open_extensions_page() {
-    #[cfg(windows)]
-    {
-        use std::path::PathBuf;
-        let mut candidates: Vec<(PathBuf, &str)> = Vec::new();
-        let mut push = |base: PathBuf, parts: &[&str], url: &'static str| {
-            let mut path = base;
-            for part in parts {
-                path.push(part);
-            }
-            candidates.push((path, url));
-        };
-        // Chrome first (every install location), then Edge, Brave, Firefox —
-        // opening the wrong browser makes the extension look missing.
-        if let Some(pf) = std::env::var_os("ProgramFiles") {
-            push(
-                PathBuf::from(&pf),
-                &["Google", "Chrome", "Application", "chrome.exe"],
-                "chrome://extensions",
-            );
-        }
-        if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
-            push(
-                PathBuf::from(&pf86),
-                &["Google", "Chrome", "Application", "chrome.exe"],
-                "chrome://extensions",
-            );
-        }
-        if let Some(lad) = std::env::var_os("LOCALAPPDATA") {
-            push(
-                PathBuf::from(&lad),
-                &["Google", "Chrome", "Application", "chrome.exe"],
-                "chrome://extensions",
-            );
-        }
-        if let Some(pf) = std::env::var_os("ProgramFiles") {
-            push(
-                PathBuf::from(&pf),
-                &["Microsoft", "Edge", "Application", "msedge.exe"],
-                "edge://extensions",
-            );
-            push(
-                PathBuf::from(&pf),
-                &["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
-                "brave://extensions",
-            );
-            push(
-                PathBuf::from(&pf),
-                &["Mozilla Firefox", "firefox.exe"],
-                "about:addons",
-            );
-        }
-        if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
-            push(
-                PathBuf::from(&pf86),
-                &["Microsoft", "Edge", "Application", "msedge.exe"],
-                "edge://extensions",
-            );
-            push(
-                PathBuf::from(&pf86),
-                &["Mozilla Firefox", "firefox.exe"],
-                "about:addons",
-            );
-        }
-        if let Some(lad) = std::env::var_os("LOCALAPPDATA") {
-            push(
-                PathBuf::from(&lad),
-                &["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
-                "brave://extensions",
-            );
-        }
-        for (exe, url) in candidates {
-            if exe.exists() {
-                let _ = std::process::Command::new(&exe).arg(url).spawn();
-                return;
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    {}
-}
-
 impl Render for PdmApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.logged_first_render {
@@ -2512,7 +2455,7 @@ impl Render for PdmApp {
             )
             .child(self.render_status_bar(&palette, cx));
 
-        let overlay = self.render_download_overlay(&palette, cx);
+        let overlay = self.render_download_overlay(&palette, window, cx);
         let has_inline_overlay = overlay.is_some();
         let root = match overlay {
             Some(el) => root.child(el),
@@ -4866,6 +4809,108 @@ impl PdmApp {
                         cx.notify();
                     }))
             };
+        let overlay_mode_segment =
+            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
+                let selected = this.settings_overlay_mode == value;
+                div()
+                    .id(SharedString::from(format!("overlay-mode-{value}")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(26.0))
+                    .px_3()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette.primary))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if selected {
+                                palette.primary_fg
+                            } else {
+                                palette.faint
+                            })
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_overlay_mode = value.to_string();
+                        cx.notify();
+                    }))
+            };
+        let overlay_corner_segment =
+            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
+                let selected = this.settings_overlay_corner == value;
+                div()
+                    .id(SharedString::from(format!("overlay-corner-{value}")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(26.0))
+                    .px_3()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette.primary))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if selected {
+                                palette.primary_fg
+                            } else {
+                                palette.faint
+                            })
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_overlay_corner = value.to_string();
+                        cx.notify();
+                    }))
+            };
+        let overlay_frost_segment =
+            |label: &'static str, value: &'static str, cx: &mut Context<Self>, this: &Self| {
+                let selected = this.settings_overlay_frost == value;
+                div()
+                    .id(SharedString::from(format!("overlay-frost-{value}")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(26.0))
+                    .px_3()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette.primary))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette.hover)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if selected {
+                                palette.primary_fg
+                            } else {
+                                palette.faint
+                            })
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.settings_overlay_frost = value.to_string();
+                        cx.notify();
+                    }))
+            };
         let dir_row = div()
             .flex()
             .flex_row()
@@ -5350,7 +5395,7 @@ impl PdmApp {
                         FontWeight::MEDIUM,
                     ))
                     .child(text_element(
-                        "Capture downloads from Chrome, Edge, Brave, Chromium or Firefox straight into PDM. The extension is bundled with PDM. Click Install extension + host: PDM registers the native host and starts installed Chromium browsers with the extension loaded. If a browser is already open or cannot load the extension, the PDM website opens for a manual download. Firefox: about:debugging → This Firefox → Load Temporary Add-on → choose manifest.json in the extension folder.",
+                        "Capture downloads from Chrome, Edge, Brave, Chromium or Firefox straight into PDM. The extension is bundled with PDM. Click Install extension + host: PDM registers the native host and starts closed Chromium browsers with the extension loaded. Chrome 137+ and already-open browsers use guided Load unpacked setup: PDM opens the extensions page and folder. Firefox: about:debugging → This Firefox → Load Temporary Add-on → choose manifest.json in the extension folder.",
                         palette.faint,
                         px(12.0),
                         FontWeight::NORMAL,
@@ -5512,23 +5557,22 @@ impl PdmApp {
                                     .ghost()
                                     .small()
                                     .icon(AssetIcon::ExternalLink)
-                                    .label("Manual install (website)")
+                                    .label("Open extensions page")
                                     .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                        if let Some(dir) =
-                                            crate::services::native_host::extension_dir()
+                                        match crate::services::browsers::open_manual_extension_setup()
                                         {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                dir.display().to_string(),
-                                            ));
+                                            Ok(note) => {
+                                                if let Some(dir) = crate::services::native_host::extension_dir() {
+                                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                                        dir.display().to_string(),
+                                                    ));
+                                                }
+                                                this.push_notice(NoticeKind::Info, note);
+                                            }
+                                            Err(err) => {
+                                                this.push_notice(NoticeKind::Error, err)
+                                            }
                                         }
-                                        open_extensions_page();
-                                        let _ = crate::services::system::open_url(
-                                            crate::services::browsers::EXTENSION_FALLBACK_URL,
-                                        );
-                                        this.push_notice(
-                                            NoticeKind::Info,
-                                            "Extension folder copied — website opened for manual download",
-                                        );
                                         cx.notify();
                                     })),
                             ),
@@ -6738,6 +6782,107 @@ impl PdmApp {
                             )
                             .child(checkbox_visual(palette, self.settings_download_overlay, "dl-overlay", self.reduce_motion)),
                     )
+                    .when(self.settings_download_overlay, |this| {
+                        this.child(Self::section_label(palette, "FLOATING DOCK"))
+                            .child(text_element(
+                                "Docked stays in PDM. Floating opens a movable always-on-top window. Pill starts collapsed at the dock corner.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            ))
+                            .child(
+                                div().flex().flex_row().gap_1().child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap_1()
+                                        .border_1()
+                                        .border_color(palette.border)
+                                        .rounded_md()
+                                        .p_1()
+                                        .bg(palette.surface)
+                                        .child(overlay_mode_segment("Docked", "docked", cx, self))
+                                        .child(overlay_mode_segment(
+                                            "Floating",
+                                            "floating",
+                                            cx,
+                                            self,
+                                        ))
+                                        .child(overlay_mode_segment("Pill", "pill", cx, self)),
+                                ),
+                            )
+                            .child(text_element(
+                                "Dock corner for the in-app overlay and first floating placement. Changing it resets the saved floating position.",
+                                palette.faint,
+                                px(12.0),
+                                FontWeight::NORMAL,
+                            ))
+                            .child(
+                                div().flex().flex_row().flex_wrap().gap_1().child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .gap_1()
+                                        .border_1()
+                                        .border_color(palette.border)
+                                        .rounded_md()
+                                        .p_1()
+                                        .bg(palette.surface)
+                                        .child(overlay_corner_segment(
+                                            "Bottom right",
+                                            "bottom_right",
+                                            cx,
+                                            self,
+                                        ))
+                                        .child(overlay_corner_segment(
+                                            "Bottom left",
+                                            "bottom_left",
+                                            cx,
+                                            self,
+                                        ))
+                                        .child(overlay_corner_segment(
+                                            "Top right",
+                                            "top_right",
+                                            cx,
+                                            self,
+                                        ))
+                                        .child(overlay_corner_segment(
+                                            "Top left",
+                                            "top_left",
+                                            cx,
+                                            self,
+                                        )),
+                                ),
+                            )
+                            .child(Self::section_label(palette, "FROST STRENGTH"))
+                            .child(
+                                div().flex().flex_row().gap_1().child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap_1()
+                                        .border_1()
+                                        .border_color(palette.border)
+                                        .rounded_md()
+                                        .p_1()
+                                        .bg(palette.surface)
+                                        .child(overlay_frost_segment(
+                                            "Subtle",
+                                            "subtle",
+                                            cx,
+                                            self,
+                                        ))
+                                        .child(overlay_frost_segment(
+                                            "Standard",
+                                            "standard",
+                                            cx,
+                                            self,
+                                        ))
+                                        .child(overlay_frost_segment("Heavy", "heavy", cx, self)),
+                                ),
+                            )
+                    })
                     .child(
                         div()
                             .id("set-clipboard-toggle")
