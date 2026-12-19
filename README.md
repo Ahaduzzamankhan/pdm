@@ -30,10 +30,6 @@
   <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-dea584?style=flat-square&logo=rust&logoColor=black">
 </p>
 
-<p align="center">
-  <img src="website/screenshot-dark.png" alt="PDM desktop app with downloads in progress" width="980">
-</p>
-
 PDM is a fast, free, and open-source desktop download manager built with Rust for **Windows, Linux, and macOS**.
 
 Designed for speed, reliability, and simplicity, PDM uses up to 32 parallel connections, intelligent segment distribution, and automatic retries to optimize download performance. It supports pause and resume, download queues, scheduling, mirror URLs, batch downloads, and bandwidth control.
