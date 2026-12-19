@@ -811,8 +811,8 @@ impl Render for OverlayPopup {
                     .px_3()
                     .rounded_full()
                     .border_1()
-                    .border_color(glass_edge(palette, &frost))
-                    .bg(glass_fill(palette, &frost))
+                    .border_color(glass_edge(&palette, &frost))
+                    .bg(glass_fill(&palette, &frost))
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, overlay_drag_handler)
                     .child(div().flex_1().min_w_0().child(text_element(
